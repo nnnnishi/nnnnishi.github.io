@@ -1,0 +1,589 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ODT-JRRO：ロバスト文脈最適化のための最大ラショモン決定木集合（論文解説）</title>
+<meta name="description" content="Largest Rashomon sets of decision trees for robust contextual optimization（L. Bonasera, D. Pisinger, arXiv:2610.04385）の非公式の解説。近最適な回帰木の集合（ラショモン集合）がクエリ点で誘導する局所経験分布のすべてで目標を満たす意思決定と最大の損失許容半径を同時に最適化する ODT-JRRO、クエリ近傍への縮約、動的計画法と制約生成アルゴリズムをまとめる。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE — Japanese-only unofficial explainer (optimal decision tree survey)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Section: kicker label -> one-sentence claim (h2) -> short prose -> one figure.
+   Colour : two semantic accents only, used consistently in text, maths, figures and the teaser.
+            --a  (orange) = single nominal tree (ODT-SAA / ODT-mean), full tree/neighborhood
+                            enumeration, predictive multiplicity violations, and computational cost
+            --b  (blue)   = proposed ODT-JRRO framework (query-neighborhood reduction, monotone
+                            entry-level scan, query-path DP + constraint generation, and
+                            certified robustness)
+   Lang   : Japanese only (unofficial explainer of someone else's paper). data-lang="ja" is fixed;
+            it stays only because ../../../assets/teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(1.9rem, 4.4vw, 3rem); font-weight: 650; line-height: 1.12; letter-spacing: -0.022em; max-width: 26ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.2rem; line-height: 1.65; max-width: 40rem; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-ja); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.25rem/1.25 var(--font-ja); }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-ja); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 24em; }
+h2, .lead, .subtitle, .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.55rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+
+/* ---------- self-drawn inline SVG ---------- */
+svg.fig { display: block; width: 100%; max-width: 58rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+
+/* ---------- tables ---------- */
+.tblwrap { max-width: var(--wide); overflow-x: auto; }
+table.tbl { border-collapse: collapse; font-size: 0.9rem; width: 100%; max-width: var(--wide); }
+table.tbl th, table.tbl td { padding: 0.48rem 0.65rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; white-space: nowrap; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl.col2left th:nth-child(2), table.tbl.col2left td:nth-child(2) { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl td.A, table.tbl th.A { color: var(--a); font-weight: 600; }
+table.tbl td.B, table.tbl th.B { color: var(--b); font-weight: 600; }
+table.tbl tr.hl td { background: #F8FAFF; }
+table.tbl tr.subhead td { background: var(--panel); color: var(--muted); font-weight: 600; text-align: left; font-size: 0.84rem; padding-top: 0.4rem; padding-bottom: 0.4rem; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; font-family: var(--font-ja); }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← 最適決定木 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">arXiv:2610.04385 · 2026</div>
+  <h1>Largest Rashomon sets of decision trees for robust contextual optimization</h1>
+  <p class="subtitle">ロバスト文脈最適化のための決定木の最大ラショモン集合</p>
+
+  <ul class="authors">
+    <li><b>Lorenzo Bonasera</b><span>DTU Management, Technical University of Denmark</span></li>
+    <li><b>David Pisinger</b><span>DTU Management, Technical University of Denmark</span></li>
+  </ul>
+
+  <p class="lead">同じデータにほぼ同じ精度で当てはまる決定木でも、クエリ点を異なる葉へ振り分けて<span class="A">異なる局所経験分布を誘導し、単一木にもとづく意思決定が目標コストやリスクを破る</span>ことがある。本論文は指定した目標をすべての誘導分布のもとで満たす意思決定と、それを保証できる最大のラショモン集合（損失許容半径）を同時に求める枠組み <span class="B">ODT-JRRO</span> を提案する。木の影響がクエリ近傍だけで決まる構造を使い、<span class="B">木を列挙せずにクエリ経路の動的計画法と制約生成で厳密解を求める</span>手法を示した。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://arxiv.org/abs/2610.04385">arXiv</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。近最適な決定木どうしがクエリ点を異なる葉へ振り分ける予測の多重性の課題、単一木での制約違反と全木列挙の爆発、クエリ近傍への縮約と参入水準の単調走査および動的計画法による制約生成、実データでのCVaR低減と許容半径拡大、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">許容損失半径 +17.55%</span><span class="d">レストラン需要の実データ（YAZ・153 テスト日）で、公称最適木の SAA 発注（ODT-SAA）と比べ平均破綻しきい値が 0.018250 から 0.021453 へ拡大し、71.24% のテスト日で真に増加した（要旨では 17.6% と記載）。</span></li>
+    <li><span class="k">上位 10% コスト CVaR −8.27%</span><span class="d">同じ実データで実現コストの上位 10% 平均（\(\mathrm{CVaR}_{0.1}\)）を 55.9 から 51.3 へ抑えた（差の 95% 信頼区間 \([1.8, 8.0]\)）。平均コスト差は統計的に有意ではなく、目標達成率は双方 81.05% で一致する。</span></li>
+    <li><span class="k">全近傍列挙より約 7〜39 倍高速</span><span class="d">深さ 2 の合成データ（\(N=50\)〜\(200\)）で、全近傍列挙と一致する厳密解を平均 2.88〜3.00 個の近傍生成のみで求め、約 7〜39 倍速く解いた。</span></li>
+  </ul>
+
+  <section id="problem">
+    <div class="kicker">背景と問題設定</div>
+    <h2>予測損失がほぼ同じ決定木でもクエリ点を異なる葉へ振り分けるため、単一の最適木にもとづく意思決定は目標を破り得る</h2>
+    <p>特徴量（共変量）\(x\) を観測したあと、不確実な結果 \(Y\) に対してコスト \(c(z, Y)\) を最小にする意思決定 \(z \in \mathcal{Z}\) を選ぶ問題を文脈確率最適化（contextual stochastic optimization）という。回帰木 \(T\) を用いたデータ駆動型のアプローチでは、クエリ点 \(x^0\) が到達した終端葉 \(\ell_T(x^0)\) に属する訓練データ \(\mathcal{N}(\ell_T(x^0))\) に等確率を割り当て、局所経験条件付き分布 \(\widehat{\mathbb{P}}_{T,N}(\cdot \mid x^0) = \frac{1}{|\mathcal{N}(\ell_T(x^0))|}\sum_{i \in \mathcal{N}(\ell_T(x^0))} \delta_{y_i}(\cdot)\) を作る（Bertsimas &amp; Kallus 2020）。ここで葉の平均値 \(\overline{y}_T(x^0)\) だけを点予測として使うと、凸なコスト関数 \(g_k(z, \cdot)\) に対してイェンセンの不等式 \(\overline{G}_k(z, T; x^0) \le G_k(z, T; x^0)\) が成り立ち、コストやリスクを過小評価して誤った認証を出し得る。</p>
+    <p>しかし葉の経験分布を使っても、データから選んだ<span class="A">単一の公称最適木 \(T^0\)</span> には予測の多重性（ラショモン効果）の問題が残る。推定損失 \(\rho(T;\mathcal{D}_N) = \frac{1}{N}\sum_{\ell \in \mathcal{L}(T)}\mathrm{SSE}(\mathcal{N}(\ell)) + \lambda|\mathcal{I}(T)|\) が最小値 \(\rho^\star\) に近い別の回帰木は多数存在し、同じ \(x^0\) を異なる葉へ振り分けて別の局所経験分布を誘導するためである。そこで本論文は推定損失の下位集合を不確実性集合とする JERO（Zhu ら 2022）を最大深さ \(D\)・最小葉データ数 \(N_{\min}\) の軸平行回帰木へ拡張し、<span class="B">ODT-JRRO（joint Rashomon and robustness optimization）</span>を定式化する。</p>
+    <div class="eq">\[ \sup_{z \in \mathcal{Z},\; 0 \le r \le \bar{r}} r \quad \text{s.t.} \quad G_k(z, T; x^0) := \mathbb{E}_{\widehat{\mathbb{P}}_{T,N}(\cdot \mid x^0)}[g_k(z, Y)] \le \tau_k \quad (\forall T \in \mathcal{R}_N(r),\; k = 0,\dots,K) \]</div>
+    <p>ここで \(\mathcal{R}_N(r) = \{T \in \Theta_N : \rho(T; \mathcal{D}_N) \le \rho^\star + r\}\) は過剰推定損失 \(r\) 以内の回帰木から成るラショモン集合、\(\bar{r} = \frac{1}{N}\sum_{i=1}^N (y_i - \bar{y})^2 + \lambda(2^D - 1) - \rho^\star\) は許容可能な全木 \(\Theta_N\) を包含する半径の上限である。各評価関数 \(g_k(z, y)\) は各 \(y\) に対して \(z\) の連続凸関数であり、期待コスト・期待欠品量・しきい値超過期待コストなどの目標 \(\tau_k\) を同時に扱える（一方、欠品確率のような指示関数は \(z\) に関して非凸のため対象外）。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 880 285" role="img" aria-label="ラショモン集合内の複数の回帰木が同じクエリ点x0を異なる葉へ振り分け、異なる局所経験分布を誘導する構造と、単一木手法ODT-SAA（橙）と提案手法ODT-JRRO（青）の違いを示す模式図。">
+        <text x="20" y="26" font-size="14.5" font-weight="650" fill="#16202E">予測の多重性に対する単一木アプローチと ODT-JRRO の対比（模式図）</text>
+
+        <!-- Left: Rashomon set of trees -->
+        <rect x="20" y="46" width="236" height="222" rx="12" fill="#F2F4F7" stroke="#CBD2DC" stroke-width="1.5"/>
+        <text x="138" y="72" font-size="13.5" font-weight="700" fill="#16202E" text-anchor="middle">ラショモン集合 R_N(r)</text>
+        <text x="138" y="92" font-size="11.5" fill="#5B6676" text-anchor="middle">ρ(T) ≤ ρ* + r を満たす近最適な木</text>
+
+        <rect x="38" y="106" width="200" height="44" rx="8" fill="#FCEBDF" stroke="#C2410C" stroke-width="1.5"/>
+        <text x="138" y="125" font-size="12.5" font-weight="700" fill="#C2410C" text-anchor="middle">公称最適木 T⁰（過剰損失 0）</text>
+        <text x="138" y="142" font-size="11" fill="#16202E" text-anchor="middle">x⁰ → 葉の標本集合 S₁</text>
+
+        <rect x="38" y="158" width="200" height="44" rx="8" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="1.4"/>
+        <text x="138" y="177" font-size="12.5" font-weight="650" fill="#1D4ED8" text-anchor="middle">別の近最適木 T'（過剰損失 ≤ r）</text>
+        <text x="138" y="194" font-size="11" fill="#16202E" text-anchor="middle">x⁰ → 別の標本集合 S₂</text>
+
+        <rect x="38" y="210" width="200" height="44" rx="8" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="1.4" stroke-dasharray="5 3"/>
+        <text x="138" y="229" font-size="12.5" font-weight="650" fill="#1D4ED8" text-anchor="middle">さらに別の木 T''（過剰損失 ≤ r）</text>
+        <text x="138" y="246" font-size="11" fill="#16202E" text-anchor="middle">x⁰ → 別の標本集合 S₃ …</text>
+
+        <!-- Arrows -->
+        <line x1="256" y1="128" x2="306" y2="100" stroke="#C2410C" stroke-width="1.8"/>
+        <polygon points="301,96 312,97 306,106" fill="#C2410C"/>
+
+        <line x1="256" y1="196" x2="306" y2="210" stroke="#1D4ED8" stroke-width="2"/>
+        <polygon points="303,203 313,212 300,215" fill="#1D4ED8"/>
+
+        <!-- Top right: Single nominal tree (orange) -->
+        <rect x="316" y="46" width="544" height="98" rx="12" fill="#FCEBDF" stroke="#C2410C" stroke-width="1.6"/>
+        <text x="336" y="74" font-size="14" font-weight="700" fill="#C2410C">従来：単一の公称最適木にもとづく決定（ODT-SAA など）</text>
+        <text x="336" y="99" font-size="12.5" fill="#16202E">T⁰ の葉 S₁ の経験分布だけで意思決定 z⁰ を選ぶ（r = 0 に相当）。</text>
+        <text x="336" y="122" font-size="12.5" fill="#5B6676">→ 損失がわずかに違う別の木 T' の分布 S₂ で、目標制約 G_k(z⁰, T'; x⁰) ≤ τ_k を破り得る。</text>
+
+        <!-- Bottom right: ODT-JRRO (blue) -->
+        <rect x="316" y="160" width="544" height="108" rx="12" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.8"/>
+        <text x="336" y="188" font-size="14" font-weight="700" fill="#1D4ED8">提案：ODT-JRRO（意思決定 z と許容損失半径 r の同時最適化）</text>
+        <text x="336" y="213" font-size="12.5" fill="#16202E">R_N(r) 内のすべての木 T が誘導する局所経験分布で G_k(z, T; x⁰) ≤ τ_k を満たす</text>
+        <text x="336" y="236" font-size="12.5" fill="#16202E">意思決定 z* と、許容できる最大の過剰推定損失 r* を同時に求める。</text>
+        <text x="336" y="256" font-size="11.5" fill="#1D4ED8">※ 同じ葉の標本集合（クエリ近傍）を生む木どうしは同じ制約にまとまる。</text>
+      </svg>
+      <figcaption>図1　単一の公称最適木だけを用いる決定（橙）と、ラショモン集合全体の誘導分布に対して目標を満たす最大半径を同時に求める ODT-JRRO（青）の対比（論文 3 節にもとづく模式図）。</figcaption>
+    </figure>
+  </section>
+
+  <section id="neighborhood">
+    <div class="kicker">クエリ近傍への縮約と参入水準</div>
+    <h2>決定木が意思決定に与える影響はクエリ近傍だけで決まるため、ロバスト制約は有限個の参入水準による単調走査へ帰着する</h2>
+    <p>ラショモン集合には膨大な本数の木が含まれ得るが、固定したクエリ点 \(x^0\) における目標評価 \(G_k(z, T; x^0)\) は、\(x^0\) と同じ終端葉に入る訓練データの添字集合 <span class="B">\(S_T(x^0) := \mathcal{N}(\ell_T(x^0))\)（クエリ近傍）</span>だけに依存する。異なる木でも同じクエリ近傍を誘導すれば、下流の目標制約は完全に一致する。ある近傍 \(S\) に対する平均残差を \(H_k(z, S) := \frac{1}{|S|}\sum_{i \in S}(g_k(z, y_i) - \tau_k)\) と置けば、制約は \(H_k(z, S) \le 0\) と書け、\(\mathcal{Z}\) が凸なら凸制約になる。</p>
+    <p>到達可能なクエリ近傍の族 \(\mathcal{S}(x^0) = \{S_T(x^0) : T \in \Theta_N\}\) の大きさは、特徴量ごとの連続する値の間に置く候補しきい値数 \(M_{\mathrm{thr}} \le N d_x\) を用いて \(|\mathcal{S}(x^0)| \le \sum_{s=0}^D \binom{M_{\mathrm{thr}}}{s} = O((N d_x)^D)\) と有限（深さ \(D\) を固定すれば \(N\) の多項式）に抑えられる。各近傍 \(S \in \mathcal{S}(x^0)\) に対し、\(S\) を実現する木の最小推定損失 \(\rho_S(x^0) := \min_{T \in \Theta_N : S_T(x^0) = S}\rho(T; \mathcal{D}_N)\) と、<span class="B">参入水準（entry level）</span> \(e_S(x^0) := \rho_S(x^0) - \rho^\star\) を定義する。すると近最適近傍族は \(\mathcal{S}(x^0, r) = \{S \in \mathcal{S}(x^0) : e_S(x^0) \le r\}\) と表せ、半径 \(r\) が異なる参入水準 \(0 = \eta_1 &lt; \cdots &lt; \eta_P\) をまたぐときにしか制約族は変化しない。</p>
+    <p>各水準 \(\eta_p\) での実行可能集合を \(\mathcal{F}_p := \{z \in \mathcal{Z} : H_k(z, S) \le 0,\; \forall S \in \mathcal{S}(x^0, \eta_p),\; \forall k\}\) とすると \(\mathcal{F}_1 \supseteq \cdots \supseteq \mathcal{F}_P\) の入れ子になり、非空な最大添字 \(p^\star\) によって解の構造が 3 通りに分類される（論文の Proposition 1）。</p>
+    <ul class="def">
+      <li>\(p^\star = 0\)：過剰損失 0 の段階でどの決定も制約を満たせず、ODT-JRRO は実行不能になる。</li>
+      <li>\(1 \le p^\star &lt; P\)：破綻しきい値は \(r^\star = \eta_{p^\star + 1}\) となり、実行可能な半径は半開区間 \([0, \eta_{p^\star + 1})\) となる。上限 \(r^\star\) 自体は達成されない除外端点であり、任意の \(r &lt; r^\star\) が認証される。</li>
+      <li>\(p^\star = P\)：到達可能な全近傍を満たす決定が存在し、半径の上限 \(r^\star = \bar{r}\) が達成される。</li>
+    </ul>
+    <p>実行可能集合 \(\mathcal{F}_{p^\star}\) 内のすべての決定は同じ最大破綻しきい値を持つため、論文は公称最適木 \(T^0\) の近傍 \(S_{T^0}(x^0)\) 上の期待コストを最小にする規則 \(z^\star \in \arg\min_{z \in \mathcal{F}_{p^\star}} H_0(z, S_{T^0}(x^0))\) で同点を解消する。なお、木の到達可能性を緩和して「データ数 \(N_{\min}\) 以上の任意の部分集合」を許すと、最悪残差は全訓練データ分布上の \(\mathrm{CVaR}_{N_{\min}/N}[g_k(z, Y)] - \tau_k\) で上から抑えられる（論文の Proposition 2）。ただし木では実現できない部分集合まで含むため、この CVaR 上界は保守的になる。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 880 290" role="img" aria-label="参入水準の増加に伴って実行可能決定集合F1からFp*までが段階的に縮小し、参入水準r*で空集合となって半開区間[0, r*)が認証される単調走査の模式図。">
+        <text x="20" y="26" font-size="14.5" font-weight="650" fill="#16202E">参入水準の単調走査と実行可能集合の縮小（論文 Proposition 1 にもとづく模式図）</text>
+
+        <!-- Axes -->
+        <line x1="90" y1="224" x2="810" y2="224" stroke="#16202E" stroke-width="1.6"/>
+        <polygon points="805,219 817,224 805,229" fill="#16202E"/>
+        <text x="826" y="229" font-size="14" font-style="italic" fill="#16202E">r</text>
+
+        <line x1="90" y1="224" x2="90" y2="52" stroke="#16202E" stroke-width="1.6"/>
+        <polygon points="85,57 90,45 95,57" fill="#16202E"/>
+        <text x="84" y="42" font-size="14" font-style="italic" fill="#16202E" text-anchor="end">z</text>
+
+        <!-- Nested bands -->
+        <rect x="90" y="72" width="140" height="128" fill="#E7EEFC"/>
+        <rect x="230" y="72" width="140" height="104" fill="#D5E3FA"/>
+        <rect x="370" y="96" width="140" height="80" fill="#BDD4F7"/>
+        <rect x="510" y="96" width="130" height="46" fill="#9BBDF3"/>
+
+        <!-- Staircase boundaries -->
+        <polyline points="90,72 370,72 370,96 640,96" fill="none" stroke="#1D4ED8" stroke-width="2"/>
+        <polyline points="90,200 230,200 230,176 510,176 510,142 640,142" fill="none" stroke="#1D4ED8" stroke-width="2"/>
+
+        <!-- Vertical dashed ticks -->
+        <line x1="230" y1="58" x2="230" y2="224" stroke="#5B6676" stroke-width="1" stroke-dasharray="4 3"/>
+        <line x1="370" y1="58" x2="370" y2="224" stroke="#5B6676" stroke-width="1" stroke-dasharray="4 3"/>
+        <line x1="510" y1="58" x2="510" y2="224" stroke="#5B6676" stroke-width="1" stroke-dasharray="4 3"/>
+        <line x1="640" y1="58" x2="640" y2="224" stroke="#C2410C" stroke-width="2.2"/>
+
+        <!-- Band labels -->
+        <text x="160" y="93" font-size="13" font-weight="700" fill="#1D4ED8" text-anchor="middle">F₁</text>
+        <text x="300" y="93" font-size="13" font-weight="700" fill="#1D4ED8" text-anchor="middle">F₂</text>
+        <text x="440" y="117" font-size="13" font-weight="700" fill="#1D4ED8" text-anchor="middle">F₃</text>
+        <text x="575" y="117" font-size="13" font-weight="700" fill="#16202E" text-anchor="middle">F<tspan baseline-shift="sub" font-size="10">p*</tspan></text>
+
+        <!-- Empty set box at breakdown -->
+        <rect x="656" y="94" width="174" height="58" rx="8" fill="#FCEBDF" stroke="#C2410C" stroke-width="1.5"/>
+        <text x="743" y="118" font-size="13" font-weight="700" fill="#C2410C" text-anchor="middle">F<tspan baseline-shift="sub" font-size="10">p*+1</tspan> = ∅（破綻）</text>
+        <text x="743" y="139" font-size="11.5" fill="#16202E" text-anchor="middle">近傍 S₅ の参入で実行不能</text>
+
+        <!-- Entering neighborhoods -->
+        <text x="112" y="54" font-size="12" fill="#5B6676" text-anchor="middle">S₁ 参入</text>
+        <text x="230" y="54" font-size="12" fill="#5B6676" text-anchor="middle">S₂ 参入</text>
+        <text x="370" y="54" font-size="12" fill="#5B6676" text-anchor="middle">S₃ 参入</text>
+        <text x="510" y="54" font-size="12" fill="#5B6676" text-anchor="middle">S₄ 参入</text>
+        <text x="640" y="54" font-size="12" font-weight="700" fill="#C2410C" text-anchor="middle">S₅ 参入</text>
+
+        <!-- Tie-break decision z* -->
+        <line x1="90" y1="130" x2="575" y2="130" stroke="#16202E" stroke-width="1.2" stroke-dasharray="4 3"/>
+        <circle cx="575" cy="130" r="4.5" fill="#16202E"/>
+        <text x="80" y="135" font-size="13" font-weight="700" fill="#16202E" text-anchor="end">z*</text>
+
+        <!-- Entry level ticks -->
+        <text x="90" y="242" font-size="12.5" fill="#16202E" text-anchor="middle">η₁ = 0</text>
+        <text x="230" y="242" font-size="12.5" fill="#16202E" text-anchor="middle">η₂</text>
+        <text x="370" y="242" font-size="12.5" fill="#16202E" text-anchor="middle">η₃</text>
+        <text x="510" y="242" font-size="12.5" fill="#16202E" text-anchor="middle">η₄</text>
+        <text x="640" y="242" font-size="12.5" font-weight="700" fill="#C2410C" text-anchor="middle">η₅ = r*</text>
+
+        <!-- Certified half-open interval -->
+        <line x1="90" y1="264" x2="640" y2="264" stroke="#1D4ED8" stroke-width="3.2"/>
+        <circle cx="90" cy="264" r="4.5" fill="#1D4ED8"/>
+        <circle cx="640" cy="264" r="4.5" fill="#FFFFFF" stroke="#C2410C" stroke-width="2.2"/>
+        <text x="365" y="282" font-size="12.5" font-weight="650" fill="#1D4ED8" text-anchor="middle">認証される半径の半開区間 [0, r*)（端点 r* は除外）</text>
+      </svg>
+      <figcaption>図2　スカラー決定変数 \(z\) に対する参入水準の単調走査。新しい近傍が参入するたびに実行可能集合 \(\mathcal{F}_p\) が単調縮小し、空になる最初の水準 \(\eta_{p^\star+1}\) が最大破綻しきい値 \(r^\star\) となる。決定 \(z^\star\) は \(\mathcal{F}_{p^\star}\) から公称コスト最小で選ぶ（論文 Proposition 1 にもとづく模式図）。</figcaption>
+    </figure>
+  </section>
+
+  <section id="algorithm">
+    <div class="kicker">クエリ経路分解と動的計画法による制約生成</div>
+    <h2>クエリ経路に沿った兄弟部分木の独立最適化と動的計画法により、ラショモン集合を列挙せず違反近傍を厳密に探索できる</h2>
+    <p>すべてのクエリ近傍を列挙して参入水準を求めるのはデータ数 \(N\) や深さ \(D\) が増えると重い。そこで本論文は根からクエリ葉までの分岐列を<span class="B">クエリ経路 \(\pi = ((a_1, b_1), \dots, (a_{|\pi|}, b_{|\pi|}))\)</span> として表し、木全体を構成せずに経路の最小損失を評価する分解を示す。各分岐で \(x^0\) が進む半空間を \(\mathcal{H}_j(\pi)\) とすると、クエリ葉の領域 \(R(\pi) = \bigcap_{j=1}^{|\pi|}\mathcal{H}_j(\pi)\) と、その補領域を成す兄弟領域 \(Q_j(\pi) = (\bigcap_{l &lt; j}\mathcal{H}_l(\pi)) \cap \mathcal{H}_j(\pi)^c\) が特徴空間 \(\mathcal{X}\) の分割を与える。</p>
+    <p>兄弟領域 \(Q_j(\pi)\) は互いに素なデータ集合を受け取り、深さ上限 \(D - j\) と最小葉データ数 \(N_{\min}\) の制約を独立に課せるため、経路 \(\pi\) を通る木の最小推定損失は次のように分離できる（論文の Proposition 3）。</p>
+    <div class="eq">\[ \rho_\pi(x^0) = \underbrace{\frac{1}{N}\operatorname{SSE}\bigl(\mathcal{N}(R(\pi))\bigr) + \lambda|\pi|}_{\text{クエリ葉と経路分岐の損失}} + \underbrace{\sum_{j=1}^{|\pi|}\Psi_{D-j}\bigl(\mathcal{N}(Q_j(\pi))\bigr)}_{\text{兄弟部分木の最小損失の和}} \]</div>
+    <p>ここで \(\Psi_h(A)\) はデータ集合 \(A\) を深さ上限 \(h\) 以下の部分木で分割したときの最小損失であり、単一葉にする場合と候補分岐 \((f, b)\) で左右の子 \(A^-_{f,b}, A^+_{f,b}\) に分けて再帰する場合の最小値としてベルマン方程式で計算できる（<a href="../piecewise-regression/">van den Bos ら 2024</a> の動的計画法による回帰木分解と同じ構造）。状態 \((A, h)\) の値はメモ化して再利用でき、特に \(\rho^\star = \Psi_D([N])\) から公称最適木 \(T^0\) と初期近傍 \(S_1\) も同時に得られる。</p>
+    <p>本論文の解法（論文の Algorithm 1）は、発見済み近傍集合 \(\mathcal{C}\)（初期値は \(\{S_1\}\)）に対する<span class="B">制限主問題</span>と<span class="B">最小損失分離問題 \(\operatorname{SEP}_k(\hat{z}, \hat{r}; \mathcal{C})\)</span> を交互に解く制約生成法である。制限主問題では \(\mathcal{C}\) の参入水準だけで単調走査を行い、候補決定 \(\hat{z}\) と半径上界 \(\hat{r}\) を得る。分離問題では \(\hat{z}\) で目標 \(k\) を破り（\(\sum_{i \in \mathcal{N}(R(\pi))} w_{ik} &gt; 0\)）、かつ \(\rho_\pi(x^0) \le \rho^\star + \hat{r}\) を満たす未発見の近傍のうち、最小損失の経路 \(\hat{\pi}\) を深さ優先探索で見つける。探索には 2 つの枝刈り規則を用いる。</p>
+    <ul class="def">
+      <li>補完コスト下界による枝刈り：現在の部分経路の確定コスト \(c\) に残余部分木の最適値 \(\Psi_h(A)\) を足した \(c + \Psi_h(A)\) は、任意の補完経路の損失の下界になる。これが上限 \(\rho^\star + \hat{r}\) または暫定最良候補を超えたら枝刈りする。</li>
+      <li>状態の優越による枝刈り：同一の分離呼び出し内で同じ \((A, h)\) に到達する部分経路のうち、確定コスト \(c\) が既存の最小値以上のものは厳密に劣るため破棄する。</li>
+    </ul>
+    <p>分離問題が返す最適経路 \(\hat{\pi}\) は、誘導する近傍 \(\widehat{S} = \mathcal{N}(R(\hat{\pi}))\) に対する厳密な参入水準 \(e_{\widehat{S}}(x^0) = \rho_{\hat{\pi}}(x^0) - \rho^\star\) をそのまま与える。違反近傍が見つからなくなった時点で停止し、アルゴリズムは高々 \(|\mathcal{S}(x^0)| - 1\) 回の近傍追加で厳密解 \((z^\star, r^\star)\) と上限達成の有無を返す。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 880 305" role="img" aria-label="左側にクエリ経路πによる特徴空間の分割（クエリ領域R(π)と兄弟領域Q1, Q2）と兄弟部分木DP評価Ψ_hを示し、右側に制限主問題と最小損失分離問題を交互に繰り返す制約生成ループを示す模式図。">
+        <text x="20" y="26" font-size="14.5" font-weight="650" fill="#16202E">クエリ経路の兄弟部分木分解（左）と制約生成ループ（右）（模式図）</text>
+
+        <!-- Left panel: Query-path decomposition -->
+        <rect x="20" y="44" width="405" height="245" rx="12" fill="#F2F4F7" stroke="#CBD2DC" stroke-width="1.5"/>
+        <text x="38" y="70" font-size="13.5" font-weight="700" fill="#16202E">クエリ経路 π の評価（Proposition 3）</text>
+
+        <!-- Mini 2D partition -->
+        <rect x="40" y="88" width="166" height="148" fill="#FFFFFF" stroke="#16202E" stroke-width="1.2"/>
+        <rect x="40" y="88" width="68" height="148" fill="#FCEBDF"/>
+        <rect x="108" y="88" width="98" height="58" fill="#FDE7D4"/>
+        <rect x="108" y="146" width="98" height="90" fill="#E7EEFC"/>
+        <line x1="108" y1="88" x2="108" y2="236" stroke="#16202E" stroke-width="1.6"/>
+        <line x1="108" y1="146" x2="206" y2="146" stroke="#16202E" stroke-width="1.6"/>
+        <text x="74" y="166" font-size="12" font-weight="650" fill="#C2410C" text-anchor="middle">Q₁(π)</text>
+        <text x="157" y="122" font-size="12" font-weight="650" fill="#C2410C" text-anchor="middle">Q₂(π)</text>
+        <text x="157" y="188" font-size="12.5" font-weight="700" fill="#1D4ED8" text-anchor="middle">R(π)</text>
+        <!-- query point diamond -->
+        <polygon points="142,204 148,210 142,216 136,210" fill="#1D4ED8"/>
+        <text x="154" y="214" font-size="12" font-weight="700" fill="#1D4ED8">x⁰</text>
+        <text x="123" y="256" font-size="11.5" fill="#5B6676" text-anchor="middle">特徴空間 X の分割（D = 2 の例）</text>
+
+        <!-- Decomposition formula cards -->
+        <rect x="224" y="92" width="184" height="58" rx="8" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.5"/>
+        <text x="316" y="114" font-size="12.5" font-weight="700" fill="#1D4ED8" text-anchor="middle">クエリ葉 R(π)</text>
+        <text x="316" y="135" font-size="11.5" fill="#16202E" text-anchor="middle">SSE/N + λ|π| を直接評価</text>
+
+        <text x="316" y="169" font-size="15" font-weight="700" fill="#16202E" text-anchor="middle">＋</text>
+
+        <rect x="224" y="178" width="184" height="72" rx="8" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="1.5"/>
+        <text x="316" y="200" font-size="12.5" font-weight="700" fill="#1D4ED8" text-anchor="middle">兄弟領域 Q₁, Q₂</text>
+        <text x="316" y="220" font-size="11.5" fill="#16202E" text-anchor="middle">DP 値 Ψ<tspan baseline-shift="sub" font-size="9">D−j</tspan>(N(Q<tspan baseline-shift="sub" font-size="9">j</tspan>)) で</text>
+        <text x="316" y="238" font-size="11.5" fill="#5B6676" text-anchor="middle">独立に最適補完（メモ化）</text>
+
+        <!-- Right panel: Constraint generation loop -->
+        <rect x="444" y="44" width="416" height="245" rx="12" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="1.6"/>
+        <text x="464" y="70" font-size="13.5" font-weight="700" fill="#1D4ED8">制約生成アルゴリズム（Algorithm 1）</text>
+
+        <!-- Box 1: Restricted Master -->
+        <rect x="466" y="88" width="372" height="62" rx="10" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.5"/>
+        <text x="652" y="112" font-size="13" font-weight="700" fill="#1D4ED8" text-anchor="middle">1. 制限主問題（発見済み近傍 C の単調走査）</text>
+        <text x="652" y="134" font-size="11.5" fill="#16202E" text-anchor="middle">候補決定と半径上界を計算（C の初期値は公称近傍 S₁）</text>
+
+        <!-- Down arrow right -->
+        <line x1="720" y1="150" x2="720" y2="184" stroke="#1D4ED8" stroke-width="1.8"/>
+        <polygon points="714,179 720,190 726,179" fill="#1D4ED8"/>
+        <text x="732" y="173" font-size="11.5" fill="#5B6676">候補解を渡す</text>
+
+        <!-- Box 2: Separation -->
+        <rect x="466" y="192" width="372" height="74" rx="10" fill="#16202E"/>
+        <text x="652" y="216" font-size="13" font-weight="700" fill="#FFFFFF" text-anchor="middle">2. 最小損失分離問題 SEP<tspan baseline-shift="sub" font-size="10">k</tspan></text>
+        <text x="652" y="236" font-size="11.5" fill="#93C5FD" text-anchor="middle">c + Ψ<tspan baseline-shift="sub" font-size="9">h</tspan>(A) の下界と状態優越で枝刈りしつつ深さ優先探索</text>
+        <text x="652" y="254" font-size="11.5" fill="#CBD5E1" text-anchor="middle">違反なし → (z*, r*) 認証終了 ／ 発見 → C に違反近傍を追加</text>
+
+        <!-- Up arrow left -->
+        <line x1="576" y1="192" x2="576" y2="156" stroke="#C2410C" stroke-width="1.8"/>
+        <polygon points="570,162 576,151 582,162" fill="#C2410C"/>
+        <text x="564" y="175" font-size="11.5" font-weight="650" fill="#C2410C" text-anchor="end">違反近傍と参入水準を追加</text>
+      </svg>
+      <figcaption>図3　クエリ経路 \(\pi\) による特徴空間の分割と兄弟部分木の動的計画法評価（左）、および制限主問題と最小損失分離問題を交互に回す制約生成アルゴリズム（右）（論文 5 節にもとづく模式図）。</figcaption>
+    </figure>
+  </section>
+
+  <section id="synthetic">
+    <div class="kicker">合成データでの計算性能評価</div>
+    <h2>制約生成は深さ 2 で全近傍列挙より約 7〜39 倍速く、深さ 4 では公称最適木の計算自体が主なボトルネックになる</h2>
+    <p>計算評価の下流問題には文脈つき新聞売り子問題（contextual newsvendor problem）を用いる。決定は発注量 \(q \in [0, \bar{q}]\)、コストは品切れ単価 \(c_{\mathrm{u}} = 3\)・在庫過剰単価 \(c_{\mathrm{o}} = 1\) の区分線形凸関数 \(c(q, y) = c_{\mathrm{u}}(y - q)^+ + c_{\mathrm{o}}(q - y)^+\) であり、目標制約は 1 本（\(g_0 \equiv c\)、目標値 \(\tau\)）である。各近傍制約が区間になるため、制限主問題の単調走査は補助ソルバを呼ばずに区間の端点を更新するだけで実行できる。</p>
+    <p>合成データ実験（論文 6.1 節）では正規分布需要 \(Y \mid X = x \sim \mathcal{N}(\mu(x), \sigma^2)\) を用い、真のモデルでの最適期待コスト \(c^{\mathrm{orc}}(\sigma) \simeq 1.2711\sigma\) に相対余裕 \(\gamma\) を加えた目標 \(\tau = (1 + \gamma)c^{\mathrm{orc}}(\sigma)\) を設定した。標本数 \(N \in \{50, 100, 150, 200\}\)、雑音 \(\sigma \in \{1, 2, 5\}\)、余裕 \(\gamma \in \{0.10, 0.25, 0.50, 0.75, 1\}\)、最大深さ \(D \in \{2, 3, 4\}\)、最小葉サイズ \(N_{\min} \in \{1, 2, 5, 10\}\)、分割罰則 \(\lambda \in \{0, 0.1, 0.25, 0.5, 0.75, 1\}\)、特徴数 \(d_x \in \{1, 2, 4\}\) の各組合せで 10 反復、計 129,600 回を実行した（DP キャッシュ上限 \(10^6\) 件、時間上限 12,000 秒、反復上限 2,000 回）。</p>
+    <p>表1 は \(D = 2, d_x = 4, N_{\min} = 5, \lambda = 0.1, \sigma = 2, \gamma = 1\)（5 学習シード × 各 10 クエリ）で、制約生成（Algorithm 1）を枝刈りなし版・全近傍列挙・全木列挙と比べた結果である。すべての比較で解は許容誤差 \(10^{-7}\) 以内で一致した。<span class="B">提案の制約生成は平均 2.88〜3.00 個の近傍しか生成せず</span>、全近傍列挙に対して \(N = 50\) で約 7.4 倍、\(N = 100\) で約 21.7 倍、\(N = 200\) で約 39.0 倍（論文結論の表現では約 7〜39 倍）速い。\(N = 50\) の全木列挙では <span class="A">1,235,809 本の木</span>が生成されて 18.7324 秒かかっており、同じクエリ近傍を生む木を束ねる表現と選択的な制約生成・枝刈りの有効性を裏づけている。</p>
+    <div class="tblwrap">
+      <table class="tbl col2left">
+        <thead>
+          <tr>
+            <th>\(N\)</th>
+            <th>手法</th>
+            <th>合計時間 (秒)</th>
+            <th>生成近傍数 / 木の数</th>
+            <th>DP 部分木状態数</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr class="hl"><td>50</td><td class="B">制約生成（Algorithm 1）</td><td class="B">0.0130</td><td class="B">2.88 近傍</td><td class="B">925</td></tr>
+          <tr><td>50</td><td>制約生成（枝刈りなし）</td><td>0.0841</td><td>2.88 近傍</td><td>7,819</td></tr>
+          <tr><td>50</td><td>全近傍列挙</td><td class="A">0.0963</td><td class="A">6,215 近傍</td><td>6,446</td></tr>
+          <tr><td>50</td><td>全木列挙</td><td class="A">18.7324</td><td class="A">1,235,809 木</td><td>12,818</td></tr>
+          <tr class="hl"><td>100</td><td class="B">制約生成（Algorithm 1）</td><td class="B">0.0359</td><td class="B">2.96 近傍</td><td class="B">2,962</td></tr>
+          <tr><td>100</td><td>制約生成（枝刈りなし）</td><td>0.5674</td><td>2.96 近傍</td><td>42,482</td></tr>
+          <tr><td>100</td><td>全近傍列挙</td><td class="A">0.7784</td><td class="A">31,573 近傍</td><td>30,939</td></tr>
+          <tr class="hl"><td>200</td><td class="B">制約生成（Algorithm 1）</td><td class="B">0.1204</td><td class="B">3.00 近傍</td><td class="B">10,453</td></tr>
+          <tr><td>200</td><td>制約生成（枝刈りなし）</td><td>2.5149</td><td>3.00 近傍</td><td>192,133</td></tr>
+          <tr><td>200</td><td>全近傍列挙</td><td class="A">4.6969</td><td class="A">141,351 近傍</td><td>130,897</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表1　深さ \(D = 2\)（\(d_x = 4, N_{\min} = 5, \lambda = 0.1, \sigma = 2, \gamma = 1\)）における制約生成・枝刈り除去・全近傍列挙・全木列挙の比較（論文の Table 3 より転載。全木列挙の右列は再帰列挙で生じた異なる部分木状態数）。</p>
+    <p>全 129,600 回のスケーリング評価（論文の Table 1・Table 2）でも、分離呼び出し回数の中央値はすべての \((D, \gamma)\) 行で 2 回にとどまった。また解けた実行可能事例のうち、ロバスト半径の同時最適化によって公称決定 \(z^0\) から決定が変わる割合は 22.3%〜49.7% に上り、目標余裕 \(\gamma\) が大きいほど広がる傾向がある。一方で深さ \(D = 4\) になると解決率は 60.1%〜60.6% へ低下し（\(d_x = 4, N = 150, 200\) や \(d_x = 2, N = 200\) では 0%）、未解決例の 97.0%〜98.3% が<span class="A">公称最適損失 \(\rho^\star\) を計算する初期段階ですでに DP キャッシュ上限 \(10^6\) 件に達している</span>。したがって深い木での拡張性を高めるには、制約生成だけでなく公称最適木を求める部分の高速化が不可欠になる。</p>
+  </section>
+
+  <section id="realdata">
+    <div class="kicker">実データでの検証と解釈性</div>
+    <h2>実データでは ODT-SAA より許容損失半径を 17.55% 広げ、上位 10% コストの CVaR を 8.27% 下げつつ判断根拠を 5 近傍で説明できる</h2>
+    <p>実データの検証（論文 6.2 節）では Python パッケージ <code>ddop</code> に含まれるシュトゥットガルトのレストラン需要データ（YAZ データセット、全 765 日分）の鶏肉需要を用いた。曜日・月の one-hot 変数、年、祝日・休業日フラグ、および 5 つの気象変数の計 27 特徴量を作り、時系列順に訓練 459 日・校正 153 日・テスト 153 日（2015 年 6 月 8 日〜11 月 7 日）へ分割した。需要は訓練平均で正規化し、発注上限は訓練最大需要の 2 倍（元単位で \(\bar{q} = 156\)）とする。目標値 \(\tau \approx 18.0719\)（\(\gamma = 0\)）は訓練全体での Global-SAA 発注が校正期間で記録した平均コストに設定し、校正期間の ODT-SAA 平均コストが最小になるハイパーパラメータ \(D = 3, N_{\min} = 20, \lambda = 0.01\) を全木手法で共通使用した。なお、本実験は当日の実績気象を既知として条件付き発注を比べており、気象予報を使った評価は今後の課題と明記されている。</p>
+    <p>比較対象は公称最適木の葉で経験コストを最小化する ODT-SAA、葉平均を点予測にする ODT-mean、校正で選んだ \(k = 5\) の kNN-SAA、線形回帰の損失下位集合に JERO を適用する JERO-OLS、特徴量を使わない Global-SAA の 5 手法である（表2・図4）。</p>
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead>
+          <tr>
+            <th>手法</th>
+            <th>平均発注量</th>
+            <th>平均コスト (SD)</th>
+            <th>平均差 95% CI</th>
+            <th class="B">\(\mathrm{CVaR}_{0.1}\)</th>
+            <th>\(\mathrm{CVaR}_{0.1}\) 差 95% CI</th>
+            <th>欠品日 (%)</th>
+            <th>目標達成 (%)</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr class="subhead"><td colspan="8">ロバスト認証を返す手法</td></tr>
+          <tr class="hl"><td class="B">ODT-JRRO（提案）</td><td class="B">36.9</td><td class="B">13.8 (17.4)</td><td>—</td><td class="B">51.3</td><td>—</td><td class="B">21.6</td><td>81.0</td></tr>
+          <tr><td>JERO-OLS</td><td>28.5</td><td class="A">18.2 (23.9)</td><td>\([2.2, 7.4]\)</td><td class="A">73.2</td><td>\([13.7, 29.8]\)</td><td class="A">63.4</td><td>67.3</td></tr>
+          <tr class="subhead"><td colspan="8">認証を返さない比較手法</td></tr>
+          <tr><td>ODT-SAA</td><td>34.9</td><td>13.9 (19.4)</td><td>\([-0.5, 0.9]\)</td><td>55.9</td><td>\([1.8, 8.0]\)</td><td>28.8</td><td>81.0</td></tr>
+          <tr><td>ODT-mean</td><td>29.4</td><td class="A">17.9 (23.6)</td><td>\([1.6, 7.0]\)</td><td class="A">72.1</td><td>\([14.0, 24.3]\)</td><td class="A">59.5</td><td>67.3</td></tr>
+          <tr><td>kNN-SAA</td><td>31.9</td><td>15.9 (22.9)</td><td>\([0.1, 4.8]\)</td><td>68.5</td><td>\([9.3, 26.0]\)</td><td>39.9</td><td>77.8</td></tr>
+          <tr><td>Global-SAA</td><td>36.0</td><td>15.1 (20.5)</td><td>\([-0.1, 2.9]\)</td><td>61.5</td><td>\([3.3, 20.8]\)</td><td>24.2</td><td>81.0</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表2　YAZ レストラン鶏肉需要データのテスト期間 153 日における比較結果（論文の Table 4 より転載。差の 95% 信頼区間は「比較手法 − ODT-JRRO」の 7 日ブロック・ブートストラップ 50,000 回によるもので、正の値が ODT-JRRO に有利。目標達成率は丸め前の本文値で ODT-JRRO・ODT-SAA ともに 81.05%）。</p>
+    <p>ODT-JRRO は ODT-SAA と比べて、丸め前の値で平均コストを 1.17% 低減（95% 信頼区間 \([-0.5, 0.9]\) は 0 を含み統計的に有意ではない）する一方、<span class="B">上位 10% の最悪コスト平均 \(\mathrm{CVaR}_{0.1}\) を 8.27% 低減</span>（95% 信頼区間 \([1.8, 8.0]\) は厳密に正）し、欠品日数を 25% 減らした。目標達成率（実現コストが \(\tau\) 以下の日の割合）は双方 81.05% で変わらず、上位裾コストを抑えても目標達成頻度を損なっていない。さらに同じ木クラス・目標のもとで破綻しきい値を比べると、平均値は ODT-SAA の 0.018250 から ODT-JRRO の 0.021453 へ <span class="B">17.55% 向上</span>し、テスト日の 71.24% で真に増加した。もう 1 つの認証つき手法 JERO-OLS は、残差のばらつきを考慮せず条件付き平均の点予測だけをロバスト化するため発注量が低く抑えられ、欠品日が 63.4%、平均コストが目標超の 18.2 になった。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 880 315" role="img" aria-label="YAZテスト期間153日における6手法の平均コストと上位10%コストCVaR_0.1を並べた横棒グラフ。ODT-JRROが平均コスト13.8・CVaR_0.1 51.3でいずれも最も低く、次いでODT-SAAが13.9と55.9、Global-SAAが15.1と61.5、kNN-SAAが15.9と68.5、ODT-meanが17.9と72.1、JERO-OLSが18.2と73.2となる。">
+        <text x="20" y="26" font-size="14.5" font-weight="650" fill="#16202E">YAZ 実データ（153 テスト日）における 6 手法の実現コスト比較</text>
+        <text x="20" y="45" font-size="12" fill="#5B6676">論文の Table 4 の報告値から作図（値が低いほど良好）</text>
+
+        <!-- Column headers -->
+        <text x="155" y="74" font-size="13" font-weight="650" fill="#16202E">平均コスト（点線：目標 τ ≈ 18.07）</text>
+        <text x="485" y="74" font-size="13" font-weight="650" fill="#16202E">上位 10% コスト CVaR₀.₁（左端 0 〜 80）</text>
+
+        <!-- Target line on mean cost panel: scale 0..22 -> x=155..395 (240px => 10.909 px/unit). 18.07 => 155 + 197.1 = 352 -->
+        <line x1="352" y1="84" x2="352" y2="288" stroke="#C2410C" stroke-width="1.2" stroke-dasharray="4 3"/>
+
+        <!-- Row 1: ODT-JRRO -->
+        <text x="142" y="106" font-size="13" font-weight="700" fill="#1D4ED8" text-anchor="end">ODT-JRRO</text>
+        <rect x="155" y="90" width="150.5" height="22" rx="4" fill="#1D4ED8"/>
+        <text x="312" y="106" font-size="12.5" font-weight="700" fill="#1D4ED8">13.8</text>
+        <!-- CVaR scale 0..80 -> x=485..795 (310px => 3.875 px/unit) -->
+        <rect x="485" y="90" width="198.8" height="22" rx="4" fill="#1D4ED8"/>
+        <text x="692" y="106" font-size="12.5" font-weight="700" fill="#1D4ED8">51.3（−8.27%）</text>
+
+        <!-- Row 2: ODT-SAA -->
+        <text x="142" y="139" font-size="13" font-weight="600" fill="#16202E" text-anchor="end">ODT-SAA</text>
+        <rect x="155" y="123" width="151.6" height="22" rx="4" fill="#94A3B8"/>
+        <text x="313" y="139" font-size="12.5" fill="#16202E">13.9</text>
+        <rect x="485" y="123" width="216.6" height="22" rx="4" fill="#94A3B8"/>
+        <text x="710" y="139" font-size="12.5" fill="#16202E">55.9</text>
+
+        <!-- Row 3: Global-SAA -->
+        <text x="142" y="172" font-size="13" font-weight="600" fill="#16202E" text-anchor="end">Global-SAA</text>
+        <rect x="155" y="156" width="164.7" height="22" rx="4" fill="#CBD2DC"/>
+        <text x="326" y="172" font-size="12.5" fill="#16202E">15.1</text>
+        <rect x="485" y="156" width="238.3" height="22" rx="4" fill="#CBD2DC"/>
+        <text x="731" y="172" font-size="12.5" fill="#16202E">61.5</text>
+
+        <!-- Row 4: kNN-SAA -->
+        <text x="142" y="205" font-size="13" font-weight="600" fill="#16202E" text-anchor="end">kNN-SAA</text>
+        <rect x="155" y="189" width="173.5" height="22" rx="4" fill="#CBD2DC"/>
+        <text x="335" y="205" font-size="12.5" fill="#16202E">15.9</text>
+        <rect x="485" y="189" width="265.4" height="22" rx="4" fill="#CBD2DC"/>
+        <text x="758" y="205" font-size="12.5" fill="#16202E">68.5</text>
+
+        <!-- Row 5: ODT-mean -->
+        <text x="142" y="238" font-size="13" font-weight="600" fill="#C2410C" text-anchor="end">ODT-mean</text>
+        <rect x="155" y="222" width="195.3" height="22" rx="4" fill="#E9967A"/>
+        <text x="357" y="238" font-size="12.5" fill="#C2410C">17.9</text>
+        <rect x="485" y="222" width="279.4" height="22" rx="4" fill="#E9967A"/>
+        <text x="772" y="238" font-size="12.5" fill="#C2410C">72.1</text>
+
+        <!-- Row 6: JERO-OLS -->
+        <text x="142" y="271" font-size="13" font-weight="600" fill="#C2410C" text-anchor="end">JERO-OLS</text>
+        <rect x="155" y="255" width="198.5" height="22" rx="4" fill="#C2410C"/>
+        <text x="360" y="271" font-size="12.5" font-weight="650" fill="#C2410C">18.2</text>
+        <rect x="485" y="255" width="283.7" height="22" rx="4" fill="#C2410C"/>
+        <text x="777" y="271" font-size="12.5" font-weight="650" fill="#C2410C">73.2</text>
+
+        <!-- Axis footnote -->
+        <text x="352" y="302" font-size="11.5" fill="#C2410C" text-anchor="middle">τ ≈ 18.07</text>
+        <text x="485" y="302" font-size="11.5" fill="#5B6676">0</text>
+        <text x="640" y="302" font-size="11.5" fill="#5B6676" text-anchor="middle">40</text>
+        <text x="795" y="302" font-size="11.5" fill="#5B6676" text-anchor="end">80</text>
+      </svg>
+      <figcaption>図4　YAZ レストラン需要データのテスト 153 日における 6 手法の平均実現コスト（左）と上位 10% コスト \(\mathrm{CVaR}_{0.1}\)（右）の比較（論文の Table 4 の報告値から作図）。</figcaption>
+    </figure>
+    <p>論文 6.3 節ではテスト初日（2015 年 6 月 8 日）のクエリを例に、保持された近傍による局所的な解釈性を詳しく調べている。このクエリでは破綻しきい値 \(r^\star \approx 0.019232\) 以下に全 26,940 個（\(r^\star\) 未満に 26,939 個）の近傍が存在するが、Algorithm 1 が保持したのはわずか 5 個（\(S_1, \dots, S_5\)）である。公称近傍 \(S_1\) での発注量は 32 であるのに対し、近傍 \(S_4\) が約 36.22 以上の発注を要求するため ODT-JRRO の発注量は \(q^\star \approx 36.225\)（+13.2%）へ引き上げられる（このとき \(S_1\) 上の公称経験コストは 6.19% 上がる一方、破綻しきい値は 21.10% 増加する）。そして近傍 \(S_5\) は最小適合木損失が約 0.142377（公称最適値 \(\rho^\star \approx 0.123145\)、したがって参入水準 \(e_{S_5}(x^0) \approx 0.019232\)）であり、\(S_5\) 単体で最良の発注量 39 を選んでも経験コストは約 18.3953 と目標 \(\tau \approx 18.0719\) を超える（\(q^\star\) では約 18.5320）。つまり \(S_5\) ただ 1 つの参入によって、どの発注量でも目標を満たせなくなるロバスト性の限界が説明できる。</p>
+    <p>同じクエリで最小葉サイズ \(N_{\min}\) を変えた感度分析では、木クラス全体にわたるロバスト性が最初に成り立つのは \(N_{\min} = 161\)（訓練データ比 \(161/459 \approx 0.351\)）であったのに対し、Proposition 2 の無条件 CVaR 十分条件が初めて満たされるのは \(N_{\min} = 414\)（\(414/459 \approx 0.902\)、すでに分割不可能な \(N_{\min}/N &gt; 1/2\) を大きく超えた領域）であった。木の到達可能性を無視した CVaR 上界の保守性が数値で示されている。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">最適決定木の研究の中での位置づけ</div>
+    <h2>ラショモン集合を列挙ではなく意思決定のロバスト認証へ直接結びつけたが、深い木での計算と標本外保証が課題として残る</h2>
+    <ul class="def">
+      <li>扱う問題：最大深さ \(D\)・最小葉データ数 \(N_{\min}\) の軸平行回帰木がクエリ点で誘導する局所経験分布の集合（ラショモン集合）に対し、凸な性能目標をすべて満たす意思決定 \(z^\star\) と最大許容損失半径 \(r^\star\) を同時に求める問題。</li>
+      <li>主な成果：木のラショモン集合がクエリ近傍の有限族へ縮約される構造を明らかにし、参入水準の単調走査、クエリ経路に沿った動的計画法と 2 つの枝刈り規則による制約生成アルゴリズムを提案した。</li>
+      <li>位置づけと限界：<a href="../treefarms/">TreeFARMS</a>（Xin ら 2022）のようにラショモン集合の木を列挙する流れに対し、本論文はクエリ近傍の表現と <a href="../piecewise-regression/">van den Bos ら（2024）</a>の回帰木向け動的計画法分解を組み合わせて、木を列挙せず下流のロバスト最適化へ直結させた。一方で限界として、深さ 4 以上では公称最適損失 \(\rho^\star\) の計算自体が律速になる点、認証は観測データと選択した木クラスに条件付きであり標本外の目標達成保証は今後の課題である点、実データ実験が当日の実績気象を既知としている点が挙げられている。また、価格設定のように意思決定が需要分布を変える内生不確実性には未対応である点や、解釈が個別のクエリに局所的で全クエリに共通する 1 本の方策木を与えるものではない点も述べられている。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@misc{bonasera2026largest,
+  title         = {Largest {Rashomon} sets of decision trees for robust contextual optimization},
+  author        = {Bonasera, Lorenzo and Pisinger, David},
+  year          = {2026},
+  eprint        = {2610.04385},
+  archivePrefix = {arXiv},
+  primaryClass  = {math.OC},
+  url           = {https://arxiv.org/abs/2610.04385}
+}</pre>
+    </div>
+    <p class="src">ページの記述・数式・数値は arXiv:2610.04385v1（2026 年 10 月 3 日提出、<code>manuscript.tex</code>）にもとづく。LaTeX テンプレート内には European Journal of Operational Research の指定があるが、査読付き誌での採録・掲載は確認できていない。また arXiv のライセンスは標準の非排他的配布許諾（non-exclusive license to distribute）であり図の二次利用許諾がないため、論文の図は転載せず、本ページの図はすべて解説者が作成した模式図および論文表の報告値からの作図である。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

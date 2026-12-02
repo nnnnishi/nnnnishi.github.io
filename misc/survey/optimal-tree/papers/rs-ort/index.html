@@ -1,0 +1,491 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RS-ORT：縮約空間の分枝限定法による最適回帰木の学習（論文解説）</title>
+<meta name="description" content="RS-ORT: A Reduced-Space Branch-and-Bound Algorithm for Optimal Regression Trees（arXiv:2510.23901）の非公式の解説。連続特徴量を二値化せず、木構造変数だけで分枝する二段階定式化と 3 つの限界引き締め技法で大規模な最適回帰木を求める。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE — Japanese-only unofficial explainer (optimal decision tree survey)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Section: kicker label -> one-sentence claim (h2) -> short prose -> one figure.
+   Colour : two semantic accents only, used consistently in text, maths, figures and the teaser.
+            --a  (orange) = limitations of existing methods (full-space MIQP variable growth,
+                         OSRT binarization loss and OoM/TOWT on high-cardinality continuous data)
+            --b  (blue)   = RS-ORT (two-stage reduced-space branch-and-bound, three bound-tightening
+                         techniques, distributed parallelism, and benchmark results)
+   Lang   : Japanese only (unofficial explainer of someone else's paper). data-lang="ja" is fixed;
+            it stays only because ../../../assets/teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-ja); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.3rem/1.15 var(--font-ja); }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-ja); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 24em; }
+h2, .lead, .subtitle, .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+
+/* ---------- self-drawn inline SVG & paper PNG grids ---------- */
+svg.fig { display: block; width: 100%; max-width: 52rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+.figgrid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 1rem; max-width: var(--wide); }
+.figcard { border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.7rem 0.8rem 0.6rem; display: flex; flex-direction: column; gap: 0.35rem; }
+.figcard img { display: block; width: 100%; height: auto; border-radius: 6px; }
+.figcard span { font-size: 0.85rem; font-weight: 600; color: var(--muted); text-align: center; }
+p.src { font-size: 0.9rem; color: var(--muted); }
+
+/* ---------- results table ---------- */
+.tblwrap { max-width: var(--wide); overflow-x: auto; }
+table.tbl { border-collapse: collapse; font-size: 0.88rem; width: 100%; max-width: var(--wide); }
+table.tbl th, table.tbl td { padding: 0.38rem 0.55rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; white-space: nowrap; }
+table.tbl th:first-child, table.tbl td:first-child,
+table.tbl th:nth-child(4), table.tbl td:nth-child(4) { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl tr.ds td { border-top: 1.5px solid var(--hair); }
+table.tbl td.A, table.tbl th.A { color: var(--a); font-weight: 600; }
+table.tbl td.B, table.tbl th.B { color: var(--b); font-weight: 600; }
+table.tbl tr.rs td { background: #F8FAFF; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; font-family: var(--font-ja); }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .figgrid { grid-template-columns: 1fr; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← 最適決定木 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">arXiv:2510.23901 · 2025</div>
+  <h1>RS-ORT: A Reduced-Space Branch-and-Bound Algorithm for Optimal Regression Trees</h1>
+  <p class="subtitle">縮約空間の分枝限定法による最適回帰木の学習</p>
+
+  <ul class="authors">
+    <li><b>Cristobal Heredia Galleguillos</b><span>Department of Industrial and Management Systems Engineering, University of South Florida</span></li>
+    <li><b>Pedro Chumpitaz-Flores</b><span>Department of Industrial and Management Systems Engineering, University of South Florida</span></li>
+    <li><b>Kaixun Hua</b><span>Department of Industrial and Management Systems Engineering, University of South Florida</span></li>
+  </ul>
+
+  <p class="lead">連続特徴量を含む大規模データで最適な回帰木を求めるとき、<span class="A">混合整数最適化</span>はデータ数に比例して変数が膨張し、<span class="A">動的計画法</span>は特徴量の二値化を前提とするため精度やメモリに制約が出る。本論文は最適回帰木の学習を二段階最適化として定式化し、木構造変数だけで分枝する<span class="B">縮約空間の分枝限定法（RS-ORT）</span>と、閉形式の葉予測・経験的しきい値離散化・深さ 1 末端部分木の厳密評価を組み合わせた。連続特徴量の 10 データ（最大 200 万行超、深さ 2、制限 4 時間）の実験で 8 データの最適性を証明し、200 万行超のデータでも既存手法がメモリ不足や時間切れとなるなか予測誤差を抑えた。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://arxiv.org/abs/2510.23901">arXiv</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。連続特徴量の大規模回帰木における既存MIQPとOSRTの課題、木構造変数のみで分枝する二段階定式化と並列分解、閉形式の葉予測・しきい値離散化・深さ1末端部分木評価の3技法、連続10データでの最適性証明数と大規模データでのRMSE結果、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">データ数に依存しない分枝空間</span><span class="d">第 1 段階の木構造変数だけで分枝する二段階定式化により、探索空間の次元が訓練データ数 \(n\) に依存せず、大域最適解への収束が保証される。</span></li>
+    <li><span class="k">10 データ中 8 データで最適性を証明</span><span class="d">連続特徴量の 10 データ（深さ 2、制限 4 時間）で、RS-ORT は 8 データで最適性ギャップ 0.01% 未満に達した。MIQP は 2 データのみ証明、OSRT は 5 データで OoM または TOWT となった。</span></li>
+    <li><span class="k">二値化なしで浅い木でも高精度</span><span class="d">二値化済み 4 データで深さ 2〜5 の OSRT と比較したところ、連続特徴量をそのまま使う深さ 2 の RS-ORT は 3 データでテスト RMSE を上回り、Household では半分未満に抑えた。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>連続特徴量の大規模な回帰木を最適に解く既存手法は計算量の爆発か二値化による精度低下に直面する</h2>
+    <p>決定木は予測の根拠を追いやすく、医療など高い解釈性が求められる分野で重要視される（<a href="../rudin-stop/">Rudin 2019</a>）。最適な決定木を求める問題は二値分類でも NP 完全であり（<a href="../hyafil-rivest/">Hyafil &amp; Rivest 1976</a>）、従来は CART などの貪欲法が広く使われてきた。分類木では <a href="../oct/">OCT</a> 以降、混合整数最適化（MIP）・動的計画法（DP）・SAT など多くの厳密解法が発展したが、回帰木は葉の予測値が連続実数になるため探索空間が広がり、研究は分類木に比べて限られている。</p>
+    <p>連続特徴量を直接扱える代表的な厳密解法として Bertsimas &amp; Dunn（2019）の<span class="A">混合整数二次計画（MIQP）</span>があるものの、各データの葉割当て変数を含む全空間で解くため、データ数 \(n\) の増加に伴って計算が急速に難しくなる。実際、論文の Theorem 1 はデータ数 \(n\)、特徴量数 \(P\)、最大深さ \(D\) の二分木で観測値からしきい値を選ぶときの異なる木構造数の上界を次のように評価している。</p>
+    <div class="eq">\[ N_{\mathrm{struct}} \;\le\; P^{\,2^D - 1} \prod_{t=0}^{D-1} \Bigl(\Bigl\lfloor \frac{n}{2^t} \Bigr\rfloor - 1 \Bigr)^{2^t} \]</div>
+    <p>小規模な Concrete データ（\(n = 1{,}030,\ P = 8\)）かつ浅い深さ \(D = 2\) でも、この上界は \(8^3 \cdot 1029 \cdot 514^2 = 139{,}191{,}134{,}208 \approx 1.39 \times 10^{11}\) に達し、網羅的な探索は成り立たない。</p>
+    <p>一方、回帰木の先行 SOTA である <a href="../osrt/">OSRT</a>（Zhang ら 2023）や <a href="../piecewise-regression/">van den Bos ら（2024）</a>の動的計画法は、<span class="A">特徴量の二値化を前提とする</span>。連続特徴量を粗く二値化すると大域最適性を失い必要以上に深い木になりやすく、逆に細かく二値化すると二値列が膨張してメモリ不足や時間切れを招く。本論文は Hua ら（2022）が分類木向けに示した縮約空間の分枝限定法を回帰木へ拡張し、連続特徴量のまま大規模データへ適用できる <span class="B">RS-ORT</span> を提案する。</p>
+  </section>
+
+  <section id="formulation">
+    <div class="kicker">定式化と二段階分解</div>
+    <h2>木構造変数とデータ割当てを二段階に分け、木構造変数だけで分枝しても大域最適解への収束が保証される</h2>
+    <p>特徴量 \(x_i \in [0, 1]^P\)（事前に区間 \([0,1]\) へ正規化）と連続目的変数 \(y_i \in \mathbb{R}\) からなる \(n\) 件のデータに対し、最大深さ \(D\)、全ノード数 \(T = 2^{D+1}-1\) の二分木を学習する。内部ノード集合を \(\mathcal{T}_D = \{1, \dots, \lfloor T/2 \rfloor\}\)、葉ノード集合を \(\mathcal{T}_L = \{\lfloor T/2 \rfloor + 1, \dots, T\}\) とし、各内部ノード \(t \in \mathcal{T}_D\) の分岐有無 \(d_t \in \{0,1\}\)、選択特徴量 \(a_{jt} \in \{0,1\}\)、しきい値 \(b_t \in [0,1]\)、および各葉の予測値 \(c_t \in \mathbb{R}\) を定める。目的関数は訓練データの平均値を予測したときのベースライン誤差 \(\hat{L}\) で正規化した二乗誤差と、活性分岐ノード数への罰則 \(\lambda\) の和である。最小葉サイズ制約は設けず、正則化項で木の複雑さを制御する。</p>
+    <div class="eq">\[ f(M_0) = \min_{m \in M_0} \sum_{i \in \mathcal{N}} Q_i(m), \qquad Q_i(m) = \min_{z_i,\, L_{i*}} \left( \frac{L_{i*}}{\hat{L}} + \frac{\lambda}{n} \sum_{t \in \mathcal{T}_D} d_t \right) \]</div>
+    <p>RS-ORT はこの最適化問題を<span class="B">二段階最適化</span>へ書き換える。第 1 段階の変数 \(m = (a, b, c, d)\) は木の構造のみを表し、第 2 段階の部分問題 \(Q_i(m)\) が各データ \(i\) の葉への割当て \(z_{it} \in \{0,1\}\) と二乗誤差の上界 \(L_{i*} \ge (f_i - y_i)^2\) を担う。第 1 段階の木構造 \(m\) を固定すれば、各データの経路と損失は他のデータに依存せず \(n\) 個の独立な部分問題に分解される（付録 B）。</p>
+    <p>この構造を利用する<span class="B">縮約空間の分枝限定法（Algorithm 1）</span>は、第 1 段階変数 \(m\) の箱領域 \(M \subseteq M_0\) 上でのみ分枝を行う。各ノードではすべてのデータで同じ木を使う制約（非予見性制約）を緩めて下界 \(\beta(M)\) を各データ独立に求めるため、データごとにそのまま並列計算できる。上界 \(\alpha(M)\) は発見的手法や下界部分問題の解から得た実行可能解を評価して更新する。第 2 段階に二値変数と連続変数が混在していても、第 1 段階変数 \(m\) のみの分枝で下界 \(\beta_t\) と上界 \(\alpha_t\) がともに大域最適値 \(f^\star\) へ収束することが証明されている（Theorem 2 および付録 A）。探索空間の次元とメモリ使用量がデータ数 \(n\) に依存しない点が、従来の全空間 MIP との大きな違いである（図1）。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 820 315" role="img" aria-label="全空間MIQPとRS-ORTの縮約空間分枝限定法の比較模式図。左の全空間MIQPは木構造変数に加えてデータ数nに比例する割当て変数z_itや損失変数L_i*を同時に扱うためnの増加で探索空間が膨張する。右のRS-ORTは第1段階の木構造変数m=(a,b,d)のみで分枝し、第2段階をデータiごとの独立な部分問題Q_i(m)へ分解して並列に下界と上界を計算する。">
+        <text x="20" y="26" font-size="14.5" font-weight="650" fill="#16202E">全空間 MIQP と RS-ORT の二段階分解の比較（模式図）</text>
+
+        <!-- Left: Full-space MIQP -->
+        <rect x="20" y="46" width="356" height="248" rx="12" fill="#FCEBDF" stroke="#C2410C" stroke-width="1.8"/>
+        <text x="40" y="76" font-size="14.5" font-weight="700" fill="#C2410C">従来の全空間 MIQP（Bertsimas &amp; Dunn）</text>
+        <rect x="40" y="94" width="316" height="106" rx="8" fill="#FFFFFF" stroke="#C2410C" stroke-width="1.2"/>
+        <text x="56" y="120" font-size="13.5" font-weight="650" fill="#16202E">すべての変数を 1 つの分枝空間で探索</text>
+        <text x="56" y="146" font-size="13" fill="#5B6676">・木構造変数：a, b, c, d</text>
+        <text x="56" y="170" font-size="13" font-weight="650" fill="#C2410C">・データ依存変数：z_it, f_i, L_i*（n に比例）</text>
+        <text x="56" y="190" font-size="12" fill="#5B6676">　→ 数万〜数百万行で変数・制約数が膨張</text>
+
+        <text x="40" y="232" font-size="13" font-weight="650" fill="#C2410C">結果：n が増えると時間切れ・メモリ不足</text>
+        <text x="40" y="254" font-size="12.5" fill="#5B6676">大規模データでは緩和ギャップが閉じにくい</text>
+        <text x="40" y="274" font-size="12.5" fill="#5B6676">（Household 204 万行では OoM）</text>
+
+        <!-- Right: RS-ORT Two-stage -->
+        <rect x="398" y="46" width="402" height="248" rx="12" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.8"/>
+        <text x="418" y="76" font-size="14.5" font-weight="700" fill="#1D4ED8">提案手法 RS-ORT（二段階最適化・縮約空間 BB）</text>
+
+        <!-- Stage 1 -->
+        <rect x="418" y="94" width="362" height="62" rx="8" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="1.6"/>
+        <text x="432" y="118" font-size="13.5" font-weight="700" fill="#1D4ED8">第 1 段階：木構造変数 m = (a, b, d) のみで分枝</text>
+        <text x="432" y="141" font-size="11.5" fill="#16202E">次元は深さ D と特徴量数 P のみで決定（データ数 n に非依存）</text>
+
+        <!-- Arrows down -->
+        <g stroke="#1D4ED8" stroke-width="1.8">
+          <line x1="485" y1="156" x2="485" y2="184"/>
+          <line x1="599" y1="156" x2="599" y2="184"/>
+          <line x1="713" y1="156" x2="713" y2="184"/>
+        </g>
+        <polygon points="480,180 485,189 490,180" fill="#1D4ED8"/>
+        <polygon points="594,180 599,189 604,180" fill="#1D4ED8"/>
+        <polygon points="708,180 713,189 718,180" fill="#1D4ED8"/>
+
+        <!-- Stage 2 parallel blocks -->
+        <rect x="418" y="191" width="114" height="52" rx="7" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="1.3"/>
+        <text x="475" y="213" font-size="13" font-weight="700" fill="#16202E" text-anchor="middle">Q_1(m)</text>
+        <text x="475" y="232" font-size="11.5" fill="#5B6676" text-anchor="middle">データ 1 の評価</text>
+
+        <rect x="542" y="191" width="114" height="52" rx="7" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="1.3"/>
+        <text x="599" y="213" font-size="13" font-weight="700" fill="#16202E" text-anchor="middle">Q_2(m)</text>
+        <text x="599" y="232" font-size="11.5" fill="#5B6676" text-anchor="middle">データ 2 の評価</text>
+
+        <rect x="666" y="191" width="114" height="52" rx="7" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="1.3"/>
+        <text x="723" y="213" font-size="13" font-weight="700" fill="#16202E" text-anchor="middle">… Q_n(m)</text>
+        <text x="723" y="232" font-size="11.5" fill="#5B6676" text-anchor="middle">並列に下界を計算</text>
+
+        <text x="418" y="268" font-size="11.5" font-weight="650" fill="#1D4ED8">非予見性制約を緩和して独立分解 → 並列ワーカーで上下界を更新</text>
+        <text x="418" y="285" font-size="11.5" fill="#5B6676">c_t は閉形式で除外し、大域最適解への収束を保証（Theorem 2）</text>
+      </svg>
+      <figcaption>図1　全空間 MIQP と RS-ORT の二段階分解・縮約空間分枝限定法の構造の違い（論文 3 節および付録 A・B にもとづく模式図）。</figcaption>
+    </figure>
+  </section>
+
+  <section id="tightening">
+    <div class="kicker">回帰向けの限界引き締め技法</div>
+    <h2>閉形式の葉予測・経験的しきい値離散化・深さ 1 末端部分木の厳密評価が大域最適性を保ったまま探索空間を絞る</h2>
+    <p>分類木向けの縮約空間分枝限定法（Hua ら 2022）で使われるサンプル削減法は、連続値の目的変数を持つ回帰問題にはそのまま適用できない。そこで本論文は回帰木の二乗誤差構造を活かした 3 つの<span class="B">限界引き締め技法</span>を導入し、大域最適性を損なわずに分枝限定法の収束を速めている（図2）。</p>
+    <ul class="def">
+      <li><span class="B">1. 葉予測値の陰変数化（Theorem 3）</span>：ルーティング \(z\) が定まり葉 \(t \in \mathcal{T}_L\) に到達するデータ集合 \(\mathcal{S}_t = \{i \in \mathcal{N} : z_{it} = 1\}\) が決まると、二乗誤差和 \(\sum_{i \in \mathcal{S}_t}(y_i - c_t)^2\) を最小にする予測値は一意に標本平均 \(c_t^\star = \frac{1}{|\mathcal{S}_t|}\sum_{i \in \mathcal{S}_t} y_i\) となる。そのため \(|\mathcal{T}_L|\) 個の連続変数 \(c_t\) を分枝対象から完全に除外でき、探索ノード数を指数関数的に減らせる。</li>
+      <li><span class="B">2. しきい値の経験的離散化</span>：ソート済み標本値 \(v_{(k)} \le v_{(k+1)}\) の間にあるしきい値 \(b\) はすべて同じデータ分割を生む（たとえば観測値が \(0.18, 0.23, 0.41, 0.55, 0.55, 0.77\) のとき、\(b = 0.24\) と \(b = 0.40\) の分割は一致する）。よって各 \(b_t\) の候補を観測された特徴量値 \(\{x_{ij}\}\) に制限しても損失はない。RS-ORT は各ノードの動的区間 \([b_t^l, b_t^u]\) 内に残る観測値の中央インデックス \(\hat{b}\) で \(b_t \le \hat{b}\) と \(b_t > \hat{b}\) に二分割し、候補が 1 点に絞られた時点で分枝を終える。</li>
+      <li><span class="B">3. 深さ 1 の末端部分木の厳密評価</span>：深さ \(D-2\) の祖父ノード \(G\) までの分岐がすべて確定すると、深さ \(D-1\) の各親ノード \(P\) へ到達するデータ集合 \((X_P, Y_P)\) はそれ以降のすべての分枝限定ノードで不変になる。二乗誤差和の分解性（付録 D）により、親ノード \(P\) をさらに分岐させるか葉にするかは \((X_P, Y_P)\) だけで局所的に決められる。最大深さ 1 の CART はこの部分問題の大域最適解を与えるため、誤差減少量 \(\Delta(P)\) を正則化項（論文では \(\lambda |P| / \hat{L}\) と表記）と比べて即座に確定し、親ノード \(P\) とその子に対する以後の分枝をすべて刈り込む。</li>
+    </ul>
+    <p>実際の分枝（付録 C）では、まず親ノードの分岐有無 \(d\)（上位 \(2^{D-1}-1\) ノード）を確定して木の骨格を決め、次に祖父ノードまでの特徴量選択 \(a\)（根に近いノードを優先）を定め、最後に重みつき不確かさ \(\Delta_t = (b_t^u - b_t^l) \cdot w_t\)（根に近いほど重み \(w_t\) が大きい）が最大のしきい値 \(b_t\) を選ぶ。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 820 305" role="img" aria-label="RS-ORTの3つの限界引き締め技法を示す模式図。左は葉予測値c_tを標本平均の閉形式で求め分枝変数から除外する仕組み、中央は観測値の区間内の中央インデックスでしきい値b_tを二分割する経験的離散化、右は深さD-2までの分岐が決まった時点で深さD-1の親ノードを深さ1のCARTで厳密評価して以降の分枝を刈り込む仕組みを描く。">
+        <text x="20" y="26" font-size="14.5" font-weight="650" fill="#16202E">回帰向けの 3 つの限界引き締め技法（模式図）</text>
+
+        <!-- Card 1: Closed-form leaf -->
+        <rect x="20" y="46" width="248" height="240" rx="12" fill="#F8FAFF" stroke="#1D4ED8" stroke-width="1.6"/>
+        <text x="36" y="74" font-size="14" font-weight="700" fill="#1D4ED8">1. 葉予測の陰変数化</text>
+        <text x="36" y="96" font-size="12.5" fill="#5B6676">Theorem 3（閉形式解）</text>
+        <rect x="36" y="112" width="216" height="66" rx="8" fill="#FFFFFF" stroke="#D9DEE6" stroke-width="1.2"/>
+        <text x="144" y="138" font-size="13.5" font-weight="700" fill="#16202E" text-anchor="middle">c_t* = mean( y_i : i ∈ S_t )</text>
+        <text x="144" y="162" font-size="12" fill="#1D4ED8" font-weight="600" text-anchor="middle">ルーティング確定後に解析計算</text>
+        <text x="36" y="206" font-size="12.5" fill="#16202E">・|T_L| 個の連続変数 c_t を</text>
+        <text x="36" y="226" font-size="12.5" fill="#16202E">　分枝空間から完全に除外</text>
+        <text x="36" y="252" font-size="12.5" fill="#5B6676">・最適性を一切損なわず</text>
+        <text x="36" y="270" font-size="12.5" fill="#5B6676">　探索ノード数を大幅に削減</text>
+
+        <!-- Card 2: Empirical discretization -->
+        <rect x="286" y="46" width="248" height="240" rx="12" fill="#F8FAFF" stroke="#1D4ED8" stroke-width="1.6"/>
+        <text x="302" y="74" font-size="14" font-weight="700" fill="#1D4ED8">2. しきい値の経験的離散化</text>
+        <text x="302" y="96" font-size="12.5" fill="#5B6676">観測値の中央インデックスで二分割</text>
+        <!-- Number line -->
+        <rect x="302" y="112" width="216" height="66" rx="8" fill="#FFFFFF" stroke="#D9DEE6" stroke-width="1.2"/>
+        <line x1="318" y1="150" x2="502" y2="150" stroke="#94A3B8" stroke-width="2"/>
+        <!-- Dots representing empirical values -->
+        <circle cx="332" cy="150" r="4.5" fill="#64748B"/>
+        <circle cx="364" cy="150" r="4.5" fill="#64748B"/>
+        <circle cx="408" cy="150" r="6" fill="#1D4ED8"/>
+        <circle cx="452" cy="150" r="4.5" fill="#64748B"/>
+        <circle cx="486" cy="150" r="4.5" fill="#64748B"/>
+        <text x="408" y="134" font-size="12" font-weight="700" fill="#1D4ED8" text-anchor="middle">中央値 b̂</text>
+        <text x="355" y="170" font-size="11.5" fill="#1D4ED8" text-anchor="middle">b_t ≤ b̂</text>
+        <text x="462" y="170" font-size="11.5" fill="#1D4ED8" text-anchor="middle">b_t &gt; b̂</text>
+
+        <text x="302" y="206" font-size="12.5" fill="#16202E">・連続区間 [b_t^l, b_t^u] の</text>
+        <text x="302" y="226" font-size="12.5" fill="#16202E">　観測値のみを候補に限定</text>
+        <text x="302" y="252" font-size="12.5" fill="#5B6676">・毎分枝で候補が確実に減り</text>
+        <text x="302" y="270" font-size="12.5" fill="#5B6676">　有限回の分枝へ帰着</text>
+
+        <!-- Card 3: Depth-1 CART -->
+        <rect x="552" y="46" width="248" height="240" rx="12" fill="#F8FAFF" stroke="#1D4ED8" stroke-width="1.6"/>
+        <text x="568" y="74" font-size="14" font-weight="700" fill="#1D4ED8">3. 深さ 1 末端部分木の即決</text>
+        <text x="568" y="96" font-size="12.5" fill="#5B6676">深さ D-1 を深さ 1 CART で厳密評価</text>
+        <rect x="568" y="112" width="216" height="66" rx="8" fill="#FFFFFF" stroke="#D9DEE6" stroke-width="1.2"/>
+        <!-- Mini tree: G -> P -> L, R -->
+        <line x1="676" y1="126" x2="676" y2="144" stroke="#5B6676" stroke-width="1.6"/>
+        <line x1="676" y1="144" x2="636" y2="167" stroke="#1D4ED8" stroke-width="1.8"/>
+        <line x1="676" y1="144" x2="716" y2="167" stroke="#1D4ED8" stroke-width="1.8"/>
+        <circle cx="676" cy="124" r="8" fill="#5B6676"/>
+        <text x="676" y="128" font-size="10" font-weight="700" fill="#fff" text-anchor="middle">G</text>
+        <circle cx="676" cy="144" r="9" fill="#1D4ED8"/>
+        <text x="676" y="148" font-size="10.5" font-weight="700" fill="#fff" text-anchor="middle">P</text>
+        <rect x="622" y="160" width="28" height="13" rx="3" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.3"/>
+        <text x="636" y="170" font-size="9.5" fill="#1D4ED8" text-anchor="middle">L</text>
+        <rect x="702" y="160" width="28" height="13" rx="3" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.3"/>
+        <text x="716" y="170" font-size="9.5" fill="#1D4ED8" text-anchor="middle">R</text>
+        <text x="748" y="130" font-size="10" fill="#5B6676" text-anchor="middle">確定済み</text>
+        <text x="748" y="152" font-size="10" font-weight="700" fill="#1D4ED8" text-anchor="middle">CART(d=1)</text>
+
+        <text x="568" y="206" font-size="12.5" fill="#16202E">・祖父 G 確定で (X_P, Y_P) が固定</text>
+        <text x="568" y="226" font-size="12.5" fill="#16202E">・誤差減少 Δ(P) と罰則を比較</text>
+        <text x="568" y="252" font-size="12.5" fill="#5B6676">・親 P と子の分枝を刈り込み</text>
+        <text x="568" y="270" font-size="12.5" fill="#5B6676">　上界も同時に引き締める</text>
+      </svg>
+      <figcaption>図2　RS-ORT が回帰木向けに導入した 3 つの限界引き締め技法（論文 4.1〜4.3 節にもとづく模式図）。</figcaption>
+    </figure>
+  </section>
+
+  <section id="exp-continuous">
+    <div class="kicker">実験 1　連続特徴量ベンチマーク</div>
+    <h2>連続特徴量の 10 データ中 8 データで最適性を証明し、200 万行超のデータでも 4 時間で既存手法を上回った</h2>
+    <p>実験は UCI の 8 データ、OpenML の 1 データ（CPU ACT）、Kaggle の 1 データ（Insurance）の計 10 個の公開回帰データで行われた（Table 1 の規模は \(n = 1{,}030\text{〜}2{,}049{,}280\)、特徴量数 \(P = 2\text{〜}21\)。なお本文 5.1 節の概説では「414〜2,075,259 件、特徴量 4〜21」と記されている）。各データを訓練 70%・テスト 30% に分割し、最大深さ 2、正則化パラメータ \(\lambda = 0.0005\)、制限時間 4 時間（14,400 秒）で評価した。比較対象は Bertsimas &amp; Dunn（2019）の MIQP（CPLEX 22.1.2）、<a href="../osrt/">OSRT</a>（公式 Python 実装）、CART（scikit-learn v1.7.1。RS-ORT の初期解生成にも使用）である。</p>
+    <p>計算環境には違いがある点に留意が要る。<span class="B">RS-ORT</span> は Julia の分散マルチワーカー実行で 1 物理コア当たり 1 ワーカーを割り当て、通常データで 40〜200 物理コア、10 万行超の大規模データでは最大 1,000 コアを使用した。一方、分散メモリ実行に対応しない <span class="A">OSRT と MIQP</span> は単一ノードの最大構成（20 スレッド、128 GB RAM）で実行されている。</p>
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead>
+          <tr>
+            <th>データセット</th>
+            <th>\(n\)</th>
+            <th>\(P\)</th>
+            <th>手法</th>
+            <th>Train RMSE</th>
+            <th>Test RMSE</th>
+            <th>Gap (%)</th>
+            <th>Time (s)</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr class="ds rs"><td rowspan="4">Concrete</td><td rowspan="4">1,030</td><td rowspan="4">8</td><td class="B">RS-ORT</td><td class="B">11.96</td><td class="B">11.80</td><td class="B">&lt;0.01</td><td>631.00</td></tr>
+          <tr><td>Bertsimas</td><td><strong>11.96</strong></td><td><strong>11.80</strong></td><td><strong>&lt;0.01</strong></td><td>10046.68</td></tr>
+          <tr><td>OSRT</td><td><strong>11.96</strong></td><td><strong>11.80</strong></td><td><strong>&lt;0.01</strong></td><td><strong>115.67</strong></td></tr>
+          <tr><td>CART</td><td>12.01</td><td>12.57</td><td>—</td><td>—</td></tr>
+
+          <tr class="ds rs"><td rowspan="4">Insurance</td><td rowspan="4">1,338</td><td rowspan="4">6</td><td class="B">RS-ORT</td><td>5168.28</td><td>4733.58</td><td>&lt;0.01</td><td>87.20</td></tr>
+          <tr><td>Bertsimas</td><td>5168.28</td><td>4733.58</td><td>&lt;0.01</td><td>390.76</td></tr>
+          <tr><td>OSRT</td><td>5168.28</td><td>4733.58</td><td>&lt;0.01</td><td><strong>26.06</strong></td></tr>
+          <tr><td>CART</td><td>5168.28</td><td>4733.58</td><td>—</td><td>—</td></tr>
+
+          <tr class="ds rs"><td rowspan="4">Airfoil Noise</td><td rowspan="4">1,503</td><td rowspan="4">5</td><td class="B">RS-ORT</td><td>5.39</td><td>5.26</td><td class="B">&lt;0.01</td><td>196.00</td></tr>
+          <tr><td>Bertsimas</td><td>5.39</td><td>5.26</td><td class="A">50.90</td><td>1158.31</td></tr>
+          <tr><td>OSRT</td><td>5.39</td><td>5.26</td><td><strong>&lt;0.01</strong></td><td><strong>4.63</strong></td></tr>
+          <tr><td>CART</td><td>5.39</td><td>5.26</td><td>—</td><td>—</td></tr>
+
+          <tr class="ds rs"><td rowspan="4">Abalone</td><td rowspan="4">4,177</td><td rowspan="4">8</td><td class="B">RS-ORT</td><td>2.56</td><td>2.52</td><td class="B">&lt;0.01</td><td>6012.00</td></tr>
+          <tr><td>Bertsimas</td><td>2.56</td><td>2.52</td><td class="A">99.98</td><td>14400.00</td></tr>
+          <tr><td>OSRT</td><td>2.56</td><td>2.52</td><td><strong>&lt;0.01</strong></td><td><strong>910.64</strong></td></tr>
+          <tr><td>CART</td><td>2.56</td><td>2.52</td><td>—</td><td>—</td></tr>
+
+          <tr class="ds rs"><td rowspan="4">CPU ACT</td><td rowspan="4">8,192</td><td rowspan="4">21</td><td class="B">RS-ORT</td><td class="B">5.99</td><td>6.03</td><td class="B">8.08</td><td>14400.00</td></tr>
+          <tr><td>Bertsimas</td><td>6.01</td><td>6.03</td><td class="A">100.00</td><td>14400.00</td></tr>
+          <tr><td>OSRT</td><td class="A">OoM</td><td class="A">OoM</td><td class="A">OoM</td><td class="A">OoM</td></tr>
+          <tr><td>CART</td><td>6.01</td><td>6.03</td><td>—</td><td>—</td></tr>
+
+          <tr class="ds rs"><td rowspan="4">Seoul Bike</td><td rowspan="4">8,760</td><td rowspan="4">12</td><td class="B">RS-ORT</td><td>478.67</td><td>495.92</td><td class="B">&lt;0.01</td><td class="B">10116.00</td></tr>
+          <tr><td>Bertsimas</td><td>478.67</td><td>495.92</td><td class="A">100.00</td><td>14400.00</td></tr>
+          <tr><td>OSRT</td><td>478.67</td><td>495.92</td><td><strong>&lt;0.01</strong></td><td>11606.78</td></tr>
+          <tr><td>CART</td><td>478.67</td><td>495.92</td><td>—</td><td>—</td></tr>
+
+          <tr class="ds rs"><td rowspan="4">CC Power Plant</td><td rowspan="4">9,568</td><td rowspan="4">4</td><td class="B">RS-ORT</td><td class="B">6.34</td><td class="B">6.32</td><td class="B">&lt;0.01</td><td class="B">3380.00</td></tr>
+          <tr><td>Bertsimas</td><td>6.35</td><td>6.36</td><td class="A">98.90</td><td>14400.00</td></tr>
+          <tr><td>OSRT</td><td class="A">OoM</td><td class="A">OoM</td><td class="A">OoM</td><td class="A">OoM</td></tr>
+          <tr><td>CART</td><td>6.35</td><td>6.36</td><td>—</td><td>—</td></tr>
+
+          <tr class="ds rs"><td rowspan="4">Steel Industry</td><td rowspan="4">35,040</td><td rowspan="4">8</td><td class="B">RS-ORT</td><td class="B">7.66</td><td class="B">7.61</td><td class="B">&lt;0.01</td><td class="B">1980.00</td></tr>
+          <tr><td>Bertsimas</td><td>8.42</td><td>8.33</td><td class="A">100.00</td><td>14400.00</td></tr>
+          <tr><td>OSRT</td><td class="A">OoM</td><td class="A">OoM</td><td class="A">OoM</td><td class="A">OoM</td></tr>
+          <tr><td>CART</td><td>8.42</td><td>8.33</td><td>—</td><td>—</td></tr>
+
+          <tr class="ds rs"><td rowspan="4">Micro Gas Turbine</td><td rowspan="4">71,225</td><td rowspan="4">2</td><td class="B">RS-ORT</td><td>352.10</td><td>340.65</td><td class="B">&lt;0.01</td><td class="B">1859.00</td></tr>
+          <tr><td>Bertsimas</td><td>352.10</td><td>340.65</td><td class="A">100.00</td><td>14400.00</td></tr>
+          <tr><td>OSRT</td><td class="A">TOWT</td><td class="A">TOWT</td><td class="A">TOWT</td><td class="A">TOWT</td></tr>
+          <tr><td>CART</td><td>352.10</td><td>340.65</td><td>—</td><td>—</td></tr>
+
+          <tr class="ds rs"><td rowspan="4">Household</td><td rowspan="4">2,049,280</td><td rowspan="4">5</td><td class="B">RS-ORT</td><td class="B">0.29</td><td class="B">0.29</td><td class="B">33.47</td><td class="B">14400.00</td></tr>
+          <tr><td>Bertsimas</td><td class="A">OoM</td><td class="A">OoM</td><td class="A">OoM</td><td class="A">OoM</td></tr>
+          <tr><td>OSRT</td><td class="A">TOWT</td><td class="A">TOWT</td><td class="A">TOWT</td><td class="A">TOWT</td></tr>
+          <tr><td>CART</td><td>0.30</td><td>0.30</td><td>—</td><td>—</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表1　連続特徴量の 10 データ（最大深さ 2、\(\lambda = 0.0005\)、制限時間 4 時間）における結果（論文 Table 1 の数値をそのまま転載）。OoM はメモリ不足、TOWT は制限時間内に木を返せなかったことを示す。</p>
+    <p>表1 のとおり、RS-ORT は 10 データ中 8 データで最適性ギャップ 0.01% 未満に到達した。比較的小規模な 4 データ（Concrete、Insurance、Airfoil Noise、Abalone）では OSRT の方が短い時間で解いているが、高カーディナリティな連続特徴量を含む大規模 5 データでは OSRT が 3 件で OoM、2 件で TOWT となった。Bertsimas &amp; Dunn の MIQP は最適性を証明できたのが 2 データにとどまり、Household では OoM だった。RS-ORT は Steel Industry でテスト RMSE を 8.33（CART・MIQP）から 7.61 へ下げて 1,980 秒で最適性を証明し、200 万行超の Household でも 4 時間でテスト RMSE 0.29（CART は 0.30）の木を得た。なお論文の 1 節や 5 節本文には Household で最適性を証明した、あるいはギャップ 0.1 未満という記述があるものの、Table 1 の報告値は制限時間 14,400 秒・ギャップ 33.47% である。</p>
+  </section>
+
+  <section id="exp-binarized">
+    <div class="kicker">実験 2　二値化入力を使う OSRT との比較</div>
+    <h2>連続特徴量をそのまま使う深さ 2 の RS-ORT は二値化入力を使うより深い OSRT と比べても高い汎化性能を示す</h2>
+    <p>続いて論文は OSRT が本来の前提とする二値化済み入力を使える条件で比較した。OSRT の公式パッケージに二値化済みで収録されている 4 データ（Insurance、Airfoil Noise、Seoul Bike、Household）に対し、OSRT は深さ 2〜5・正則化パラメータ \(\lambda \in \{0.0001, 0.001, 0.005, 0.01, 0.05\}\) のグリッドから訓練 RMSE 最小の木を選んだ。一方、RS-ORT は深さ 2 に固定したまま、離散化していない元の連続特徴量を入力している（図3）。</p>
+    <figure>
+      <div class="figgrid">
+        <div class="figcard"><img src="assets/fig1_insurance.png" alt="InsuranceデータでのOSRT（深さ2から5、二値化入力）とRS-ORT（深さ2、連続入力）の訓練・テストRMSEの比較。RS-ORTのテストRMSEはすべての深さのOSRTより低い。"><span>(a) Insurance</span></div>
+        <div class="figcard"><img src="assets/fig1_airfoil.png" alt="Airfoil NoiseデータでのOSRT（深さ2から5）とRS-ORT（深さ2）のRMSE比較。RS-ORTのテストRMSEは深さ5を含むOSRTすべてを下回る。"><span>(b) Airfoil Noise</span></div>
+        <div class="figcard"><img src="assets/fig1_seoul_bike.png" alt="Seoul BikeデータでのOSRT（深さ2から5）とRS-ORT（深さ2）のRMSE比較。RS-ORTはOSRTの深さ2を上回り、深さ3と同程度の水準を示す。"><span>(c) Seoul Bike</span></div>
+        <div class="figcard"><img src="assets/fig1_household.png" alt="HouseholdデータでのOSRT（深さ2から5）とRS-ORT（深さ2）のRMSE比較。RS-ORTの訓練・テストRMSEはいずれの深さのOSRTの半分未満である。"><span>(d) Household</span></div>
+      </div>
+      <figcaption>図3　二値化入力を使う OSRT（黒線：丸が訓練 RMSE、四角がテスト RMSE、深さ 2〜5）と、元の連続特徴量を直接使う深さ 2 の RS-ORT（青線：実線が訓練 RMSE、破線がテスト RMSE）の比較（論文の Figure 1、CC BY 4.0）。</figcaption>
+    </figure>
+    <p>論文の 5.2 節（論文の Figure 1）によれば、OSRT に深さ 5 までの余裕を与えても、連続特徴量をそのまま扱う深さ 2 の RS-ORT は Insurance と Airfoil Noise で OSRT のすべての深さより低いテスト RMSE を記録した（論文本文は Insurance で訓練・テストとも RS-ORT が最小と述べているが、論文の Figure 1(a) では深さ 5 の OSRT の訓練 RMSE がわずかに下にある）。Seoul Bike では深さ 3 の OSRT と同程度の水準になり、Household では OSRT 最良設定の半分未満のテスト RMSE を達成した。特徴量の粗い二値化が回帰の精度と木の簡潔さを損ねることを示す結果である。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">最適決定木の研究の中での位置づけ</div>
+    <h2>連続特徴量を二値化せず大規模な最適回帰木へ広げた一方、並列資源や深い木への拡張が課題として残る</h2>
+    <ul class="def">
+      <li><strong>解く問題</strong>：最大深さ \(D\) の回帰木で、正規化した二乗誤差と分岐ノード数の罰則 \(\lambda \sum_{t \in \mathcal{T}_D} d_t\) の和を最小化する。</li>
+      <li><strong>分岐と前提</strong>：単変量（軸に平行な分岐）、連続特徴量を二値化せずそのまま扱う（入力は \([0,1]\) に正規化）。</li>
+      <li><strong>位置づけと限界</strong>：分類木向けの縮約空間分枝限定法（Hua ら 2022）を回帰へ拡張し、<a href="../osrt/">OSRT</a> や <a href="../piecewise-regression/">van den Bos ら（2024）</a>の二値化前提と全空間 MIQP の計算規模の制約に同時に対処する方向を示した点が新しい。一方で、表1 の実験は深さ 2 に限られており、RS-ORT が 40〜1,000 物理コアの分散環境を使うのに対し比較対象の OSRT・MIQP は単一ノード 20 スレッドで実行されている点には注意が必要である。また、深さ 3 以上での計算時間や実装コードの公開は本稿では確認できない。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@misc{heredia2025rsort,
+  title         = {RS-ORT: A Reduced-Space Branch-and-Bound Algorithm for Optimal Regression Trees},
+  author        = {Heredia, Cristobal and Chumpitaz-Flores, Pedro and Hua, Kaixun},
+  year          = {2025},
+  eprint        = {2510.23901},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.LG},
+  url           = {https://arxiv.org/abs/2510.23901}
+}</pre>
+    </div>
+    <p class="src">ページの数値と数式は arXiv:2510.23901v1（2025 年 10 月 27 日投稿、2025_arxiv.tex、CC BY 4.0）にもとづく。第 1 著者名は PDF 本文では Cristobal Heredia Galleguillos、arXiv 書誌では Cristobal Heredia と記載されている。査読付き会議・論文誌での出版情報は確認できていない。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

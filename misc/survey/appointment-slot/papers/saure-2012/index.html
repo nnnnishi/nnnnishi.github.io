@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sauré ら（2012）：放射線治療の予約を無限期間の MDP で書き、アフィン近似と列生成で解く（論文解説）</title>
+<meta name="description" content="Dynamic multi-appointment patient scheduling for radiation therapy（EJOR 2012）の非公式の解説。何日も続く治療を何種類も受け付ける放射線治療の予約を、割引つき無限期間のマルコフ決定過程で書き、価値関数のアフィン近似と列生成で解く。BCCA のデータにもとづくシミュレーションでは、10 営業日以内に治療を始めた割合が 73% から 96% に上がった。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = the baseline / the problem being illustrated
+            --b (blue)   = the method proposed in the paper and its results
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+html[data-lang="en"] .lead { line-height: 1.45; letter-spacing: -0.005em; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-en); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+html[data-lang="ja"] .tb { font-family: var(--font-ja); }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.5rem/1.15 var(--font-en); letter-spacing: -0.02em; }
+html[data-lang="ja"] .points .k { font-family: var(--font-ja); font-size: 1.3rem; letter-spacing: 0; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+html[data-lang="ja"] .kicker { letter-spacing: 0.08em; }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 30ch; }
+html[data-lang="en"] h2 { line-height: 1.2; letter-spacing: -0.018em; }
+html[data-lang="ja"] h2 { max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.75rem; }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- interactive figure (optional; markup in the example page) ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: minmax(14rem, 18rem) 1fr; gap: 1.6rem; background: var(--paper); }
+.ctrl { display: flex; flex-direction: column; gap: 1.1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl .mix { height: 10px; border-radius: 999px; overflow: hidden; display: flex; background: var(--a); }
+.ctrl .mix i { display: block; background: var(--b); height: 100%; }
+.ctrl .legend { display: flex; justify-content: space-between; font-size: 0.82rem; color: var(--muted); }
+.grid { display: grid; grid-template-columns: auto 1fr 1fr; gap: 0.5rem 0.75rem; align-items: stretch; font-size: 0.92rem; }
+.grid .h { font-weight: 600; color: var(--muted); font-size: 0.82rem; align-self: end; }
+.cell { border: 1px solid var(--hair); border-radius: 10px; padding: 0.65rem 0.75rem; display: flex; flex-direction: column; gap: 0.4rem; }
+.cell .bar { height: 8px; background: var(--panel); border-radius: 999px; overflow: hidden; display: flex; }
+.cell .bar i { display: block; height: 100%; }
+.cell .bar i.fa { background: var(--a); } .cell .bar i.fb { background: var(--b); }
+.cell .nums { display: flex; justify-content: space-between; font: 500 0.85rem var(--font-mono); gap: 0.5rem; }
+.cell.bad { border-color: var(--a); background: var(--a-soft); }
+.rowlab { display: flex; flex-direction: column; justify-content: center; font-weight: 600; font-size: 0.88rem; line-height: 1.35; }
+.rowlab small { font-weight: 400; color: var(--muted); }
+.note { font-size: 0.88rem; color: var(--muted); grid-column: 1 / -1; line-height: 1.6; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+.points .k .katex { font-size: 1.1em; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  .lab { grid-template-columns: 1fr; padding: 1rem; }
+  .cell .nums { flex-direction: column; gap: 0; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.4rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { max-width: var(--prose); overflow-x: auto; }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← 予約枠の断片化と予約受付 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">European Journal of Operational Research · 2012</div>
+  <h1>Dynamic multi-appointment patient scheduling for radiation therapy</h1>
+  <p class="subtitle">放射線治療のための複数回予約の動的な患者スケジューリング</p>
+
+  <ul class="authors">
+    <li><b>Antoine Sauré</b><span>University of British Columbia</span></li>
+    <li><b>Jonathan Patrick</b><span>University of Ottawa</span></li>
+    <li><b>Scott Tyldesley</b><span>British Columbia Cancer Agency</span></li>
+    <li><b>Martin L. Puterman</b><span>University of British Columbia</span></li>
+  </ul>
+
+  <p class="lead">放射線治療は何日も続けて通う治療で、1 回の長さも種類ごとに違う。<span class="A">来た順に予約を入れる</span>と、急ぐ患者が後回しになるか、使えない隙間が予約表に残る。Sauré らはこの予約受付を<span class="B">割引つき無限期間のマルコフ決定過程</span>で書き、価値関数のアフィン近似と列生成で近似最適な方策を求めた。ブリティッシュコロンビアがん機関（BCCA）のデータにもとづくシミュレーションでは、10 営業日以内に治療を始めた割合が、目先の費用だけを見る方策の 73% から 96% に上がった。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://doi.org/10.1016/j.ejor.2012.06.046">DOI</a>
+    <a class="btn" href="https://ideas.repec.org/a/eee/ejores/v223y2012i2p573-584.html">RePEc</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。ブリティッシュコロンビア州では14日以内に治療を始められた割合が70〜77%にとどまること、1人の患者が何日も続く治療枠を使う予約表、予約受付をマルコフ決定過程で書き価値関数をアフィン関数で近似すること、目先の費用だけを見る方策との比較で10営業日以内の開始が73%から96%に上がった結果、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">10 営業日以内の開始 73% → 96%</span><span class="d">BCCA のバンクーバーがんセンターのデータにもとづくシミュレーションで、目先の費用だけを見る方策と比べた結果（論文 Table 4 と本文）。残業は 1 日平均 3 分増えただけだった。</span></li>
+    <li><span class="k">治療を「何日 × 何枠」の形で表す</span><span class="d">治療の種類ごとに、毎日続く各回が何枠を使うかをベクトルで持つ（例：初回 2 枠、残り 4 回は 1 枠）。1 件の受付が先の複数の日の容量を同時に使う。</span></li>
+    <li><span class="k">アフィン近似＋列生成</span><span class="d">状態の数は実例で \(10^{300}\) を超える。価値関数を日ごとの予約済みの枠数の 1 次式で近似し、変数が \(2M+I+1\) 個の線形計画の双対を列生成で解く。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>治療は何日も続き、1 回の長さも違うので、来た順に入れると急ぐ患者が待たされ、予約表に使えない隙間が残る</h2>
+    <p>放射線治療の開始の遅れは、腫瘍の進行、症状の持続、心理的な苦痛、がんの制御率や生存率の低下と関係することが報告されている。カナダの放射線腫瘍医の学会が示す、緊急でない治療の待ち時間の上限は 14 日である。ブリティッシュコロンビア州で 14 日以内に治療を始められた割合は、2004〜2008 年に 70.0〜77.0% だった（論文 Table 1）。</p>
+    <p>論文は、遅れの原因は容量の不足だけでなく予約の入れ方にもあるとし、難しさを 3 つ挙げる。治療は部位、目的、緊急度で何種類にも分かれる。多くの治療は 1 日から 8 週間、平日に毎日続けて行う。1 回の長さは 12〜60 分と治療によって違う。このため、来た順に入れる方策では、後から来た急ぐ患者が待たされるか、長さのそろわない治療が使えない隙間を予約表に残す。論文はこれを「テトリスのよう」と表現する。</p>
+  </section>
+
+  <section id="model">
+    <div class="kicker">問題設定</div>
+    <h2>毎日の終わりに、待っている治療を何日目から始めるかと、どの日に残業枠を使うかを決める</h2>
+    <p>予約の担当者は毎日の終わりに、その日に届いた依頼とまだ入れていない依頼を見て、各治療を何日目から始めるかを決める。治療の種類 \(i\) は、各回が使う枠の数を並べたベクトル \(\vec r_i = (r_{i1}, \dots, r_{il_i})\) で表す（\(l_i\) は回数）。</p>
+    <ul class="def">
+      <li><strong>状態</strong>：\(\vec s = (\vec u, \vec v, \vec w)\)。\(u_m\) は \(m\) 日目に予約済みの通常の枠の数、\(v_m\) は残業の枠の数、\(w_i\) は種類 \(i\) の待っている治療の数。</li>
+      <li><strong>行動</strong>：\(x_{in}\) は種類 \(i\) の治療を \(n\) 日目から始める数、\(y_m\) は \(m\) 日目に使う残業の枠の数。1 日の予約は通常の容量 \(C_r\) と残業の容量 \(C_o\) の和を超えられない。決めきれない依頼は翌日に回せる。</li>
+      <li><strong>費用</strong>：治療の開始までの待ちに対する罰金 \(c_{in}\)、残業の費用 \(h_m\)、翌日に回した依頼の罰金 \(g_i\) の和（式 8）。</li>
+    </ul>
+    <div class="eq">\[ c(\vec s, \vec a) = \sum_{i=1}^{I}\sum_{n=1}^{N} c_{in} x_{in} + \sum_{m=1}^{M} h_m y_m + \sum_{i=1}^{I} g_i \Big( w_i - \sum_{n=1}^{N} x_{in} \Big) \]</div>
+    <p>このモデルが決めるのは日ごとの容量の割り当てで、何時の枠に入れるかや、どの装置を使うかではない。それは後の段階で別に決める。装置はどれも同じとみなし、容量を合計して扱う。</p>
+  </section>
+
+  <section id="method">
+    <div class="kicker">手法</div>
+    <h2>価値関数を日ごとの予約済みの枠数の 1 次式で近似し、近似した線形計画の双対を列生成で解く</h2>
+    <p>最適方策は最適性方程式（式 9）を解けば得られるが、実例の状態は \(10^{300}\) 通りを超え、行動は \(10^{500}\) 通りを超える。論文は MDP を等価な線形計画に書き直し、価値関数を次のアフィン関数で近似する（式 11）。</p>
+    <div class="eq">\[ v(\vec u, \vec v, \vec w) \approx W_0 + \sum_{m=1}^{M} U_m u_m + \sum_{m=1}^{M} V_m v_m + \sum_{i=1}^{I} W_i w_i \]</div>
+    <ul class="def">
+      <li><strong>係数の意味</strong>：\(U_m\) は \(m\) 日目の通常の枠が 1 つ埋まったときの将来の費用の増分、\(V_m\) は残業の枠、\(W_i\) は待っている治療が 1 件増えたときの増分である。</li>
+      <li><strong>列生成</strong>：近似した線形計画の変数は \(2M+I+1\) 個に減るが、制約は状態と行動の組の数だけ残る。そこで双対を、制約を最も破る状態と行動の組を整数計画で探して 1 つずつ足す列生成で解く。</li>
+      <li><strong>方策</strong>：求めた係数を使い、毎日の予約を整数計画（式 15）で決める。治療を \(n\) 日目から始める係数 \(C_{in}\) は、待ちの罰金と、先の日の枠を使う将来の費用（\(U\) の和）を、翌日に回さずに済む利点と比べたものになる。需要が通常の容量を超えなければ \(U, V, W\) は 0 になり、方策は目先の費用だけを見る方策と同じになる。</li>
+    </ul>
+  </section>
+
+  <section id="results">
+    <div class="kicker">実験の結果</div>
+    <h2>バンクーバーのがんセンターのデータでは、急がない治療を後ろに回し、10 営業日以内の開始を 73% から 96% に上げた</h2>
+    <p>バンクーバーがんセンターで 2009 年 4 月〜2010 年 3 月に完了した乳がん、頭頸部がん、肺がん、前立腺がんの治療 2,061 件を使った。枠の使い方は 461 通りあったので、緊急度、部位、目的で 18 種類にまとめた。依頼は 1 日平均 8.25 件のポアソン分布、通常の容量は 120 枠（12 分の枠で、装置 3 台が 8 時間動く）で、平均の需要より 6 枠ほど少ない。残業は 15 枠まで。1,500 日のシミュレーションを 10 回行い、目先の費用だけを見る方策（現在のやり方の近似）と比べた。</p>
+    <div class="tblwrap">
+    <table class="tbl">
+      <thead><tr><th>方策</th><th>1 営業日以内</th><th>5 営業日以内</th><th>10 営業日以内</th><th>15 営業日以内</th></tr></thead>
+      <tbody>
+        <tr><td class="A">目先の費用だけを見る方策</td><td class="A">5 ± 2</td><td class="A">29 ± 4</td><td class="A">73 ± 6</td><td class="A">99 ± 1</td></tr>
+        <tr><td class="B">近似最適な方策</td><td class="B">26 ± 7</td><td class="B">53 ± 6</td><td class="B">96 ± 3</td><td class="B">100 ± 0</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="src">表1　全種類の合計で、期限内に治療を始めた割合（%）。論文 Table 4 の Total の行。20 営業日以内はどちらも 100%。</p>
+    <ul class="def">
+      <li>残業は 1 日平均 3 分増え、統計的には有意だが小さい。通常の枠の利用率はどちらも約 99.5% で差はなかった。割引した費用の平均は 185,843.06 ドルから 121,973.57 ドルに下がった。</li>
+      <li>近似最適な方策は、急がない種類 15〜18 を 10 営業日目以降に入れ、種類 7〜14 の多くを最初の 5 営業日に入れた。代わりに最も急ぐ種類 1〜3 の待ちは少し延びた（例：種類 1 の 1 営業日以内の開始は 70% から 66%）。</li>
+      <li>小さな例（6 つのシナリオ）では、回数が多い治療ほど早く、1 回が短い治療ほど遅く、急ぐ治療ほど早く入れる傾向が見られ、方策は種類ごとの需要の大きさにはよらなかった。</li>
+      <li>近似最適な方策を求める計算は 1 時間 45 分だった。</li>
+    </ul>
+  </section>
+
+  <section id="position">
+    <div class="kicker">予約枠の断片化と予約受付の研究の中での位置づけ</div>
+    <h2>長さのそろわない複数回の予約が隙間を作る問題を、日ごとの枠の限界費用で将来への影響を測って扱った</h2>
+    <ul class="def">
+      <li><strong>系統</strong>：<a href="../patrick-2008/">Patrick ら（2008）</a>の、優先度の違う患者を近似動的計画法で予約する枠組みを、複数回の予約、長さの違う回、一部だけの残業に広げた。論文は複数回の予約を動的な予約受付の最適化に入れた最初の研究だとする。<a href="../liu-ziya-2010/">Liu ら（2010）</a>は 1 枠の外来予約で、無断キャンセルを扱う。</li>
+      <li><strong>限界</strong>：装置はどれも同じとみなし、装置ごとの制約や待ちリストは扱わない。キャンセルと無断キャンセルも今後の課題とした。評価は同じ装置 3 台で 18 種類を扱う単純化したセンターのモデルで行った。</li>
+      <li><strong>美容室の問題への示唆</strong>：論文は、長さのそろわない治療が使えない隙間を作ることを、来た順の予約の問題点として明示している。この点は美容室の予約の断片化と同じである。ただしモデルは日ごとの枠の合計だけを数え、1 日の中のどこに空きが残るかは扱わない。日ごとの枠が 1 つ埋まる限界費用 \(U_m\) を、予約を入れたときの機会費用として断片化の指標に組み込む使い方が考えられる（解説者の考え）。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@article{saure2012dynamic,
+  title   = {Dynamic multi-appointment patient scheduling for radiation therapy},
+  author  = {Saur{\'e}, Antoine and Patrick, Jonathan and Tyldesley, Scott and Puterman, Martin L.},
+  journal = {European Journal of Operational Research},
+  volume  = {223},
+  number  = {2},
+  pages   = {573--584},
+  year    = {2012},
+  doi     = {10.1016/j.ejor.2012.06.046}
+}</pre>
+    </div>
+    <p class="src">ページの数式と数値は出版版の PDF による。書誌と所属もその PDF の表記から取った。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

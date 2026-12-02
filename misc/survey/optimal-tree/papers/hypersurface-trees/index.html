@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Optimal hypersurface decision trees：多項式超曲面で分岐する最適決定木の厳密解法（論文解説）</title>
+<meta name="description" content="Optimal hypersurface decision trees（Xi He, arXiv:2509.12057）の非公式の解説。多項式超曲面で分岐する最適決定木の厳密アルゴリズム、並列化しやすいベクトル化ソルバ、凸包交差による安全枝刈り（fatal-pair pruning）をまとめる。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE — Japanese-only unofficial explainer (optimal decision tree survey)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Section: kicker label -> one-sentence claim (h2) -> short prose -> one figure.
+   Colour : two semantic accents only, used consistently in text, maths, figures and the teaser.
+            --a  (orange) = limits of existing axis-parallel / binary-feature ODTs and data-dependent
+                            recursive solvers (coarse boundaries, O(N^G) explosion, poor GPU fit)
+            --b  (blue)   = proposed optimal hypersurface / hyperplane decision trees (HSDT/HDT),
+                            vectorized solver sodt_vec, and safe fatal-pair pruning (nestedCombsFA)
+   Lang   : Japanese only (unofficial explainer of someone else's paper). data-lang="ja" is fixed;
+            it stays only because ../../../assets/teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-ja); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.25rem/1.2 var(--font-ja); }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-ja); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 24em; }
+h2, .lead, .subtitle, .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+
+/* ---------- self-drawn inline SVG & paper PNG grids ---------- */
+svg.fig { display: block; width: 100%; max-width: 56rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+.figgrid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.8rem; max-width: var(--wide); }
+.figgrid2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 1rem; max-width: var(--wide); }
+.figcard { border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.65rem 0.75rem 0.6rem; display: flex; flex-direction: column; gap: 0.35rem; justify-content: space-between; }
+.figcard img { display: block; width: 100%; height: auto; border-radius: 6px; }
+.figcard span { font-size: 0.84rem; font-weight: 600; color: var(--muted); text-align: center; line-height: 1.35; }
+.figcard.ours { border-color: var(--b); background: #F8FAFF; }
+.figcard.ours span { color: var(--b); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+
+/* ---------- results table ---------- */
+.tblwrap { max-width: var(--wide); overflow-x: auto; }
+table.tbl { border-collapse: collapse; font-size: 0.87rem; width: 100%; max-width: var(--wide); }
+table.tbl th, table.tbl td { padding: 0.4rem 0.55rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; white-space: nowrap; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl td.A, table.tbl th.A { color: var(--a); font-weight: 600; }
+table.tbl td.B, table.tbl th.B { color: var(--b); font-weight: 600; }
+table.tbl tr.hl td { background: #F8FAFF; }
+table.tbl tr.sep td { border-top: 1.5px solid var(--hair); }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; font-family: var(--font-ja); }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .figgrid4 { grid-template-columns: repeat(2, 1fr); }
+  .figgrid2 { grid-template-columns: 1fr; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← 最適決定木 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">arXiv:2509.12057 · 2025</div>
+  <h1>Optimal hypersurface decision trees</h1>
+  <p class="subtitle">多項式超曲面で分岐する最適決定木の厳密解法</p>
+
+  <ul class="authors">
+    <li><b>Xi He</b><span>Department of Computer Science, Peking University</span></li>
+  </ul>
+
+  <p class="lead">従来の最適決定木研究は<span class="A">軸に平行な分岐（ADT）や二値特徴量（ODT-BF）</span>に限られることが多く、表現力と大規模データへの拡張性が互いに制約し合ってきた。本論文は固有決定木（proper decision tree）の枠組みを発展させ、多項式超曲面で分岐する<span class="B">最適超曲面決定木（HSDT）</span>の厳密アルゴリズム、並列化しやすい<span class="B">ベクトル化ソルバ \(\mathit{sodt}_{\mathrm{vec}}\)</span>、最適性を損なわない<span class="B">安全枝刈り（fatal-pair pruning）</span>を提案する。\(K=2\) で最大 120 万個の候補木を約 10 秒で探索でき、UCI の 30 データセット（\(K \in \{2,3\}\)）での超平面決定木（HDT）評価では最適軸平行木 ConTree（深さ 2）より 21 データでテスト精度を上回り、最大で約 28% ポイント高いテスト精度を得た。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://arxiv.org/abs/2509.12057">arXiv</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。軸平行決定木の表現力の限界と超曲面分岐の組合せ爆発、多項式特徴写像とベクトル化ソルバによる並列探索、凸包交差を用いた安全枝刈りと生成の融合による計算量削減、UCIデータでの超平面木とConTreeのテスト精度比較と実行時間結果、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">最悪計算量 \(O(K! K N^{KG+1})\)</span><span class="d">次数 \(M\) の多項式超曲面を \(G = \binom{D+M}{M}-1\) 次元空間の超平面へ写像し、\(G\) 点組合せと固有決定木分解によって任意の多項式超曲面決定木を単一の厳密枠組みで表した（\(N \ge K\)・定数コスト判定時）。</span></li>
+    <li><span class="k">安全枝刈りで \(O(K^2)\) を \(O(K)\) へ</span><span class="d">相互交差と定義点集合の凸包交差から成る致命対（fatal pair）を前置閉性により組合せ生成へ融合し、候補ごとの判定回数を \(O(K^2)\) から \(O(K)\) へ削減した。</span></li>
+    <li><span class="k">UCI 30 データ中 21 データで優位</span><span class="d">サイズ \(K \in \{2,3\}\) の超平面木（HDT）は最適軸平行木 ConTree（深さ 2）より 21 データでテスト精度を上回り、BalScl（94.56% 対 66.88%）と Caesarian（85.33% 対 57.33%）で約 28% ポイントの差をつけた。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>軸平行な分岐に限られた最適決定木は表現力が低く、分岐規則を広げると候補数の爆発と並列化の難しさが課題になる</h2>
+    <p>最適決定木（ODT）の研究は近年急速に進んだが、「最適決定木」という言葉は異なる問題設定をまとめて指すことが多い（論文の Figure 2）。古典的な軸平行決定木（ADT）の厳密最適化は NP 困難であり（<a href="../hyafil-rivest/">Hyafil &amp; Rivest 1976</a>）、連続特徴量に直接対応する研究は <a href="../oct/">OCT</a>・<a href="../quant-bnb/">Quant-BnB</a>・<a href="../contree/">ConTree</a> など一部に限られる。動的計画法や分枝限定法の多く（<a href="../dl85/">DL8.5</a>・<a href="../osdt/">OSDT</a>・<a href="../gosdt/">GOSDT</a>・<a href="../murtree/">MurTree</a> など）は、二値特徴量に限定した ODT-BF 問題を扱っている。</p>
+    <p>既存の ODT 手法には<span class="A">表現力</span>と<span class="A">計算規模</span>という 2 つの課題が重なっている。第 1 に、軸に平行な分岐しか使えない木は、曲線や斜めの決定境界を細かく階段状に近似せざるを得ない。2 次多項式で生成した合成データの例（図1）では、CART は深さ 5・分岐 15 個で 56 件誤分類し、最適軸平行木 <a href="../contree/">ConTree</a> でも深さ 4・分岐 15 個で 34 件誤分類する。誤分類 0 に達するには CART で 45 分岐（深さ 12）、ConTree で 48 分岐（深さ 6）を要する（論文の Figure 6）。これに対し、提案手法の<span class="B">超曲面決定木（HSDT）</span>は分岐 3 個・深さ 3 で誤分類を 18 件に抑える。</p>
+    <p>第 2 に、表現力を高めると候補分岐の数が急増する。軸平行分岐の候補が \(O(N \times D)\) であるのに対し、超平面分岐では \(O(N^D)\)、次数 \(M\) の多項式超曲面では \(O(N^G)\)（\(G = \binom{D+M}{M}-1\)）へ膨らむ。さらに既存の動的計画法は入力データと根の選び方に依存して再帰構造が変わる<span class="A">データ依存再帰</span>と深さ優先探索を使うため、キャッシュ局所性が低く GPU などの並列ハードウェアでベクトル化しにくい。</p>
+    <figure>
+      <div class="figgrid4">
+        <div class="figcard"><img src="assets/fig1_gt.png" alt="2次多項式で生成された4クラス分類の真の決定領域。円と双曲線による滑らかな曲線境界を持つ（誤分類0、深さ3、分岐3）。"><span>Ground truth<br>nmc: 0, \(d\): 3, \(K\): 3</span></div>
+        <div class="figcard"><img src="assets/fig1_cart.png" alt="CARTによる軸平行決定木の決定領域。15個の分岐と深さ5を使っても曲線を粗い矩形で近似しており、誤分類は56件残る。"><span>CART<br>nmc: 56, \(d\): 5, \(K\): 15</span></div>
+        <div class="figcard"><img src="assets/fig1_contree.png" alt="最適軸平行木アルゴリズムConTreeの決定領域。15個の分岐と深さ4を使っても矩形の近似にとどまり、誤分類は34件残る。"><span>ConTree<br>nmc: 34, \(d\): 4, \(K\): 15</span></div>
+        <div class="figcard ours"><img src="assets/fig1_hsdt.png" alt="提案手法HSDTによる2次多項式超曲面決定木の決定領域。わずか3個の分岐と深さ3で真の円や双曲線に近い境界を復元し、誤分類は18件に減る。"><span>HSDT（提案）<br>nmc: 18, \(d\): 3, \(K\): 3</span></div>
+      </div>
+      <figcaption>図1　2 次多項式で生成した合成データに対する決定領域の比較。nmc は誤分類数、\(d\) は深さ、\(K\) は分岐規則数（論文の Figure 1、CC BY-SA 4.0。余白を切り抜いた）。</figcaption>
+    </figure>
+  </section>
+
+  <section id="framework">
+    <div class="kicker">枠組みとベクトル化ソルバ</div>
+    <h2>多項式超曲面を特徴写像で超平面へ帰着し、コンパイル時に深さが決まるベクトル化探索で並列実行を可能にする</h2>
+    <p>本論文は深さ制約ではなく<span class="B">分岐数（内部ノード数 \(K\)）の制約つき最適決定木</span>を対象とし、先行研究の固有決定木（proper decision tree, PDT）の枠組み（He &amp; Little 2025; He 2025）にもとづいて定式化する。PDT 公理を満たすサイズ \(K\) の木は一意の \(K\)-順列と対応するため、規則生成と木構築を分離して次のように分解できる。</p>
+    <div class="eq">\[ \mathit{odt}'(\mathit{xs}) = \min_E \circ \mathit{concatMapL}\bigl(\mathit{sodt}(\mathit{xs})\bigr) \circ \mathit{nestedCombs}(K, G, \mathit{xs}) \]</div>
+    <p>超平面や多項式超曲面は連続パラメータを持つため一見すると候補が無限にあるが、有限データ \(\mathit{xs} \subset \mathbb{R}^D\) 上では同じデータ分割を生む規則を同値類にまとめられる。論文の Theorem 1（一般位置の仮定のもと）によれば、\(\mathbb{R}^D\) の 0–1 損失線形分類はデータ点のすべての \(D\) 点組合せを列挙することで網羅でき、次数 \(M\) の多項式超曲面による分類は単項式写像 \(\phi_M : \mathbb{R}^D \to \mathbb{R}^G\) を介して次元 \(G = \binom{D+M}{M} - 1\) の超平面分類と同型になる。さらに超平面分岐の木は PDT 公理を満たす（Lemma 1）ため、\(\mathit{genRules}(G, \mathit{xs}) = \mathit{kcombs}(G, \mathit{xs})\) とおくだけで軸平行木（ADT）・超平面木（HDT）・超曲面木（HSDT）を単一の枠組みで扱える。\(\mathit{kcombs}(K) \circ \mathit{kcombs}(G, \mathit{xs})\) は入れ子組合せを生成する手続き \(\mathit{nestedCombs}(K, G, \mathit{xs})\) へ融合でき、生成された各 \(K\)-規則組の \(\mathit{sodt}\) 部分問題は互いに独立に並列計算できる。</p>
+    <p>次に各部分問題を解くソルバとして、本論文は従来のデータ依存再帰アルゴリズム \(\mathit{sodt}_{\mathrm{rec}}\) に代わる<span class="B">ベクトル化アルゴリズム \(\mathit{sodt}_{\mathrm{vec}}\)</span> を導入する。根を選んで左右の部分木を再帰構築する代わりに、サイズ \(K\) の木の内部ノードを 1 個ずつ葉へ追加して最大 \(K\) ステップで全候補木を生成する。どの規則をどの枝の下に置けるかは \(K \times K\) の祖先関係行列 \(\boldsymbol{A} \in \{-1, 0, 1\}^{K \times K}\) で判定し、不適格な木を途中の <code>Nothing</code> で取り除く。再帰の深さがコンパイル時に \(K\) で確定するため、連続配列上のバッチ処理として CPU や GPU でそのまま並列化できる。最悪計算量は \(\mathit{sodt}_{\mathrm{rec}}\) の \(O(K! N)\) に対して \(O(K!(KN + K^2))\)（\(N \ge K\) では \(O(K! K N)\)、Theorem 5）と \(K\) の多項式倍だけ増えるが、規則的なメモリアクセスと並列実行によって実用上は大きく速くなる。Haskell によるプロトタイプは 13 行で記述でき、論文の Figure 3 の 4 規則例では \(4! = 24\) 通りの木を 3 個の有効な木へ絞り込む様子が示されている（図2）。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 860 285" role="img" aria-label="提案アルゴリズムodt'の全体パイプラインを示す模式図。データxsを単項式写像φ_MでR^Gへ持ち上げ、nestedCombsFA(K,G)で致命対を除きながら安全なK規則組と祖先関係行列Aを生成し、各規則組を独立にバッチ並列化されたsodt_vecへ渡して最小損失の木T*を選ぶ流れを描く。">
+        <text x="20" y="26" font-size="14.5" font-weight="650" fill="#16202E">固有決定木分解とベクトル化ソルバの全体構造（模式図）</text>
+
+        <!-- Step 1: Lifting -->
+        <rect x="20" y="48" width="166" height="156" rx="10" fill="#F2F4F7" stroke="#5B6676" stroke-width="1.4"/>
+        <text x="103" y="76" font-size="13.5" font-weight="700" fill="#16202E" text-anchor="middle">1. 特徴空間への写像</text>
+        <text x="103" y="102" font-size="12.5" fill="#1D4ED8" font-weight="650" text-anchor="middle">φ_M : R^D → R^G</text>
+        <text x="103" y="128" font-size="12" fill="#5B6676" text-anchor="middle">G = C(D+M, M) − 1</text>
+        <text x="103" y="156" font-size="11.5" fill="#16202E" text-anchor="middle">次数 M の多項式超曲面を</text>
+        <text x="103" y="175" font-size="11.5" fill="#16202E" text-anchor="middle">R^G の超平面へ帰着</text>
+        <text x="103" y="194" font-size="11" fill="#5B6676" text-anchor="middle">（Theorem 1）</text>
+
+        <!-- Arrow 1->2 -->
+        <line x1="186" y1="126" x2="210" y2="126" stroke="#1D4ED8" stroke-width="2"/>
+        <polygon points="206,120 216,126 206,132" fill="#1D4ED8"/>
+
+        <!-- Step 2: nestedCombsFA -->
+        <rect x="218" y="48" width="224" height="156" rx="10" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.8"/>
+        <text x="330" y="76" font-size="13.5" font-weight="700" fill="#1D4ED8" text-anchor="middle">2. 融合生成 nestedCombsFA</text>
+        <text x="330" y="102" font-size="12" fill="#16202E" text-anchor="middle">G 点組から K 個の規則組を逐次生成</text>
+        <rect x="234" y="114" width="192" height="44" rx="6" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="1.2"/>
+        <text x="330" y="133" font-size="11.5" font-weight="650" fill="#1D4ED8" text-anchor="middle">致命対（fatal pair）を途中で除去</text>
+        <text x="330" y="150" font-size="11" fill="#5B6676" text-anchor="middle">判定コスト O(K²) → O(K)</text>
+        <text x="330" y="180" font-size="11.5" fill="#16202E" text-anchor="middle">安全な規則組 rs_K と</text>
+        <text x="330" y="196" font-size="11.5" fill="#16202E" text-anchor="middle">祖先関係行列 A を同時に構築</text>
+
+        <!-- Arrow 2->3 -->
+        <line x1="442" y1="126" x2="466" y2="126" stroke="#1D4ED8" stroke-width="2"/>
+        <polygon points="462,120 472,126 462,132" fill="#1D4ED8"/>
+
+        <!-- Step 3: Batch sodt_vec -->
+        <rect x="474" y="48" width="222" height="156" rx="10" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.8"/>
+        <text x="585" y="76" font-size="13.5" font-weight="700" fill="#1D4ED8" text-anchor="middle">3. 並列バッチ探索 sodt_vec</text>
+        <rect x="490" y="88" width="190" height="28" rx="5" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="1.1"/>
+        <text x="585" y="106" font-size="11.5" fill="#16202E" text-anchor="middle">規則組 1 + A₁ → K ステップ挿入</text>
+        <rect x="490" y="122" width="190" height="28" rx="5" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="1.1"/>
+        <text x="585" y="140" font-size="11.5" fill="#16202E" text-anchor="middle">規則組 2 + A₂ → K ステップ挿入</text>
+        <rect x="490" y="156" width="190" height="28" rx="5" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="1.1"/>
+        <text x="585" y="174" font-size="11.5" fill="#16202E" text-anchor="middle">… 独立部分問題を CPU/GPU 並列</text>
+        <text x="585" y="198" font-size="11" fill="#1D4ED8" font-weight="600" text-anchor="middle">深さ K 固定・テンソル処理</text>
+
+        <!-- Arrow 3->4 -->
+        <line x1="696" y1="126" x2="720" y2="126" stroke="#1D4ED8" stroke-width="2"/>
+        <polygon points="716,120 726,126 716,132" fill="#1D4ED8"/>
+
+        <!-- Step 4: min_E -->
+        <rect x="728" y="48" width="112" height="156" rx="10" fill="#16202E"/>
+        <text x="784" y="96" font-size="14" font-weight="700" fill="#FFFFFF" text-anchor="middle">4. min_E</text>
+        <text x="784" y="128" font-size="12" fill="#CBD5E1" text-anchor="middle">損失最小の</text>
+        <text x="784" y="148" font-size="12" fill="#CBD5E1" text-anchor="middle">最適木 T*</text>
+        <text x="784" y="172" font-size="11" fill="#93C5FD" text-anchor="middle">φ_M で元空間へ</text>
+
+        <!-- Bottom note bar -->
+        <rect x="20" y="220" width="820" height="48" rx="8" fill="#FCEBDF" stroke="#C2410C" stroke-width="1.2"/>
+        <text x="38" y="241" font-size="12" font-weight="700" fill="#C2410C">従来のデータ依存再帰（sodt_rec）との違い：</text>
+        <text x="38" y="259" font-size="12" fill="#16202E">sodt_rec はデータと根の選び方で再帰構造が変動して並列化しにくい。sodt_vec は K ステップ固定の反復と配列表現で GPU 実行に適する。</text>
+      </svg>
+      <figcaption>図2　多項式特徴写像 \(\phi_M\)、安全枝刈りつき生成 \(\mathit{nestedCombsFA}\)、バッチ並列ソルバ \(\mathit{sodt}_{\mathrm{vec}}\) を組み合わせた提案枠組みの流れ（論文 3 節および付録 C にもとづく模式図）。</figcaption>
+    </figure>
+  </section>
+
+  <section id="pruning">
+    <div class="kicker">祖先関係行列と安全枝刈り</div>
+    <h2>相互交差と凸包交差で定義される致命対を組合せ生成と融合することで、最適性を保ったまま判定を \(O(K)\) へ抑える</h2>
+    <p>2 つの超平面規則 \(h_i, h_j\)（定義点集合をそれぞれ \(X_i, X_j\) とする）のあいだには、祖先関係行列 \(\boldsymbol{A}\) の成分に応じて「相互に祖先になり得る（\(\boldsymbol{A}_{ij} \neq 0 \land \boldsymbol{A}_{ji} \neq 0\)）」「一方のみが祖先になり得る」「どちらも直接の祖先になれない（\(\boldsymbol{A}_{ij} = \boldsymbol{A}_{ji} = 0\)）」の 3 通りの関係がある（図3 左）。決定領域 \(R\) に規則 \(h_\ell\) が含まれるなら \(X_\ell \subseteq R\) を満たすという PDT の分割推移性により、双方の定義点集合が互いの両側にまたがる相互交差（mutual straddling, \(p_{\mathrm{crs}}(h_i, h_j)\)）が成り立つと、直接の祖先関係は持てない。</p>
+    <p>しかし本論文は<span class="A">相互交差だけでは安全な枝刈り条件にならない</span>ことを 3 次元の反例で示す（図3 右）。\(\mathbb{R}^3\) では、互いにまたぐ 2 枚の超平面 \(h_i, h_j\) であっても、定義点集合の凸包 \(\operatorname{conv}(X_i)\) と \(\operatorname{conv}(X_j)\) が交わらない位置にあれば、第 3 の超平面 \(h_k\) によって両者を異なる枝へ分離できるため、サイズ 3 以上の有効な PDT に共存し得る。そこで本論文は相互交差に凸包交差を加えた<span class="B">致命対（fatal pair）</span>述語を定義し、すべての次元で健全な枝刈り条件であることを証明した（Theorem 2）。</p>
+    <div class="eq">\[ p_{\mathrm{fatal}}(h_i, h_j) := p_{\mathrm{str}}(X_i, h_j) \wedge p_{\mathrm{str}}(X_j, h_i) \wedge \bigl[\operatorname{conv}(X_i) \cap \operatorname{conv}(X_j) \neq \varnothing\bigr] \]</div>
+    <p>この条件が成り立つ 2 規則は、互いに祖先にもなれず、どのアフィン超平面でも別々の枝へ分離できないため、どの固有決定木にも同時に含まれ得ない。多項式超曲面の場合は、元の空間ではなく単項式写像 \(\phi_M\) で持ち上げた空間での凸包交差を線形実行可能性問題として判定する（付録 B.3 式 (11)）。なお、この枝刈りは超平面木（HDT）と超曲面木（HSDT）に適用でき、軸平行木（ADT）には適用されない。</p>
+    <p>致命対を含まないという安全述語 \(p_{\mathrm{safe}}(\mathit{hs}) = \bigwedge_{1 \le i < j \le |\mathit{hs}|} \neg p_{\mathrm{fatal}}(h_i, h_j)\) が<span class="B">前置閉性（prefix-closed property）</span>を持つ点も重要である。規則組の先頭部分に致命対が含まれるなら、そこへ規則を付け足しても安全にはならない。論文はこの性質を用いて、事後フィルタ \(\mathit{filter}_{p_{\mathrm{safe}}}\) と祖先関係行列の更新を組合せ生成 \(\mathit{nestedCombs}\) へ融合したアルゴリズム \(\mathit{nestedCombsFA}\) を導出した（Theorem 3・付録 C.2 Theorem 6）。これにより、規則を 1 つ追加するときに既存の規則群とだけ致命対を判定すれば済み、候補ごとの判定コストが \(O(K^2)\) から \(O(K)\) へ下がる。全体を合わせた \(\mathit{odt}'\) の最悪計算量は、\(N \ge K\) かつ固定次元での致命対判定コストを定数とみなすとき \(O(K! K N^{KG+1})\) となる（Theorem 7）。</p>
+    <figure>
+      <div class="figgrid2">
+        <div class="figcard"><img src="assets/fig3_ancestry.png" alt="2つの超平面規則h_iとh_jの3種類の祖先関係。相互祖先では両順序が有効、非対称祖先では一方の順序のみ有効、祖先なしではどちらも直接の親にはなれない。"><span>(a) 2 規則の 3 通りの祖先関係（論文の Figure 8）</span></div>
+        <div class="figcard"><img src="assets/fig3_counterexample.png" alt="3次元空間における反例。青の超平面h_iと橙の超平面h_jは互いに定義点が両側にまたがるが、定義点の凸包C_iとC_jは交わらないため、紫の超平面h_kが両者を別々の枝に分離する有効な木が存在する。"><span>(b) 相互交差だけでは枝刈りできない 3 次元反例（論文の Figure 7）</span></div>
+      </div>
+      <figcaption>図3　(a) 超平面対の祖先関係の分類と有効な木構造。(b) \(\mathbb{R}^3\) で相互交差する \(h_i, h_j\) が第 3 の超平面 \(h_k\) により分離される反例（論文の Figure 8 および Figure 7、CC BY-SA 4.0）。</figcaption>
+    </figure>
+  </section>
+
+  <section id="scalability">
+    <div class="kicker">計算効率と枝刈り効果</div>
+    <h2>ベクトル化ソルバは \(K=2\) で最大 120 万個の候補木を約 10 秒で探索し、安全枝刈りが候補数を桁違いに減らす</h2>
+    <p>計算効率と枝刈り効果の評価は Intel Core i9-14900KF CPU（24 コア、32 GB RAM）と GeForce RTX 4060 Ti GPU 1 基の環境で Python / PyTorch 実装を用いて行われた。まず \(\mathit{sodt}_{\mathrm{vec}}\) とデータ依存再帰 \(\mathit{sodt}_{\mathrm{rec}}\) を比較すると、並列実行ではマルチプロセッシングの初期化負荷が大きい \(\mathit{sodt}_{\mathrm{rec}}\) がすべての \(K\) で最も遅く、\(\mathit{sodt}_{\mathrm{vec}}\) が大幅に速かった（論文の Figure 4 左・Figure 10）。逐次実行でも \(K \le 3\) では \(\mathit{sodt}_{\mathrm{rec}}\) が速いものの、\(K = 4\) で \(\mathit{sodt}_{\mathrm{vec}}^{\mathrm{cpu}}\) が逆転し、\(K = 7\) では \(\mathit{sodt}_{\mathrm{vec}}^{\mathrm{gpu}}\) が最速になる（論文の Figure 9）。並列実行時の CPU と GPU の比較では、\(K < 4\) は CPU、\(K = 4\) はほぼ同等、\(K > 4\) は GPU が優位であった。</p>
+    <p>\(\mathit{sodt}_{\mathrm{vec}}\) のスケーラビリティ測定では（図4 左、\(K \le 4\) は CPU、\(K > 4\) は GPU）、固定した \(K\) に対して実行時間が候補数におおむね線形で伸びる。\(K = 2\) では \(0.6 \times 10^6\) 個の実行可能な入れ子組合せ（最大 \(1.2 \times 10^6\) 個の候補木）を約 10 秒で探索し、\(K = 2, 3\) では \(1 \times 10^6\) 個の入れ子組合せを数十秒で解いている。</p>
+    <p>安全枝刈りの効果はサイズ \(N = 2{,}000\) の合成ガウスデータから部分集合（\(\text{blocksize} = 8\text{〜}10\)）を取り出して \(\mathit{nestedCombsFA}\) へ渡し、5 データセットの平均と標準偏差で測られた（図4 右・論文の Figure 11）。枝刈り後の実行可能な組合せ数（棒グラフ）は理論上界 \(O(N^{DK})\)（黒線）を大きく下回る。たとえば \(\text{blocksize} = 10, D = 2, K = 10\) では、理論上の組合せ数 \(3 \times 10^9\) に対して実行可能な組合せ数は \(1 \times 10^7\) と 300 倍以上小さい。\(D = 2\) では \(K\) の増加とともに候補数が一度増えてから減少する逆 U 字型を示しており、\(K\) が大きくなるほど致命対を含まない割合が急激に下がることがわかる。また同じ埋め込み次元 \(G\) で比べた場合、次数 \(M\) の超曲面は対応する \(G\) 次元超平面よりわずかに高い組合せ複雑度を示すことも確認されている（論文の Figure 12）。</p>
+    <figure>
+      <div class="figgrid2">
+        <div class="figcard"><img src="assets/fig4_runtime.png" alt="ベクトル化ソルバsodt_vecの実行可能入れ子組合せ数（最大100万）に対する平均実行時間（対数縦軸）。K=2からK=6まで各Kについて候補数に比例して滑らかに伸び、K=2は100万件付近でも約20秒未満に収まる。"><span>(a) \(\mathit{sodt}_{\mathrm{vec}}\) の実行時間（論文の Figure 4 右）</span></div>
+        <div class="figcard"><img src="assets/fig4_complexity.png" alt="D=2でblocksize 8, 9, 10に対する理論上界の黒線と安全枝刈り後の実行可能組合せ数の棒グラフ。棒グラフは理論上界より桁違いに低く、Kの増加に伴い逆U字型を描く。"><span>(b) 安全枝刈り後の組合せ複雑度（論文の Figure 5）</span></div>
+      </div>
+      <figcaption>図4　(a) 最大 \(1 \times 10^6\) 個の実行可能入れ子組合せに対する \(\mathit{sodt}_{\mathrm{vec}}\) の平均実行時間。(b) \(D=2\) における理論上界（黒線）と致命対除去後の実行可能組合せ数（棒）。なお原図 (b) の凡例には \(\binom{8}{5}\) 等の表記が印字されているが、本文の条件は \(D=2\) であり、\(\text{blocksize}=10, K=10\) で理論値 \(3 \times 10^9\) 対 実行可能 \(1 \times 10^7\) と報告されている（論文の Figure 4 右・Figure 5、CC BY-SA 4.0）。</figcaption>
+    </figure>
+  </section>
+
+  <section id="experiments">
+    <div class="kicker">合成・実データでの精度評価</div>
+    <h2>厳密探索をヒューリスティックと組み合わせた超平面決定木は、ノイズ下の合成データと UCI 30 データで軸平行木を上回る</h2>
+    <p>全規則集合 \(\mathit{genRules}\) の完全列挙は小規模なデータでも組合せ数が膨大になる（たとえば \(N = 100, D = 3, K = 3\) の超平面木でも最悪約 \(4 \times 10^{15}\) 個の候補木が生じる）。そのため論文の合成データ実験と実データ実験は \(M = 1\) の<span class="B">超平面決定木（HDT）</span>に絞り、2 種類の候補選択ヒューリスティックを通じて厳密ソルバ \(\mathit{sodt}_{\mathrm{vec}}\) を呼び出している（付録 D・E）。具体的には、合成データでは代表的部分集合を階層的に絞る \(\mathit{hodtCoreset}\) を、実データでは訓練損失の低い候補超平面を選んで重複点の少ない組合せだけを評価する \(\mathit{sodtWSH}\) を用いる。したがって各実験で得られる木は選ばれた候補規則集合上では最適だが、全規則集合 \(\mathit{genRules}\) 上の大域最適解とは限らない点に注意が要る。</p>
+    <p><strong>合成データ実験（各設定 50 データセット）</strong>：Murthy &amp; Salzberg（1995）および Bertsimas &amp; Dunn（2017）の設計を超平面の真の木へ広げ、真の木サイズ \(K\)、訓練データ数 \(N\)、次元 \(D\)、ラベルノイズ、特徴量ノイズの 5 要因を検証した（論文の Table 1・Table 3〜7）。ラベルノイズ実験（\(N=100, D=2, K=2\)）では、ノイズ 5%・15%・25% のテスト精度が ConTree（深さ 2）の 89.87%・89.10%・87.06% に対し、HDT（\(K=2\)）は 97.20%・97.10%・95.67% を維持した。ノイズ 20% から 25% へのテスト精度低下も、CART-depth の 1.47% ポイント、CART-size の 1.73% ポイント、ConTree の 1.55% ポイントに対して HDT は 0.91% ポイントにとどまった。ノイズ 5% 以上では HDT の訓練精度が真の木の訓練精度を上回る（ノイズ 25% で 76.37% 対 75.00%）にもかかわらず高いテスト精度を保っており、モデル複雑度を適切に制御すれば厳密最適化が過学習に直結しないことを示す結果となっている。</p>
+    <p><strong>実データ実験（UCI 30 データセット、5 分割交差検証）</strong>：サイズ \(K \in \{2, 3\}\) の HDT（\(\mathit{sodtWSH}\)）を CART-depth（\(d=2\)）、<a href="../contree/">ConTree</a>（\(d=2\)）、CART-size（\(K=2, 3\)）と比較した（論文の Table 2・Table 8）。本文の集計では、HDT は ConTree より 25 データで高い訓練精度、21 データで高いテスト精度を記録した（一方 ConTree が最良のテスト精度を得たのは 6 データ、CART-depth は 3 データ）。なお Table 8 の数値を直接照合すると、Yeast では ConTree の訓練精度 49.81% に対し HDT（\(K=3\)）は 49.60% であり（表では 49.60 が太字になっている）、数値上 HDT が訓練精度で ConTree を上回るのは 24 データである。表1 に主要なデータセット（HDT が大きく上回った例と ConTree が上回った例）の抜粋を示す。</p>
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead>
+          <tr>
+            <th>データセット</th>
+            <th>\(N\)</th>
+            <th>\(D\)</th>
+            <th>\(C\)</th>
+            <th>CART-d2</th>
+            <th class="A">ConTree-d2</th>
+            <th>CART-K3</th>
+            <th class="B">HDT \(K=2\)</th>
+            <th class="B">HDT \(K=3\)</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr class="hl"><td>BalScl</td><td>625</td><td>4</td><td>3</td><td>71.72 / 65.12</td><td>72.88 / 66.88</td><td>72.68 / 64.64</td><td>93.44 / 94.40</td><td class="B">94.28 / 94.56</td></tr>
+          <tr class="hl"><td>Caesarian</td><td>72</td><td>5</td><td>2</td><td>73.33 / 58.67</td><td>75.09 / 57.33</td><td>75.79 / 64.00</td><td class="B">88.42 / 85.33</td><td class="B">91.23 / 84.00</td></tr>
+          <tr class="hl"><td>TchAsst</td><td>106</td><td>5</td><td>4</td><td>54.76 / 39.09</td><td>57.14 / 41.81</td><td>56.43 / 42.73</td><td>71.19 / 57.27</td><td class="B">75.71 / 60.90</td></tr>
+          <tr class="hl"><td>Diabetic</td><td>1,146</td><td>19</td><td>2</td><td>65.55 / 64.00</td><td>67.36 / 63.48</td><td>67.53 / 62.96</td><td class="B">79.93 / 76.52</td><td class="B">80.09 / 76.35</td></tr>
+          <tr class="hl"><td>MnkPrb</td><td>432</td><td>6</td><td>2</td><td>74.44 / 77.24</td><td>78.38 / 75.40</td><td>81.39 / 82.76</td><td>82.24 / 79.75</td><td class="B">82.26 / 86.20</td></tr>
+          <tr class="hl"><td>BldTrns</td><td>502</td><td>4</td><td>2</td><td>75.71 / 72.08</td><td>77.16 / 71.09</td><td>76.91 / 74.06</td><td class="B">79.38 / 78.50</td><td class="B">80.71 / 78.25</td></tr>
+          <tr class="hl"><td>iris</td><td>147</td><td>4</td><td>3</td><td>97.09 / 90.67</td><td>97.09 / 90.66</td><td>98.12 / 91.33</td><td class="B">99.80 / 97.33</td><td>98.97 / 96.77</td></tr>
+          <tr class="hl"><td>haberman</td><td>283</td><td>3</td><td>2</td><td>75.58 / 73.68</td><td>76.99 / 72.98</td><td>75.31 / 73.68</td><td class="B">79.38 / 78.25</td><td class="B">80.70 / 78.24</td></tr>
+          <tr class="sep"><td>UKM</td><td>403</td><td>5</td><td>5</td><td>81.18 / 75.80</td><td class="A">82.17 / 76.05</td><td>82.05 / 75.80</td><td>71.24 / 64.69</td><td>72.42 / 68.15</td></tr>
+          <tr><td>WaveForm</td><td>5,000</td><td>21</td><td>3</td><td>70.69 / 68.50</td><td class="A">71.28 / 68.54</td><td>70.69 / 68.50</td><td>67.05 / 66.62</td><td>65.12 / 65.80</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表1　UCI 実データ 30 件の 5 分割交差検証結果からの抜粋（訓練精度 / テスト精度 %、論文の Table 2 および Table 8 より転載）。CART-d2 と ConTree-d2 は深さ 2、CART-K3 と HDT はサイズ \(K\) 制約（表では CART-K2 列を省略）。上 8 件は HDT が大きく上回った代表例、下 2 件は ConTree が上回った例。</p>
+    <p>BalScl では HDT（\(K=3\)）が訓練精度 94.28%・テスト精度 94.56% を記録し、ConTree（72.88% / 66.88%）を訓練で 21.40% ポイント、テストで 27.68% ポイント上回った。Caesarian でも HDT（\(K=2\)）がテスト精度 85.33% となり、ConTree（57.33%）より 28.00% ポイント高い。一方、クラス数が多いデータや高次元の一部データ（UKM、Yeast、EstObLvl、WaveForm など）では ConTree の方が高く、付録の大きい木（\(K \in \{4, 5, 6\}\) 対 ConTree 深さ 3、Table 9・Table 10）でも同様の傾向が見られる。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">最適決定木の研究の中での位置づけ</div>
+    <h2>多項式超曲面まで厳密に定式化した初の組合せ枠組みである一方、高次超曲面の実データ適用と厳密探索の規模拡大が課題として残る</h2>
+    <ul class="def">
+      <li><strong>解く問題</strong>：内部ノード数 \(K\) を制約した分類木で、多項式超曲面（次数 \(M\)、特に \(M=1\) の超平面）による分岐を用いて経験 0–1 損失などの目的関数 \(E(T)\) を最小化する。</li>
+      <li><strong>分岐と前提</strong>：多変量（次数 \(M\) の多項式超曲面・超平面。連続特徴量 \(\mathbb{R}^D\) を二値化せず一般位置のもとで扱う）。単変量の軸平行木も特殊ケースとして同じ枠組みに収まる。</li>
+      <li><strong>位置づけと限界</strong>：軸平行分岐（<a href="../contree/">ConTree</a>・<a href="../quant-bnb/">Quant-BnB</a>）や混合整数最適化による超平面分岐（<a href="../oct/">OCT-H</a>）に対し、固有決定木分解・ベクトル化探索・凸包交差による安全枝刈りを組み合わせて多項式超曲面まで広げた初の組合せアルゴリズムである点が新しい。一方で、次数 \(M \ge 2\) の超曲面木の定量評価は計算量の制約から小規模な合成例（図1）に限られており、合成・実データの本格評価は \(M=1\) の超平面木かつ候補選択ヒューリスティック（\(\mathit{hodtCoreset}\)・\(\mathit{sodtWSH}\)）を併用した設定で行われている。また論文中に公開コードリポジトリの URL は記載されておらず（付録に 91 行の Haskell プロトタイプを掲載）、高次超曲面を実データへ広げる計算手法は今後の課題とされている。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@misc{he2025hypersurface,
+  title         = {Optimal hypersurface decision trees},
+  author        = {He, Xi},
+  year          = {2025},
+  eprint        = {2509.12057},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.LG},
+  url           = {https://arxiv.org/abs/2509.12057}
+}</pre>
+    </div>
+    <p class="src">ページの数値・数式は arXiv:2509.12057v4（初版 2025 年 9 月 15 日、第 4 版 2026 年 10 月 17 日改訂、FoODT_arxiv.tex、CC BY-SA 4.0）にもとづく。査読付き会議・論文誌での採録情報は確認できていない。図1・図3・図4 は論文の図を CC BY-SA 4.0 に従って転載した（図1 は余白を切り抜いた）。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>
