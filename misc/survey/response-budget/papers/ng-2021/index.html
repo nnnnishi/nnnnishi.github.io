@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ng ら（2021）：MMM の係数を節点の潜在変数のカーネル加重和で表し、実験の結果を事前分布に取り込む（論文解説）</title>
+<meta name="description" content="Bayesian Time Varying Coefficient Model with Applications to Marketing Mix Modeling（arXiv, 2021）の非公式の解説。チャネルの係数を時間方向に置いた節点の潜在変数のカーネル加重和で表し、階層ベイズの事前分布と確率的変分推論で推定し、リフトテストの結果を事前分布として取り込む BTVC モデルと、シミュレーションと Uber のデータでの結果を紹介する。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = a coefficient held fixed over time, or a fit without experiment information; --b (blue) = BTVC's time-varying coefficient and the experiment-calibrated fit
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+html[data-lang="en"] .lead { line-height: 1.45; letter-spacing: -0.005em; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-en); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+html[data-lang="ja"] .tb { font-family: var(--font-ja); }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.5rem/1.15 var(--font-en); letter-spacing: -0.02em; }
+html[data-lang="ja"] .points .k { font-family: var(--font-ja); font-size: 1.3rem; letter-spacing: 0; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+html[data-lang="ja"] .kicker { letter-spacing: 0.08em; }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 30ch; }
+html[data-lang="en"] h2 { line-height: 1.2; letter-spacing: -0.018em; }
+html[data-lang="ja"] h2 { max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.75rem; }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- interactive figure (optional; markup in the example page) ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: minmax(14rem, 18rem) 1fr; gap: 1.6rem; background: var(--paper); }
+.ctrl { display: flex; flex-direction: column; gap: 1.1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl .mix { height: 10px; border-radius: 999px; overflow: hidden; display: flex; background: var(--a); }
+.ctrl .mix i { display: block; background: var(--b); height: 100%; }
+.ctrl .legend { display: flex; justify-content: space-between; font-size: 0.82rem; color: var(--muted); }
+.grid { display: grid; grid-template-columns: auto 1fr 1fr; gap: 0.5rem 0.75rem; align-items: stretch; font-size: 0.92rem; }
+.grid .h { font-weight: 600; color: var(--muted); font-size: 0.82rem; align-self: end; }
+.cell { border: 1px solid var(--hair); border-radius: 10px; padding: 0.65rem 0.75rem; display: flex; flex-direction: column; gap: 0.4rem; }
+.cell .bar { height: 8px; background: var(--panel); border-radius: 999px; overflow: hidden; display: flex; }
+.cell .bar i { display: block; height: 100%; }
+.cell .bar i.fa { background: var(--a); } .cell .bar i.fb { background: var(--b); }
+.cell .nums { display: flex; justify-content: space-between; font: 500 0.85rem var(--font-mono); gap: 0.5rem; }
+.cell.bad { border-color: var(--a); background: var(--a-soft); }
+.rowlab { display: flex; flex-direction: column; justify-content: center; font-weight: 600; font-size: 0.88rem; line-height: 1.35; }
+.rowlab small { font-weight: 400; color: var(--muted); }
+.note { font-size: 0.88rem; color: var(--muted); grid-column: 1 / -1; line-height: 1.6; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+.points .k .katex { font-size: 1.1em; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  .lab { grid-template-columns: 1fr; padding: 1rem; }
+  .cell .nums { flex-direction: column; gap: 0; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+  .notice a { white-space: normal; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.4rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { max-width: var(--prose); overflow-x: auto; }
+</style>
+
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← 推定された売上反応関数のもとでの予算配分最適化 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">arXiv · 2021</div>
+  <h1>Bayesian Time Varying Coefficient Model with Applications to Marketing Mix Modeling</h1>
+  <p class="subtitle">ベイズの時変係数モデルとマーケティング・ミックス・モデリングへの応用</p>
+
+  <ul class="authors">
+    <li><b>Edwin Ng</b><span>Uber Technologies, Inc.</span></li>
+    <li><b>Zhishi Wang</b><span>Uber Technologies, Inc.</span></li>
+    <li><b>Athena Dai</b><span>Uber Technologies, Inc.</span></li>
+  </ul>
+
+  <p class="lead">MMM でチャネルの効き目を<span class="A">期間を通じて一定の係数</span>とみなすと、効率が日々変わる施策を捉えられない。Ng らは<span class="B">係数を時間方向に置いた節点の潜在変数のカーネル加重和で表し</span>、階層ベイズの事前分布で縮小させ、リフトテストの結果を事前分布として取り込む BTVC モデルを提案した。シミュレーションでは係数の推定誤差（MSE）が比べた2つの方法の半分以下になった。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://arxiv.org/abs/2106.03322">論文（arXiv）</a>
+    <a class="btn" href="https://github.com/uber/orbit">Code（Orbit）</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。一定の係数では時間で変わる効き目を捉えられないこと、節点の潜在変数をガウスカーネルで重み付けして係数の曲線を作る仕組み、リフトテストを事前分布に入れると信用区間が狭まること、シミュレーションでの係数の推定誤差の比較、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">係数の MSE 0.0026〜0.0030</span><span class="d">3つの係数がランダムウォークするシミュレーション（\(T = 300\)、100回）で、BSTS は 0.0067〜0.0080、tvReg は 0.0096〜0.0103（論文の Table 1）。</span></li>
+    <li><span class="k">リフトテストを事前分布に</span><span class="d">実験の期間の係数の推定値を事前分布として入れる。シミュレーションでは、入れたあと30期の係数の SMAPE が \(\beta_1\) で 0.39 から 0.21 に下がった（論文の Table 2）。</span></li>
+    <li><span class="k">Uber Eats の 10 の国・市場</span><span class="d">新規顧客の初回注文数の予測で、28日先の SMAPE の平均は SARIMA 0.191、Prophet 0.218、BTVC 0.174（論文の Table 3）。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>実務の MMM では、効き目が時間で変わる施策を少ない観測から推定し、実験の結果とも合わせる必要がある</h2>
+    <p>論文は、プライバシーの変化で利用者単位の追跡が難しくなり MMM が再び重視されている、という状況から始める。実務の課題として、観測の数に比べてチャネルが多いこと、細かく分けるほどデータがまばらになること、誤差の自己相関、予算の決め方から来る内生性と多重共線性、ブランド名の検索広告の自己選択、解釈のしやすさの要求、交差検証のしにくさを挙げる。目標は時間で変わる弾力性とランダム化実験（リフトテスト）の結果を一つの枠組みで扱うことである。</p>
+    <p>基本のモデルは乗法型で、対数をとると線形になる。チャネル \(p\) の係数 \(\beta_{t,p}\) は時点ごとに変わってよく、\(0 \le \beta_{t,p} \le 1\) の弾力性として読む。</p>
+    <div class="eq">\[ \ln \hat{y}_t = l_t + s_t + \sum_{p=1}^{P} \beta_{t,p} \ln x_{t,p} \]</div>
+    <p>係数を時間で変える既存の方法として、状態空間モデル（MCMC で推定する動的線形モデル、カルマンフィルタ）とカーネルによる頻度論の可変係数モデルを検討している。前者は次元が高いと計算が重く、符号の制約や裾の重い誤差を入れにくい。後者は局所推定の計算が重く、実験の情報を入れる簡単な方法がない、と論文はまとめる。</p>
+  </section>
+
+  <section id="method">
+    <div class="kicker">モデル</div>
+    <h2><span class="B">係数を、時間方向に置いた節点の潜在変数をカーネルで重み付けした和</span>として表す</h2>
+    <p>時間軸に \(J\) 個の節点 \(t_1, \dots, t_J\) を置き、各節点にチャネルごとの潜在変数 \(b_{j,p}\) を持たせる。時点 \(t\) の係数は節点までの距離に応じた正規化したカーネルの重みでの加重和である。</p>
+    <div class="eq">\[ \beta_{t,p} = \sum_{j=1}^{J} w_j(t)\, b_{j,p} \]</div>
+    <div class="eq">\[ w_j(t) = \frac{k(t, t_j)}{\sum_{i} k(t, t_i)}, \qquad k(t, t_j; \rho) = \exp\!\Big(-\frac{(t - t_j)^2}{2\rho^2}\Big) \]</div>
+    <p>行列で書けば \(\beta = K b\) で、\(K\) は \(T \times J\) のカーネル行列である。回帰の係数にはガウスカーネルを使い、\(\rho\) が滑らかさを決める。トレンド（動く切片）と季節性（フーリエ基底の係数）も同じ形で、隣の2つの節点だけを使う三角形のカーネルで表す。節点の値は最適化で直接決めるのではなく、事前分布を置いて事後分布から得る。</p>
+  </section>
+
+  <section id="bayes">
+    <div class="kicker">事前分布と実験の取り込み</div>
+    <h2>階層の事前分布で支出がまばらな期間の係数を全体の平均へ縮め、リフトテストの結果を事前分布として入れる</h2>
+    <ul class="def">
+      <li>トレンドと季節性の節点は、隣の節点を中心とするラプラス分布のランダムウォークに従う（Prophet の変化点の事前分布に近い）。</li>
+      <li>回帰の節点は2層の正の折り返し正規分布に従う：\(\mu_{\mathrm{reg}} \sim \mathcal{N}^{+}(\mu_{\mathrm{pool}}, \sigma^2_{\mathrm{pool}})\)、\(b_{\mathrm{reg}} \sim \mathcal{N}^{+}(\mu_{\mathrm{reg}}, \sigma^2_{\mathrm{reg}})\)。節点の値がチャネルの平均へ縮むので、支出がまばらな期間の過学習を抑える。論文の Figure 4 では、支出の少ない期間の係数が0ではなく係数の曲線全体の平均に寄る。</li>
+      <li>リフトテストの結果は実験した期間の係数の事前分布として入れる（論文の Figure 1 の流れ図）。</li>
+      <li>推定は確率的変分推論（SVI）で、実装は Uber のオープンソースのパッケージ Orbit（Stan と Pyro を使う）の機能として公開されている。予測の比較では MAP 推定を使ったと書かれている。</li>
+    </ul>
+  </section>
+
+  <section id="simulation">
+    <div class="kicker">シミュレーション</div>
+    <h2>シミュレーションでは係数の推定誤差が既存の2つの方法の半分以下になり、<span class="B">実験の期間の近くで信用区間が狭まった</span></h2>
+    <p>データは \(y_t = \text{トレンド} + \beta_{1t}x_{1t} + \beta_{2t}x_{2t} + \beta_{3t}x_{3t} + \varepsilon_t\) で、トレンドと3つの係数はランダムウォーク、\(x \sim N(3, 1)\)、\(T = 300\) を100回繰り返した。比べたのは R のパッケージの BSTS と tvReg である。</p>
+    <div class="tblwrap">
+    <table class="tbl">
+      <thead><tr><th>係数の平均 MSE</th><th>\(\beta_1\)</th><th>\(\beta_2\)</th><th>\(\beta_3\)</th></tr></thead>
+      <tbody>
+        <tr><td>BSTS</td><td>0.0067</td><td>0.0078</td><td>0.0080</td></tr>
+        <tr><td>tvReg</td><td>0.0103</td><td>0.0103</td><td>0.0096</td></tr>
+        <tr><td class="B">BTVC</td><td class="B">0.0030</td><td class="B">0.0026</td><td class="B">0.0029</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="src">表1　係数の推定誤差（論文の Table 1）。</p>
+    <p>実験の取り込みの検証では、係数1と3に30期のリフトテストを1回ずつ、係数2に2回行ったとして、その期間の真の係数を事前分布に入れた。入れたあと30期の係数の SMAPE は、\(\beta_1\) で 0.39 → 0.21、\(\beta_2\) で 1.37 → 1.25、\(\beta_3\) で 0.30 → 0.18 に下がり、2.5% と 97.5% の分位点のピンボール損失もおおむね下がった（論文の Table 2）。</p>
+  </section>
+
+  <section id="uber">
+    <div class="kicker">Uber のデータ</div>
+    <h2>Uber Eats のデータでは予測の誤差が SARIMA と Prophet より小さく、実験を入れたモデルの貢献の推定は保留した実験の値にいちばん近かった</h2>
+    <p>予測の比較には、10 の国・市場の Uber Eats の新規顧客の初回注文数（日次、2018年1月〜2021年1月、コロナ禍の期間を含む）を使った。28日先の予測を6回のバックテストで評価し、SMAPE の平均（標準偏差）は SARIMA 0.191（0.027）、Prophet 0.218（0.067）、BTVC 0.174（0.045）だった。国別では大半の国で BTVC が最も良かったという。</p>
+    <p>貢献の推定では、実験が3回ある1つの有料チャネルを使い、1回を保留して残りで較正した。</p>
+    <div class="tblwrap">
+    <table class="tbl">
+      <thead><tr><th>保留した実験</th><th>実験の値</th><th>ベースライン1</th><th>ベースライン2</th><th>ベースライン3</th><th class="B">提案</th></tr></thead>
+      <tbody>
+        <tr><td>2回目（1・3回目で較正）</td><td>1889</td><td>1427</td><td>1556</td><td>–</td><td class="B">1717</td></tr>
+        <tr><td>3回目（1・2回目で較正）</td><td>1147</td><td>784</td><td>855</td><td>1311</td><td class="B">1240</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="src">表2　保留した実験の貢献とモデルの推定（論文の Table 4。単位は論文に書かれていない）。</p>
+    <p>どちらの場合も提案のモデルが実験の値にいちばん近く、古い実験も新しい実験とあわせて役に立つ、と論文は結論する。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">予算配分の研究の中での位置づけ</div>
+    <h2>配分の前提になる係数の推定で、期間を区切る代わりに係数の変わり方を滑らかさとして推定する考えにあたる</h2>
+    <ul class="def">
+      <li><strong>推定期間の問題との関係</strong>：一定の係数を期間を区切って推定すると、区切り方で結果が変わる。BTVC は係数を時間の滑らかな関数として推定し、カーネルの幅 \(\rho\) と階層の事前分布で変わり方の滑らかさを決める。</li>
+      <li><strong>配分は扱わない</strong>：論文は配分や最適化の方法を示していない。推定した係数を配分に使うときに、その推定誤差をどう扱うかは別の問題として残る。</li>
+      <li><strong>見分けにくさ</strong>：時間で変わる係数と非線形（飽和）の反応は、観測データでは見分けにくいことがある。この点は <a href="../dew-2024/">Dew ら（2024）</a>が詳しく調べ、この論文を時間で変わる係数のモデルの例に挙げている。</li>
+      <li><strong>関連する論文</strong>：課題の整理は <a href="../chan-perry-2017/">Chan &amp; Perry（2017）</a>、MMM の形は <a href="../jin-2017/">Jin ら（2017）</a>、地域の階層は <a href="../sun-2017/">Sun ら（2017）</a>、実験は <a href="../vaver-koehler-2011/">Vaver &amp; Koehler（2011）</a>と <a href="../blake-2015/">Blake ら（2015）</a>を引いている。可変係数モデルの文献としては Hastie &amp; Tibshirani の一般化加法モデル（1990）や Wu &amp; Chiang（2000）を挙げ、<a href="../hastie-tibshirani-1993/">Hastie &amp; Tibshirani（1993）</a>は参考文献にない。この論文のモデルは <a href="../ravid-2025/">Ravid（2025）</a>の2段目に使われている。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@misc{ng2021bayesian,
+  title         = {Bayesian Time Varying Coefficient Model with Applications to Marketing Mix Modeling},
+  author        = {Ng, Edwin and Wang, Zhishi and Dai, Athena},
+  year          = {2021},
+  eprint        = {2106.03322},
+  archivePrefix = {arXiv}
+}</pre>
+    </div>
+    <p class="src">ページの記述と数値は arXiv の PDF（2106.03322v4、2024年12月28日）による。論文の図は再利用を認めるライセンスを確認できなかったため使っていない。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

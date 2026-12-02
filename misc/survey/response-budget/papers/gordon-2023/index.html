@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gordon ら（2023）：Facebook の広告実験を基準に比べると、特徴量の多い観測データの方法でも効果を大きく過大評価した（論文解説）</title>
+<meta name="description" content="Close Enough? A Large-Scale Exploration of Non-Experimental Approaches to Advertising Measurement（Marketing Science, 2023）の非公式の解説。Facebook の米国の広告実験から作った1,673の RCT を基準に、5,000以上のユーザーの特徴量を使う DML と層別の傾向スコアマッチングが広告のリフトをどれだけ再現できるかを調べた結果を紹介する。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = non-experimental estimates (exposed vs unexposed, DML, stratified propensity score matching); --b (blue) = the RCT estimate used as ground truth
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+html[data-lang="en"] .lead { line-height: 1.45; letter-spacing: -0.005em; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-en); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+html[data-lang="ja"] .tb { font-family: var(--font-ja); }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.5rem/1.15 var(--font-en); letter-spacing: -0.02em; }
+html[data-lang="ja"] .points .k { font-family: var(--font-ja); font-size: 1.3rem; letter-spacing: 0; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+html[data-lang="ja"] .kicker { letter-spacing: 0.08em; }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 30ch; }
+html[data-lang="en"] h2 { line-height: 1.2; letter-spacing: -0.018em; }
+html[data-lang="ja"] h2 { max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.75rem; }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- interactive figure (optional; markup in the example page) ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: minmax(14rem, 18rem) 1fr; gap: 1.6rem; background: var(--paper); }
+.ctrl { display: flex; flex-direction: column; gap: 1.1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl .mix { height: 10px; border-radius: 999px; overflow: hidden; display: flex; background: var(--a); }
+.ctrl .mix i { display: block; background: var(--b); height: 100%; }
+.ctrl .legend { display: flex; justify-content: space-between; font-size: 0.82rem; color: var(--muted); }
+.grid { display: grid; grid-template-columns: auto 1fr 1fr; gap: 0.5rem 0.75rem; align-items: stretch; font-size: 0.92rem; }
+.grid .h { font-weight: 600; color: var(--muted); font-size: 0.82rem; align-self: end; }
+.cell { border: 1px solid var(--hair); border-radius: 10px; padding: 0.65rem 0.75rem; display: flex; flex-direction: column; gap: 0.4rem; }
+.cell .bar { height: 8px; background: var(--panel); border-radius: 999px; overflow: hidden; display: flex; }
+.cell .bar i { display: block; height: 100%; }
+.cell .bar i.fa { background: var(--a); } .cell .bar i.fb { background: var(--b); }
+.cell .nums { display: flex; justify-content: space-between; font: 500 0.85rem var(--font-mono); gap: 0.5rem; }
+.cell.bad { border-color: var(--a); background: var(--a-soft); }
+.rowlab { display: flex; flex-direction: column; justify-content: center; font-weight: 600; font-size: 0.88rem; line-height: 1.35; }
+.rowlab small { font-weight: 400; color: var(--muted); }
+.note { font-size: 0.88rem; color: var(--muted); grid-column: 1 / -1; line-height: 1.6; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+.points .k .katex { font-size: 1.1em; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  .lab { grid-template-columns: 1fr; padding: 1rem; }
+  .cell .nums { flex-direction: column; gap: 0; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+  .notice a { white-space: normal; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.4rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { max-width: var(--prose); overflow-x: auto; }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。数値は arXiv の版（v2、2022年9月21日付）によるもので、出版版と違う可能性があります。正確な内容は論文本文を確認してください。<a href="../../">← 推定された売上反応関数のもとでの予算配分最適化 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">Marketing Science · 2023</div>
+  <h1>Close Enough? A Large-Scale Exploration of Non-Experimental Approaches to Advertising Measurement</h1>
+  <p class="subtitle">十分に近いか？広告効果の測定における非実験的な方法の大規模な検証</p>
+
+  <ul class="authors">
+    <li><b>Brett R. Gordon</b><span>Kellogg School of Management, Northwestern University</span></li>
+    <li><b>Robert Moakler</b><span>Ads Research, Meta</span></li>
+    <li><b>Florian Zettelmeyer</b><span>Kellogg School of Management, Northwestern University; NBER</span></li>
+  </ul>
+
+  <p class="lead">広告の効果は広告を見た人と見なかった人を比べるだけでは測れない。見た人はもともと買いやすい人だからである。Gordon らは Facebook の米国の広告実験から1,673の <span class="B">RCT（無作為化比較試験）</span>を作り、それを基準に、5,000以上のユーザーの特徴量を使う<span class="A">観測データの方法（DML と層別の傾向スコアマッチング）</span>がリフトをどれだけ再現できるかを調べた。どちらの方法も、ファネルの段階や業種によらずリフトを大きく過大評価した。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://doi.org/10.1287/mksc.2022.1413">論文（INFORMS）</a>
+    <a class="btn" href="https://arxiv.org/abs/2201.07055">arXiv</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。広告を見た人と見なかった人の比較が選択の偏りを含むこと、実験のテスト群の中で観測データの方法を試す設計、DML と傾向スコアマッチングが特徴量で偏りを調整する様子、ファネルの段階ごとのリフトの中央値の比較、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">リフトの中央値 5% → 24%、64%</span><span class="d">ファネルの下位（購入など）で、RCT のリフトの中央値5%に対し、DML は24%、層別の傾向スコアマッチング（SPSM）は64%。</span></li>
+    <li><span class="k">1,673 の RCT</span><span class="d">米国の563の実験（処置群と対照群の組で663）と、コンバージョンの指標の組み合わせ。ユーザーと実験の組で約79億の観測。</span></li>
+    <li><span class="k">特徴量は 5,000 以上</span><span class="d">豊富な特徴量と柔軟なモデルを使っても RCT を十分に再現できなかった。著者らは「モデルの問題」より「データの問題」だと推測している。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>広告を見た人はもともと買いやすいので、見た人と見なかった人の比較は効果を過大に見せる</h2>
+    <p>広告がどの利用者に表示されるかは、広告の配信の仕組みと利用者の行動で決まる。そのため広告を見た人と見なかった人では、広告がなくても買う確率がもともと違う。観測データの方法は、利用者の特徴量でこの違いを調整し、残った差を広告の効果とみなす。調整がうまくいくには、効果に関係する特徴量が十分にそろっていること（交絡がないこと）と、見た人と見なかった人の特徴量が重なっていることが要る。</p>
+    <p>論文は著者らの以前の研究（Gordon ら 2019）を最も近い先行研究に挙げる。この論文は、多数の実験と業種について、機械学習を使った方法と多数の特徴量で観測データの方法を RCT と比べる。検索広告の効果の研究として <a href="../blake-2015/">Blake ら（2015）</a>も引用している。</p>
+  </section>
+
+  <section id="data">
+    <div class="kicker">データ</div>
+    <h2>Facebook の米国の広告実験から、1,673 の RCT と 5,000 以上の特徴量をそろえた</h2>
+    <ul class="def">
+      <li>実験：Facebook の Conversion Lift による米国の563の実験で、そのうち75は複数のセルをもつ。処置群と対照群の組は663あり、論文はこれを1つの実験と数える。実験とコンバージョンの指標の組み合わせ1,673を RCT として分析する。</li>
+      <li>指標：ファネルの上位（コンテンツの閲覧、検索など）が601、中位（カートへの追加、購入手続きの開始など）が475、下位（購入、アプリの起動、登録など）が597。</li>
+      <li>業種：EC が30.1%、小売が22.5%、金融サービスと旅行が19.2%、エンタメとメディアが8.7%、テクノロジーと通信が7.4%、消費財が6.3%、その他が5.7%。</li>
+      <li>規模：ユーザーと実験の組で約79億の観測、384億の表示。実験の期間の中央値は30日、テスト群と対照群を合わせた利用者の中央値は約737万人。</li>
+      <li>特徴量：ユーザーごとに5,000以上。記述的な特徴量、興味の特徴量、推定した行動率、そのキャンペーンでの過去のコンバージョンの4種類。</li>
+    </ul>
+  </section>
+
+  <section id="method">
+    <div class="kicker">方法</div>
+    <h2>実験のテスト群だけで観測データの方法を当てはめ、その推定を RCT の推定と比べる</h2>
+    <p>基準は RCT で推定した処置群の平均処置効果（ATT、2段階最小二乗法で推定）である。観測データの方法は実験のテスト群だけを使い、その中で広告を見た人と見なかった人を比べる。こうすると、同じ実験について「無作為化した場合の答え」と「観測データの方法の答え」が並ぶ。</p>
+    <p>比べる方法は2つで、DML（double/debiased machine learning）と、傾向スコアを100の層に分ける層別の傾向スコアマッチング（SPSM）である。何も調整しない見た人と見なかった人の比較も基準として使う。結果はリフト（効果を対照の水準で割った値）で表し、RCT との相対誤差の絶対値（APE）と誤差の絶対値（AE）で評価した。</p>
+  </section>
+
+  <section id="results">
+    <div class="kicker">結果</div>
+    <h2>DML も SPSM も、ファネルのどの段階でもリフトを大きく過大評価した</h2>
+    <p>リフトの中央値は次のとおりである。RCT のリフトのうち統計的に有意なものは、上位で76%、中位で74%、下位で60%だった。</p>
+    <div class="tblwrap">
+    <table class="tbl">
+      <thead><tr><th>ファネル</th><th class="B">RCT</th><th class="A">DML</th><th class="A">SPSM</th></tr></thead>
+      <tbody>
+        <tr><td>上位</td><td class="B">29%</td><td class="A">83%</td><td class="A">173%</td></tr>
+        <tr><td>中位</td><td class="B">18%</td><td class="A">58%</td><td class="A">176%</td></tr>
+        <tr><td>下位</td><td class="B">5%</td><td class="A">24%</td><td class="A">64%</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="src">表1　リフトの中央値（arXiv v2 の本文と表から）。</p>
+    <p>RCT との相対誤差（APE）の中央値は、DML が上位557%、中位488%、下位672%、SPSM が上位696%、中位948%、下位764%だった。調整しない比較と比べると、どちらの方法も多くの RCT で偏りを減らした（SPSM で79.7〜86.7%、DML で77.9〜82.2% の RCT で改善）。しかし偏りを半分以上減らせたのは DML で51〜59%、SPSM で39〜42%、8割以上減らせたのは DML で19〜42%、SPSM で8〜13% の RCT にとどまった。DML は SPSM より良かったが、どちらも RCT を確実には再現できなかった。</p>
+    <p>比較的よく合ったのは、新規の顧客を狙うキャンペーン、対照群のコンバージョン率が低い場合、テスト群が大きく広告を見た人の割合が低い場合だった。論文は、特徴量の数を減らしたときとの比較は報告していない。</p>
+  </section>
+
+  <section id="limits">
+    <div class="kicker">限界と提案</div>
+    <h2>識別の仮定は検証できず、米国の Facebook の実験に限られるが、観測データだけで効果を確実に推定するのは難しい</h2>
+    <p>論文は、交絡がないことと重なりの仮定は検証できないこと、分析が米国の Facebook の実験に限られること、SUTVA を前提にしていることを限界に挙げる。効果の大きさを正しく測れなくても意思決定が変わるとは限らない点は、今後の課題とする。研究者と業界への提案として、入札の要求ごとのログを残すこと、既存の準無作為な変動を使うこと、RCT と代理の指標を組み合わせること、広告主の意思決定をモデル化することを挙げている。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">予算配分の研究の中での位置づけ</div>
+    <h2>観測データの推定値をそのまま配分に使うと効果を過大に見積もる、という大規模な実証の裏づけである</h2>
+    <ul class="def">
+      <li>配分への含意：この論文が調べたのはユーザー単位の観測データの方法で、集計した時系列の MMM ではない。それでも、豊富な特徴量があっても効果を数倍に見積もりうるという結果は、推定した反応関数をそのまま配分に使う前に実験で確かめる理由になる（解説者の補足）。</li>
+      <li>関連する研究：観測データの方法を実験と比べるという進め方は、MMM の検索広告の偏りを地域実験と比べた <a href="../chen-2018/">Chen ら（2018）</a>や、実験の ROAS でモデルを選ぶ <a href="../chen-lim-2026/">Chen と Lim（2026）</a>にも見られる（対応づけは解説者による）。</li>
+      <li>確かめていない点：数値は arXiv の v2（2022年9月21日付）によるもので、出版版（Marketing Science 42(4), 2023）とは照合していない。参考文献の一覧は途中までしか読めていない。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@article{gordon2023close,
+  title   = {Close Enough? A Large-Scale Exploration of Non-Experimental Approaches to Advertising Measurement},
+  author  = {Gordon, Brett R. and Moakler, Robert and Zettelmeyer, Florian},
+  journal = {Marketing Science},
+  volume  = {42},
+  number  = {4},
+  pages   = {768--793},
+  year    = {2023},
+  doi     = {10.1287/mksc.2022.1413}
+}</pre>
+    </div>
+    <p class="src">ページの記述と数値は arXiv:2201.07055v2（2022年9月21日付）の本文と表による。巻・号・ページは RePEc の書誌（v:42, i:4, p:768-793）による。論文の図は利用許諾を確認できなかったため使わず、表と模式図で説明している。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

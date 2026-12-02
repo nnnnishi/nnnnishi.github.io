@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gupta ら（2024）：データが少なく問題が大きいとき、データから決めた方策の標本内の性能の偏りを補正する（論文解説）</title>
+<meta name="description" content="Debiasing In-Sample Policy Performance for Small-Data, Large-Scale Optimization（Operations Research, 2024）の非公式の解説。推定したパラメータで決めた方策の性能を同じデータで測ると楽観的に偏ることを、データを減らさずに補正する推定量 VGC（Variance Gradient Correction）と、その偏りと分散の保証を紹介する。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = in-sample (plug-in) performance and cross-validation, the estimates that are off; --b (blue) = the VGC estimate of out-of-sample performance
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+@media (max-width: 760px) { .notice a { white-space: normal; } }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+html[data-lang="en"] .lead { line-height: 1.45; letter-spacing: -0.005em; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-en); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+html[data-lang="ja"] .tb { font-family: var(--font-ja); }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.5rem/1.15 var(--font-en); letter-spacing: -0.02em; }
+html[data-lang="ja"] .points .k { font-family: var(--font-ja); font-size: 1.3rem; letter-spacing: 0; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+html[data-lang="ja"] .kicker { letter-spacing: 0.08em; }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 30ch; }
+html[data-lang="en"] h2 { line-height: 1.2; letter-spacing: -0.018em; }
+html[data-lang="ja"] h2 { max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.75rem; }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- interactive figure (optional; markup in the example page) ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: minmax(14rem, 18rem) 1fr; gap: 1.6rem; background: var(--paper); }
+.ctrl { display: flex; flex-direction: column; gap: 1.1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl .mix { height: 10px; border-radius: 999px; overflow: hidden; display: flex; background: var(--a); }
+.ctrl .mix i { display: block; background: var(--b); height: 100%; }
+.ctrl .legend { display: flex; justify-content: space-between; font-size: 0.82rem; color: var(--muted); }
+.grid { display: grid; grid-template-columns: auto 1fr 1fr; gap: 0.5rem 0.75rem; align-items: stretch; font-size: 0.92rem; }
+.grid .h { font-weight: 600; color: var(--muted); font-size: 0.82rem; align-self: end; }
+.cell { border: 1px solid var(--hair); border-radius: 10px; padding: 0.65rem 0.75rem; display: flex; flex-direction: column; gap: 0.4rem; }
+.cell .bar { height: 8px; background: var(--panel); border-radius: 999px; overflow: hidden; display: flex; }
+.cell .bar i { display: block; height: 100%; }
+.cell .bar i.fa { background: var(--a); } .cell .bar i.fb { background: var(--b); }
+.cell .nums { display: flex; justify-content: space-between; font: 500 0.85rem var(--font-mono); gap: 0.5rem; }
+.cell.bad { border-color: var(--a); background: var(--a-soft); }
+.rowlab { display: flex; flex-direction: column; justify-content: center; font-weight: 600; font-size: 0.88rem; line-height: 1.35; }
+.rowlab small { font-weight: 400; color: var(--muted); }
+.note { font-size: 0.88rem; color: var(--muted); grid-column: 1 / -1; line-height: 1.6; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+.points .k .katex { font-size: 1.1em; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  .lab { grid-template-columns: 1fr; padding: 1rem; }
+  .cell .nums { flex-direction: column; gap: 0; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.4rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { max-width: var(--prose); overflow-x: auto; }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← 推定された売上反応関数のもとでの予算配分最適化 文献リストへ</a></p>
+</div>
+<header class="hero">
+  <div class="venue">Operations Research · 2024 · Vol. 72, No. 2</div>
+  <h1>Debiasing In-Sample Policy Performance for Small-Data, Large-Scale Optimization</h1>
+  <p class="subtitle">データが少なく規模の大きい最適化での、方策の標本内の性能の偏りの補正</p>
+
+  <ul class="authors">
+    <li><b>Vishal Gupta</b><span>USC Marshall School of Business</span></li>
+    <li><b>Michael Huang</b><span>USC Marshall School of Business</span></li>
+    <li><b>Paat Rusmevichientong</b><span>USC Marshall School of Business</span></li>
+  </ul>
+
+  <p class="lead">推定したパラメータで決めた方策の性能を同じデータで測ると、<span class="A">標本内の性能</span>は楽観的に偏る。データを分けて測る交差検証は、パラメータごとのデータが少ないと、少ないデータで学んだ別の方策を測ることになり、やはり外れる。論文は目的関数の係数を少し揺らしたときの最適値の差分から偏りを推定する<span class="B">分散勾配補正（VGC）</span>を提案し、問題の規模が大きくなるほど相対誤差が小さくなることを示した。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://doi.org/10.1287/opre.2022.2377">論文（INFORMS）</a>
+    <a class="btn" href="https://arxiv.org/abs/2107.12438">arXiv</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。ノイズのある推定値で多数の変数を選ぶ様子、標本内の性能と交差検証がどちらも外れること、係数を揺らして最適値の差分から偏りを推定する VGC、論文の例での推定値の比較、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">真値 2.97 に対し VGC 2.95</span><span class="d">論文 1.2 節の例（\(n = 100\)、\(S = 3\)）で、標本内の性能は 18.36、1つ抜きの交差検証は −1.86 だった。</span></li>
+    <li><span class="k">データを捨てない</span><span class="d">VGC は全データで決めた方策そのものの性能を推定する。交差検証のように、少ないデータで学んだ別の方策を測らない。</span></li>
+    <li><span class="k">規模が大きいほど正確</span><span class="d">弱く結合した問題では、方策の集合の上で一様に、相対誤差が \(n^{-1/3}\)（変数で結合）や \(n^{-1/4}\)（制約で結合）の速さで小さくなる（定理 4.3、4.7）。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>パラメータごとのデータが少ないと、標本内の性能は楽観的に偏り、交差検証も当てにならない</h2>
+    <p>論文が扱うのは、\(X \subseteq [0, 1]^n\)（非凸や離散でもよい）の上で \(\mu^\top x\) を最小にする問題である。\(\mu\) は分からず、各成分について不偏でノイズのある予測 \(Z_j\)（精度 \(\nu_j\) は既知）だけが手に入る。方策 \(x(Z)\) はこの予測から解を決める。予測をそのまま使う方策（プラグイン、SAA）が代表例である。</p>
+    <p>問題の規模 \(n\) は大きいが、パラメータ1つあたりのデータは少ない（\(\nu_{\max}\) が小さい）状況を、論文は「データが少なく規模が大きい」設定と呼ぶ。このとき、標本内の性能 \(Z^\top x(Z)\) と真の性能 \(\mu^\top x(Z)\) の差 \(\xi^\top x(Z)\)（\(\xi = Z - \mu\)）の期待値が偏りになる。予測が良く見えた成分ほど選ばれるので、偏りは <a href="../smith-winkler-2006/">Smith &amp; Winkler（2006）</a>の optimizer's curse と同じ向きに出る。交差検証はデータの一部を学習から外すので、全データで学んだ方策ではなく、少ないデータで学んだ方策の性能を推定することになる。</p>
+  </section>
+
+  <section id="method">
+    <div class="kicker">手法</div>
+    <h2>係数を少し揺らしたときの最適値の差分から、偏りを推定する</h2>
+    <p>VGC（Variance Gradient Correction）は、標本外の性能を \(Z^\top x(Z) - D(Z)\) と推定する。補正項 \(D\) は、成分 \(j\) ごとに、予測 \(Z_j\) を正規の揺らぎ \(\delta_j\)（分散 \(h^2 + 2h/\sqrt{\nu_j}\)）で動かしたときのプラグイン問題の最適値 \(V\) の差分を、条件付き期待値で平均したものの和である。\(h\) は偏りと分散のつり合いを決める。</p>
+    <ul class="def">
+      <li><strong>偏り（定理 3.2）</strong>：予測の誤差が正規分布なら、VGC の偏りは 0 以上 \(C\,h\,n \log(1/h)\) 以下である。標本外の性能は \(n\) に比例して大きくなるので、\(h\) が小さければ相対的に無視できる。</li>
+      <li><strong>分散（定理 3.5）</strong>：解の平均的な不安定さが \(O(n^{-\alpha})\) なら、\(D\) の分散は \(\max(n^{3-\alpha}, n)/h\) の大きさで、\(\alpha > 1\) なら \(o(n^2)\) になる。</li>
+      <li><strong>方策の集合の上で一様な保証（定理 4.3、4.7）</strong>：アフィンなプラグイン方策の集合について、変数で弱く結合した問題では相対誤差が \(\tilde O(n^{-1/3})\)、制約で弱く結合した問題では \(\tilde O(n^{-1/4})\) になる（確率 \(1 - \varepsilon\) で）。一様な保証があるので、VGC を最小にする方策を選ぶ方策学習にも使える。</li>
+    </ul>
+    <p>同じ設定を扱う Stein の補題による補正（Gupta &amp; Rusmevichientong, 2021）と比べると、漸近的な性能は同程度だが、VGC は方策の集合の上でリプシッツであり、Stein の補正にはこの性質がないと論文は述べる。<a href="../spo/">SPO と SPO+（Elmachtoub &amp; Grigas）</a>で学んだ方策も、アフィンなプラグイン方策の枠に入る。</p>
+  </section>
+
+  <section id="experiments">
+    <div class="kicker">実験</div>
+    <h2>人工データの例では VGC が真値にほぼ一致し、救急医療の配車の実データでも検証した</h2>
+    <p>論文 1.2 節の人工データの例（\(n = 100\)、\(S = 3\)、\(\mu_j = \pm 1\)、100 万回のシミュレーションの平均で標準誤差は 0.005 未満）での推定値は次のとおりである。</p>
+    <div class="tblwrap">
+    <table class="tbl">
+      <thead><tr><th>推定の方法</th><th>値</th></tr></thead>
+      <tbody>
+        <tr><td>真の標本外の性能（オラクル）</td><td>2.97</td></tr>
+        <tr><td class="A">標本内の性能（SAA の目的関数の値）</td><td class="A">18.36</td></tr>
+        <tr><td class="A">1つ抜きの交差検証</td><td class="A">−1.86</td></tr>
+        <tr><td class="B">VGC</td><td class="B">2.95</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="src">表1　論文 1.2 節の例での標本外の性能の推定（本文の値）。</p>
+    <p>信号対雑音比を変えると、交差検証の相対誤差は信号対雑音比 1.75 以下で 10% 以上、標本内の性能の相対誤差は信号対雑音比 2 未満で 23% を超えた。5 節では、カナダのオンタリオ州の心停止の実データを使い、救急医療の対応の配車で方策を選ぶ事例を扱っている。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">推定された反応関数のもとでの予算配分の研究の中での位置づけ</div>
+    <h2>推定した係数で決めた配分の性能を、データを減らさずに偏りなく見積もる道具を与えた</h2>
+    <ul class="def">
+      <li><strong>予算配分との関係</strong>：（解説者の注）メディアやセグメントの数が多く、それぞれのデータが少ない配分では、推定した効果で選んだ配分の見込みが楽観的に偏り、交差検証も外れやすい。論文の枠組みは目的関数が係数について線形な問題なので、反応関数の形を固定して係数を推定する場合に当てはまる。</li>
+      <li><strong>限界（論文が挙げるもの）</strong>：予測の誤差が正規分布でないと偏りが加わる（ワッサースタイン距離で上から抑える）。k 近傍法のような線形平滑化による方策は扱えない。定理 3.5 の分散の上界は緩い。弱く結合した問題の族はすべての問題を覆わない。</li>
+      <li><strong>関連する論文</strong>：<a href="../ito-2018/">Ito ら（2018）</a>を SAA の方策の不偏な推定として引用し、高次のモーメント、ほかの方策、方策学習を扱っていない点を違いに挙げる。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@article{gupta2024debiasing,
+  title   = {Debiasing In-Sample Policy Performance for Small-Data, Large-Scale Optimization},
+  author  = {Gupta, Vishal and Huang, Michael and Rusmevichientong, Paat},
+  journal = {Operations Research},
+  volume  = {72},
+  number  = {2},
+  pages   = {848--870},
+  year    = {2024},
+  doi     = {10.1287/opre.2022.2377}
+}</pre>
+    </div>
+    <p class="src">ページの記述と数値は arXiv の版（2107.12438v4、2022年8月）による。出版版と細部が違う可能性がある。巻・号・ページは RePEc の書誌による。論文の図は再利用の許諾が確認できないため使わず、表とティーザーは本文の値と解説者の模式図で作った。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

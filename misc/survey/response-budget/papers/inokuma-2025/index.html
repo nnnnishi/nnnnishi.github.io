@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inokuma ら（2025）：処方的価格最適化の価格の上下限を、ブートストラップと交差検証でデータから決める（論文解説）</title>
+<meta name="description" content="Estimating profitable price bounds for prescriptive price optimization（arXiv 2025）の非公式の解説。需要を回帰で推定して価格を最適化するときの価格の上限と下限を、ブートストラップで求めた最適価格のばらつきから決める方法と、交差検証で推定した収益を Nelder–Mead 法で最大にして決める方法、人工データでの比較を紹介する。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = bounds set without the data's uncertainty (wide fixed ranges, quantiles of past prices); --b (blue) = bounds estimated by bootstrap or cross-validation
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+@media (max-width: 760px) { .notice a { white-space: normal; } }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+html[data-lang="en"] .lead { line-height: 1.45; letter-spacing: -0.005em; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-en); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+html[data-lang="ja"] .tb { font-family: var(--font-ja); }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.5rem/1.15 var(--font-en); letter-spacing: -0.02em; }
+html[data-lang="ja"] .points .k { font-family: var(--font-ja); font-size: 1.3rem; letter-spacing: 0; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+html[data-lang="ja"] .kicker { letter-spacing: 0.08em; }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 30ch; }
+html[data-lang="en"] h2 { line-height: 1.2; letter-spacing: -0.018em; }
+html[data-lang="ja"] h2 { max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.75rem; }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- interactive figure (optional; markup in the example page) ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: minmax(14rem, 18rem) 1fr; gap: 1.6rem; background: var(--paper); }
+.ctrl { display: flex; flex-direction: column; gap: 1.1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl .mix { height: 10px; border-radius: 999px; overflow: hidden; display: flex; background: var(--a); }
+.ctrl .mix i { display: block; background: var(--b); height: 100%; }
+.ctrl .legend { display: flex; justify-content: space-between; font-size: 0.82rem; color: var(--muted); }
+.grid { display: grid; grid-template-columns: auto 1fr 1fr; gap: 0.5rem 0.75rem; align-items: stretch; font-size: 0.92rem; }
+.grid .h { font-weight: 600; color: var(--muted); font-size: 0.82rem; align-self: end; }
+.cell { border: 1px solid var(--hair); border-radius: 10px; padding: 0.65rem 0.75rem; display: flex; flex-direction: column; gap: 0.4rem; }
+.cell .bar { height: 8px; background: var(--panel); border-radius: 999px; overflow: hidden; display: flex; }
+.cell .bar i { display: block; height: 100%; }
+.cell .bar i.fa { background: var(--a); } .cell .bar i.fb { background: var(--b); }
+.cell .nums { display: flex; justify-content: space-between; font: 500 0.85rem var(--font-mono); gap: 0.5rem; }
+.cell.bad { border-color: var(--a); background: var(--a-soft); }
+.rowlab { display: flex; flex-direction: column; justify-content: center; font-weight: 600; font-size: 0.88rem; line-height: 1.35; }
+.rowlab small { font-weight: 400; color: var(--muted); }
+.note { font-size: 0.88rem; color: var(--muted); grid-column: 1 / -1; line-height: 1.6; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+.points .k .katex { font-size: 1.1em; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  .lab { grid-template-columns: 1fr; padding: 1rem; }
+  .cell .nums { flex-direction: column; gap: 0; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.4rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { max-width: var(--prose); overflow-x: auto; }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← 推定された売上反応関数のもとでの予算配分最適化 文献リストへ</a></p>
+</div>
+<header class="hero">
+  <div class="venue">arXiv · 2025</div>
+  <h1>Estimating Profitable Price Bounds for Prescriptive Price Optimization</h1>
+  <p class="subtitle">処方的価格最適化のための、収益の上がる価格の上下限の推定</p>
+
+  <ul class="authors">
+    <li><b>Masato Inokuma</b><span>University of Tsukuba</span></li>
+    <li><b>Shunnosuke Ikeda</b><span>University of Tsukuba</span></li>
+    <li><b>Yuichi Takano</b><span>University of Tsukuba</span></li>
+  </ul>
+
+  <p class="lead">需要を回帰で推定して価格を決める処方的価格最適化では、価格に上限と下限を置く。<span class="A">範囲が狭すぎると収益の上がる価格を逃し、広すぎると推定の誤差のせいで現実的でない価格が出る</span>。論文はブートストラップで求めた最適価格のばらつきから範囲を決める方法と、交差検証で推定した収益が最大になる範囲を Nelder–Mead 法で探す方法の、<span class="B">データから上下限を決める</span>2つの方法を提案した。人工データでは、商品が少なくノイズが小さいときに、収益を保ったまま範囲を狭められた。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://arxiv.org/abs/2508.15248">arXiv</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。価格の上下限の中で収益を最大にする様子、範囲が広いと推定の誤差で現実的でない価格が出ること、ブートストラップの最適価格のばらつきから範囲を決める方法、交差検証で範囲を探す方法、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">平均 ± κ × 標準偏差</span><span class="d">ブートストラップ標本（100 個）ごとに最適価格を求め、その平均と標準偏差から商品ごとの上下限を決める。</span></li>
+    <li><span class="k">交差検証の収益を最大化</span><span class="d">範囲の幅の合計を \(\Gamma\) 以下に抑え、K 分割の交差検証で推定した収益が最大になる上下限を Nelder–Mead 法で探す。</span></li>
+    <li><span class="k">データが多いほど有利</span><span class="d">過去の価格の分位点で範囲を決める方法と比べた優位は、データが増えるほど大きくなった。商品が多くノイズが大きいと、分位点の方法が良い場合もあった。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>価格の上下限の置き方しだいで、収益の上がる価格を逃したり、現実的でない価格が出たりする</h2>
+    <p>処方的価格最適化（<a href="../ppo/">Ito &amp; Fujimaki, 2017</a>）は、需要を価格の回帰で予測し、その予測のもとで収益が最大になる価格を求める。論文の設定では、商品 \(j\) の需要を \(d_j = \theta_{j0} + \sum_\ell \theta_{j\ell}\, p_\ell\) とし、係数を最小二乗で推定して、収益 \(f = \sum_j d_j p_j\) を上下限 \(\alpha \le p \le \beta\) のもとで最大にする。</p>
+    <p>推定した需要のパラメータには誤差があるので、推定値のもとで最適化しても真の収益が上がるとは限らない。論文はこの過大な見積もりを、<a href="../smith-winkler-2006/">optimizer's curse（Smith &amp; Winkler, 2006）</a>による楽観的な偏りとして説明し、それを和らげる先行研究として<a href="../robust-qp/">頑健な二次計画（Yabe ら, 2017）</a>と<a href="../ito-2018/">不偏な目的関数の推定（Ito ら, 2018）</a>を挙げる。上下限は実務では過去の価格などから決めることが多いが、狭すぎると収益の上がる価格を逃し、広すぎると現実的でない価格が出る。</p>
+  </section>
+
+  <section id="bootstrap">
+    <div class="kicker">方法 1</div>
+    <h2>ブートストラップ標本ごとに最適価格を求め、そのばらつきから範囲を決める</h2>
+    <p>データからブートストラップ標本を \(N^{\mathrm{bs}} = 100\) 個作り、それぞれで需要の係数を推定し直して最適価格を求める（Algorithm 1）。商品ごとの最適価格の平均 \(\bar p_j\) と標準偏差 \(s_j\) から、</p>
+    <div class="eq">\[ \alpha_j = \max\{p^{\min}_j,\ \bar p_j - \kappa s_j\}, \qquad \beta_j = \min\{p^{\max}_j,\ \bar p_j + \kappa s_j\} \]</div>
+    <p>とする。\(\kappa\) が範囲の幅を決める。推定が安定して最適価格がぶれない商品では範囲が狭くなる。</p>
+  </section>
+
+  <section id="cv">
+    <div class="kicker">方法 2</div>
+    <h2>交差検証で推定した収益が最大になる上下限を、幅の合計の制約のもとで探す</h2>
+    <p>K 分割の交差検証で、学習用の分割で推定した需要のもとで上下限 \((\alpha, \beta)\) の中の最適価格を求め、検証用の分割での収益を平均したものを \(\mathrm{CV}(\alpha, \beta)\) とする（Algorithm 2）。交差検証で収益を推定する手順は <a href="../ito-2018/">Ito ら（2018）</a>の方法にもとづく。</p>
+    <div class="eq">\[ \max_{\alpha, \beta}\ \mathrm{CV}(\alpha, \beta) \quad \text{s.t.}\ \ \sum_j (\beta_j - \alpha_j) \le \Gamma,\ \ p^{\min} \le \alpha \le \beta \le p^{\max} \]</div>
+    <p>この問題を Nelder–Mead のシンプレックス法で解く。箱の制約はそのまま扱い、幅の制約と \(\alpha \le \beta\) は罰則項（\(g(x) = (\max\{x, 0\})^2\)、重み \(\lambda_1, \lambda_2\)）にする。</p>
+  </section>
+
+  <section id="experiments">
+    <div class="kicker">実験</div>
+    <h2>人工データでは、商品が少なくノイズが小さいときに、収益を保ったまま範囲を狭められた</h2>
+    <p>価格は \(\mathcal N(0.8, 0.1^2)\) から作り、需要は線形の真のモデルにノイズを足した。商品の数 \(m \in \{5, 10\}\)、標本の大きさ \(n \in \{300, 1000\}\)、ノイズの大きさ \(\delta \in \{0.25, 0.50, 0.75\}\)、価格の限界 \(p^{\min} = 0.5\)、\(p^{\max} = 1.1\) で、それぞれ 100 回繰り返した。評価は相対収益（推定した価格での真の収益 ÷ 真の最大収益）と、平均の範囲の幅である。比べる相手は過去の価格の \(q\) 分位点（\(q\) は 60〜100%）で範囲を決める方法である。</p>
+    <ul class="def">
+      <li><strong>\(n = 300, m = 5\)</strong>：交差検証の方法は範囲を狭めても高い収益を保った。ブートストラップは \(\delta \le 0.50\) では同等だったが、\(\delta = 0.75\) で落ちた。分位点の方法は範囲を狭めると収益が下がった。</li>
+      <li><strong>\(n = 300, m = 10\)</strong>：\(\delta = 0.25\) では提案法が分位点の方法を上回ったが、\(\delta \ge 0.50\) では分位点の方法が良かった。</li>
+      <li><strong>\(n = 1000\)</strong>：\(m = 5\) では提案法が一貫して分位点の方法を上回った。\(m = 10\) でも \(\delta \le 0.50\) では上回り、\(\delta = 0.75\) ではわずかに劣った。</li>
+      <li><strong>範囲の幅</strong>：ブートストラップはノイズが小さいと範囲を狭くし、ノイズが大きくなると当てはまり（\(R^2\)）の低い商品で範囲を広げた。交差検証はその逆に、ノイズが小さいと広く、大きくなると当てはまりの低い商品で狭くした。</li>
+      <li><strong>計算時間</strong>：ブートストラップは商品の数を増やしてもわずかにしか増えず、交差検証は Nelder–Mead の探索のため商品が多いと大きく増えた。どちらもデータの大きさにはあまりよらなかった。</li>
+    </ul>
+    <p class="src">（解説者の注）論文は結果を図で示しており、本文に表の数値はない。このページは本文に書かれた傾向だけを載せた。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">推定された反応関数のもとでの予算配分の研究の中での位置づけ</div>
+    <h2>「過去の実績の ±何%」のような範囲の制約を、データから決める範囲に置き換える発想を示した</h2>
+    <ul class="def">
+      <li><strong>予算配分との関係</strong>：（解説者の注）推定した反応関数で配分するとき、実務では過去の実績の ±30% のような範囲の制約で極端な配分を抑えるが、その幅には根拠がない。この論文の2つの方法は、価格の範囲を予算の範囲に置き換えれば、同じ形で使える可能性がある。</li>
+      <li><strong>限界（論文が挙げるもの）</strong>：線形の需要モデルだけを試し、非線形のモデル（回帰木など）は今後の課題である。次元が高くノイズが大きいデータでは分位点のような単純な方法が役立つことがある。交差検証の計算は商品の数とともに大きく増える。評価は人工データだけである。</li>
+      <li><strong>関連する論文</strong>：<a href="../ppo/">処方的価格最適化</a>、<a href="../robust-qp/">頑健な二次計画</a>、<a href="../ito-2018/">Ito ら（2018）</a>を引用し、交差検証の手順は Ito ら（2018）にもとづく。今後の課題として、頑健最適化の不確実性集合の大きさのようなほかのパラメータを交差検証で決めることを挙げる。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@misc{inokuma2025estimating,
+  title         = {Estimating profitable price bounds for prescriptive price optimization},
+  author        = {Inokuma, Masato and Ikeda, Shunnosuke and Takano, Yuichi},
+  year          = {2025},
+  eprint        = {2508.15248},
+  archivePrefix = {arXiv}
+}</pre>
+    </div>
+    <p class="src">ページの記述は arXiv の PDF による。arXiv の版とライセンスは確かめていないので、論文の図は使わず、ティーザーは解説者の模式図で作った。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

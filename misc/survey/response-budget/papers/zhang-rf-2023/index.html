@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Zhang ら（2023）：リーチとフリークエンシーを地域階層の MMM に入れ、最適なフリークエンシーを求める（論文解説）</title>
+<meta name="description" content="Bayesian Hierarchical Media Mix Model Incorporating Reach and Frequency Data（Google の技術報告、2023）の非公式の解説。インプレッションの代わりにリーチとフリークエンシーを使う地域階層のベイズ MMM、フリークエンシーにだけ Hill 関数をかける理由、ROAS を最大にする最適なフリークエンシーの閉じた式、利用者単位のシミュレーションでの結果を紹介する。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = the impression-based model, which ignores how often each person sees an ad; --b (blue) = the reach and frequency model
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+@media (max-width: 760px) { .notice a { white-space: normal; } }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+html[data-lang="en"] .lead { line-height: 1.45; letter-spacing: -0.005em; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-en); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+html[data-lang="ja"] .tb { font-family: var(--font-ja); }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.5rem/1.15 var(--font-en); letter-spacing: -0.02em; }
+html[data-lang="ja"] .points .k { font-family: var(--font-ja); font-size: 1.3rem; letter-spacing: 0; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+html[data-lang="ja"] .kicker { letter-spacing: 0.08em; }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 30ch; }
+html[data-lang="en"] h2 { line-height: 1.2; letter-spacing: -0.018em; }
+html[data-lang="ja"] h2 { max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.75rem; }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- interactive figure (optional; markup in the example page) ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: minmax(14rem, 18rem) 1fr; gap: 1.6rem; background: var(--paper); }
+.ctrl { display: flex; flex-direction: column; gap: 1.1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl .mix { height: 10px; border-radius: 999px; overflow: hidden; display: flex; background: var(--a); }
+.ctrl .mix i { display: block; background: var(--b); height: 100%; }
+.ctrl .legend { display: flex; justify-content: space-between; font-size: 0.82rem; color: var(--muted); }
+.grid { display: grid; grid-template-columns: auto 1fr 1fr; gap: 0.5rem 0.75rem; align-items: stretch; font-size: 0.92rem; }
+.grid .h { font-weight: 600; color: var(--muted); font-size: 0.82rem; align-self: end; }
+.cell { border: 1px solid var(--hair); border-radius: 10px; padding: 0.65rem 0.75rem; display: flex; flex-direction: column; gap: 0.4rem; }
+.cell .bar { height: 8px; background: var(--panel); border-radius: 999px; overflow: hidden; display: flex; }
+.cell .bar i { display: block; height: 100%; }
+.cell .bar i.fa { background: var(--a); } .cell .bar i.fb { background: var(--b); }
+.cell .nums { display: flex; justify-content: space-between; font: 500 0.85rem var(--font-mono); gap: 0.5rem; }
+.cell.bad { border-color: var(--a); background: var(--a-soft); }
+.rowlab { display: flex; flex-direction: column; justify-content: center; font-weight: 600; font-size: 0.88rem; line-height: 1.35; }
+.rowlab small { font-weight: 400; color: var(--muted); }
+.note { font-size: 0.88rem; color: var(--muted); grid-column: 1 / -1; line-height: 1.6; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+.points .k .katex { font-size: 1.1em; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  .lab { grid-template-columns: 1fr; padding: 1rem; }
+  .cell .nums { flex-direction: column; gap: 0; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.4rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { max-width: var(--prose); overflow-x: auto; }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← 推定された売上反応関数のもとでの予算配分最適化 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">Google 技術報告 · 2023</div>
+  <h1>Bayesian Hierarchical Media Mix Model Incorporating Reach and Frequency Data</h1>
+  <p class="subtitle">リーチとフリークエンシーのデータを取り入れたベイズ階層メディア・ミックス・モデル</p>
+
+  <ul class="authors">
+    <li><b>Yingxiang Zhang</b><span>Google LLC</span></li>
+    <li><b>Mike Wurm</b><span>Google LLC</span></li>
+    <li><b>Alexander Wakim</b><span>Google LLC</span></li>
+    <li><b>Eddie Li</b><span>Google LLC</span></li>
+    <li><b>Ying Liu</b><span>Google LLC</span></li>
+  </ul>
+
+  <p class="lead">多くの MMM は地域ごとの<span class="A">インプレッションの合計</span>を使うので、同じ人が広告を何度も見ることや、見るたびに効果が変わることを無視している。Zhang らは<span class="B">リーチ（届いた人数）とフリークエンシー（1人あたりの平均の接触回数）</span>を、少なくとも1つのチャネルでデータがあれば使えるように地域階層のベイズ MMM に入れた。フリークエンシーに S 字の反応を置くので、ROAS を最大にする最適なフリークエンシーを事後分布から求められる。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://research.google/pubs/bayesian-hierarchical-media-mix-model-incorporating-reach-and-frequency-data/">論文（Google Research）</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。同じインプレッションでもリーチとフリークエンシーの組み合わせが違うこと、フリークエンシーにかける Hill 関数とリーチを掛けてアドストックに通すモデル、原点からの接線で決まる最適なフリークエンシー、シミュレーションでの当てはまり、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">\(f_{\mathrm{opt}} = K (S - 1)^{1/S}\)</span><span class="d">事後分布の標本ごとに求める最適なフリークエンシー。原点を通る直線が Hill 曲線に接する点である。</span></li>
+    <li><span class="k">テストの \(R^2\) 0.992 対 0.974</span><span class="d">シミュレーションの地域単位のテスト期間で、リーチとフリークエンシーのモデルとインプレッションの地域階層モデル（論文の Table 2）。</span></li>
+    <li><span class="k">リーチは線形</span><span class="d">リーチにも Hill をかけるとパラメータが多すぎて識別しにくくなるので、S 字はフリークエンシーにだけ置く。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>インプレッションの合計では、同じ人に何度も届くことと、接触の回数で効果が変わることが見えない</h2>
+    <p>リーチとフリークエンシーは広告キャンペーンの主な調整の手段だが、伝統的なチャネルの一部では正確な値が手に入らないので、多くの MMM はこれを入れていない。よくある方法は地域ごとのインプレッションの合計を使うことで、人が同じ広告を何度も見ることも、接触のたびに効果が変わることも無視している。論文は、少なくとも1つのチャネルでリーチとフリークエンシーのデータがあれば使えるモデルとして、<a href="../sun-2017/">Sun ら（2017）</a>の地域階層の MMM を広げる。</p>
+  </section>
+
+  <section id="model">
+    <div class="kicker">モデル</div>
+    <h2>フリークエンシーを Hill 関数に通してリーチを掛け、アドストックで持ち越す</h2>
+    <div class="eq">\[ y_{t,g} = \tau_g + \sum_m \beta_{m,g}\, \mathrm{Adstock}\Big( r_{t,m,g} \cdot \mathrm{Hill}\big(f_{t,m,g}; K_m, S_m\big);\ \alpha_m, L \Big) + \sum_c \gamma_{c,g} z_{t,c,g} + \varepsilon_{t,g} . \]</div>
+    <ul class="def">
+      <li><strong>リーチ \(r\)</strong>：線形に入れる。Hill をかけないのは、パラメータが多すぎて識別しにくくなるのを避けるためである。</li>
+      <li><strong>フリークエンシー \(f\)</strong>：Hill 関数 \(1/(1 + (f/K)^{-S})\) で S 字の反応を表す。\(K\) を論文は EC50 と呼ぶ。</li>
+      <li><strong>持ち越し</strong>：残存率 \(\alpha_m\) と最大の遅れ \(L\) の幾何型のアドストック。</li>
+      <li><strong>地域の階層</strong>：切片 \(\tau_g\)、メディアの係数 \(\beta_{m,g}\)、制御変数の係数 \(\gamma_{c,g}\) は地域ごとに変わり、全体の平均のまわりの正規分布から出る。\(K_m\) と \(S_m\) は地域で共有する。</li>
+    </ul>
+    <p>ハイパーパラメータに事前分布が要るとは述べているが、具体的な事前分布は示していない。</p>
+  </section>
+
+  <section id="frequency">
+    <div class="kicker">最適なフリークエンシー</div>
+    <h2>ROAS をフリークエンシーだけの関数にして、事後分布から最適なフリークエンシーを求める</h2>
+    <p>実務で扱いやすくするため、チャネル \(m\) の平均のフリークエンシー \(f_m\) を全地域・全期間で1つの値にそろえる。支出とインプレッションはフリークエンシーで変わらないとし、リーチを \(r = x / f\)（\(x\) はインプレッション）とすると、全国の ROAS は \(f_m\) だけの関数になる。</p>
+    <ul class="def">
+      <li><strong>方法1</strong>：事後分布の標本で平均した ROAS を最大にする。閉じた式はなく数値で解く。</li>
+      <li><strong>方法2</strong>：標本ごとに閉じた式 \(f_{\mathrm{opt}} = K (S - 1)^{1/S}\) で求める。原点を通る直線が Hill 曲線に接する点である。</li>
+    </ul>
+    <p>最適なフリークエンシーの事後分布の平均・中央値・信用区間を報告し、その広がりで推奨をどれだけ信頼できるかを示すことを勧めている。最適なフリークエンシーで反応曲線が最も急になり、総予算の配分に使える、とも述べるが、配分の実装や結果は示していない。</p>
+  </section>
+
+  <section id="simulation">
+    <div class="kicker">シミュレーション</div>
+    <h2>利用者単位のシミュレーションで、当てはまりがよく、ROAS の信用区間も狭かった</h2>
+    <p>2つのチャネル、3つの地域にランダムに割り当てた1万人の利用者、4年分の週次データ、1つの制御変数（天気）で、利用者単位にシミュレーションした。リーチはベータ分布の確率のベルヌーイ、インプレッションは0を除いたポアソン、コンバージョンは Hill 関数と幾何型の減衰で作る。</p>
+    <div class="tblwrap">
+    <table class="tbl">
+      <thead><tr><th>モデル</th><th>期間</th><th>\(R^2\)（地域）</th><th>\(R^2\)（全国）</th></tr></thead>
+      <tbody>
+        <tr><td class="B">リーチとフリークエンシー</td><td>学習</td><td class="B">0.993</td><td class="B">0.998</td></tr>
+        <tr><td class="B">リーチとフリークエンシー</td><td>テスト</td><td class="B">0.992</td><td class="B">0.998</td></tr>
+        <tr><td class="A">インプレッション（地域階層）</td><td>学習</td><td class="A">0.981</td><td class="A">0.989</td></tr>
+        <tr><td class="A">インプレッション（地域階層）</td><td>テスト</td><td class="A">0.974</td><td class="A">0.993</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="src">表1　当てはまりの \(R^2\)（論文の Table 2 の値を小数第3位に丸めた）。</p>
+    <p>真の ROAS は90%信用区間に入り、リーチとフリークエンシーのモデルの信用区間はインプレッションのモデルより狭かった（数値は図だけで示されている）。2つの方法で求めた最適なフリークエンシーは、真の ROAS が最も高くなる週のフリークエンシーと一致した。シミュレーションでは2つの方法に大きな食い違いは見られなかったという。実データでの評価はない。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">予算配分の研究の中での位置づけ</div>
+    <h2>反応関数の入力をインプレッションからリーチとフリークエンシーに分け、フリークエンシーの最適化を加えた</h2>
+    <ul class="def">
+      <li><strong>反応関数</strong>：S 字はフリークエンシーの側に置き、リーチは線形とする。異なる人々に届くときの逓減は捉えない。</li>
+      <li><strong>不確実性の扱い</strong>：最適なフリークエンシーを事後分布として示し、その広がりを推奨の信頼性の目安にする。</li>
+      <li><strong>同じグループの研究</strong>：<a href="../sun-2017/">Sun ら（2017）</a>の地域階層の MMM を広げ、<a href="../jin-2017/">Jin ら（2017）</a>を MMM と識別のしにくさについて引用している。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@techreport{zhang2023reach,
+  title       = {Bayesian Hierarchical Media Mix Model Incorporating Reach and Frequency Data},
+  author      = {Zhang, Yingxiang and Wurm, Mike and Wakim, Alexander and Li, Eddie and Liu, Ying},
+  institution = {Google LLC},
+  year        = {2023}
+}</pre>
+    </div>
+    <p class="src">ページの記述と数値は Google Research で公開されている PDF（2023年7月付）による。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chen ら（2018）：検索広告の効果の上振れを、検索クエリの量で調整して MMM の中で補正する（論文解説）</title>
+<meta name="description" content="Bias Correction For Paid Search In Media Mix Modeling（arXiv, 2018）の非公式の解説。検索広告は需要に応じて出るため MMM の係数が上に偏ることを因果グラフで示し、関連する検索クエリの量をバックドア基準の調整変数に入れて補正する方法と、地域実験との比較の結果を紹介する。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = the naive MMM / OLS estimate of search ROAS, inflated by demand; --b (blue) = the bias-corrected estimate that adjusts for search query volume
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+html[data-lang="en"] .lead { line-height: 1.45; letter-spacing: -0.005em; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-en); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+html[data-lang="ja"] .tb { font-family: var(--font-ja); }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.5rem/1.15 var(--font-en); letter-spacing: -0.02em; }
+html[data-lang="ja"] .points .k { font-family: var(--font-ja); font-size: 1.3rem; letter-spacing: 0; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+html[data-lang="ja"] .kicker { letter-spacing: 0.08em; }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 30ch; }
+html[data-lang="en"] h2 { line-height: 1.2; letter-spacing: -0.018em; }
+html[data-lang="ja"] h2 { max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.75rem; }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- interactive figure (optional; markup in the example page) ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: minmax(14rem, 18rem) 1fr; gap: 1.6rem; background: var(--paper); }
+.ctrl { display: flex; flex-direction: column; gap: 1.1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl .mix { height: 10px; border-radius: 999px; overflow: hidden; display: flex; background: var(--a); }
+.ctrl .mix i { display: block; background: var(--b); height: 100%; }
+.ctrl .legend { display: flex; justify-content: space-between; font-size: 0.82rem; color: var(--muted); }
+.grid { display: grid; grid-template-columns: auto 1fr 1fr; gap: 0.5rem 0.75rem; align-items: stretch; font-size: 0.92rem; }
+.grid .h { font-weight: 600; color: var(--muted); font-size: 0.82rem; align-self: end; }
+.cell { border: 1px solid var(--hair); border-radius: 10px; padding: 0.65rem 0.75rem; display: flex; flex-direction: column; gap: 0.4rem; }
+.cell .bar { height: 8px; background: var(--panel); border-radius: 999px; overflow: hidden; display: flex; }
+.cell .bar i { display: block; height: 100%; }
+.cell .bar i.fa { background: var(--a); } .cell .bar i.fb { background: var(--b); }
+.cell .nums { display: flex; justify-content: space-between; font: 500 0.85rem var(--font-mono); gap: 0.5rem; }
+.cell.bad { border-color: var(--a); background: var(--a-soft); }
+.rowlab { display: flex; flex-direction: column; justify-content: center; font-weight: 600; font-size: 0.88rem; line-height: 1.35; }
+.rowlab small { font-weight: 400; color: var(--muted); }
+.note { font-size: 0.88rem; color: var(--muted); grid-column: 1 / -1; line-height: 1.6; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+.points .k .katex { font-size: 1.1em; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  .lab { grid-template-columns: 1fr; padding: 1rem; }
+  .cell .nums { flex-direction: column; gap: 0; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+  .notice a { white-space: normal; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.4rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { max-width: var(--prose); overflow-x: auto; }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← 推定された売上反応関数のもとでの予算配分最適化 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">arXiv · 2018</div>
+  <h1>Bias Correction For Paid Search In Media Mix Modeling</h1>
+  <p class="subtitle">メディア・ミックス・モデルにおける検索広告の偏りの補正</p>
+
+  <ul class="authors">
+    <li><b>Aiyou Chen</b><span>Google Inc.</span></li>
+    <li><b>David Chan</b><span>Google Inc.</span></li>
+    <li><b>Mike Perry</b><span>Google Inc.</span></li>
+    <li><b>Yuxue Jin</b><span>Google Inc.</span></li>
+    <li><b>Yunting Sun</b><span>Google Inc.</span></li>
+    <li><b>Yueqing Wang</b><span>Google Inc.</span></li>
+    <li><b>Jim Koehler</b><span>Google Inc.</span></li>
+  </ul>
+
+  <p class="lead">検索広告は、利用者が関連する語を検索したときにだけ表示される。需要が高い時期には検索も広告費も売上も同時に増えるので、広告費と売上の回帰では<span class="A">需要の効果まで検索広告の効果に数えてしまう</span>。Chen らはこの偏りを因果グラフで書き、<span class="B">関連する検索クエリの量を調整変数に入れる</span>とバックドア基準が満たされることを示した。地域実験と比べた3つの事例では、補正後の ROAS は素朴な推定よりずっと実験の値に近づいた。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://arxiv.org/abs/1807.03292">論文（arXiv）</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。需要が検索広告費と売上の両方を動かす様子、素朴な回帰が ROAS を過大に推定すること、検索クエリの量で調整して裏口の経路をふさぐこと、3つの事例での素朴な推定・補正後の推定・実験の比較、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">14.7 → 3.0（実験 = 1）</span><span class="d">事例1（小売業者、65日）の検索広告の ROAS。実験の点推定を1とした相対値で、素朴な回帰が14.7、補正後が3.0。補正後も実験の約3倍は残る。</span></li>
+    <li><span class="k">調整するのは検索クエリの量</span><span class="d">広告費に入る矢印はすべて関連クエリの量 \(V\) を通るので、\(V\) で条件づけると交絡の経路がふさがる（バックドア基準）。</span></li>
+    <li><span class="k">2.9 → 0.8、8.4 → 1.9</span><span class="d">事例3と事例2の素朴な推定と補正後の推定（実験 = 1）。どちらも補正後は実験の値に近い。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>検索広告は需要に応じて表示されるので、広告費と売上の回帰では効果が上に偏る</h2>
+    <p>メディア・ミックス・モデル（MMM）は、メディアごとの支出と売上の時系列から広告の ROAS（広告費あたりの売上の増分）を推定する。<a href="../chan-perry-2017/">Chan と Perry（2017）</a>は、MMM の根本的な課題としてデータの収集、モデルの仕様、広告のターゲティングによる選択バイアスを挙げた。この論文はその中でも検索広告の選択バイアスを扱う。</p>
+    <p>最も単純なモデルは検索広告費 \(X_t\) と売上 \(Y_t\) の回帰である。</p>
+    <div class="eq">\[ Y_t = \beta_0 + \beta_1 X_t + \varepsilon_t \]</div>
+    <p>\(\beta_1\) が ROAS にあたる。検索広告は関連する語が検索されたときに表示されるので、消費者の需要が高まると検索が増え、広告費も売上も一緒に増える。このため \(X_t\) と誤差 \(\varepsilon_t\) に正の相関が生じる。\(\gamma = \mathrm{cov}(X,\varepsilon)/\mathrm{var}(X)\) とおくと、最小二乗法の推定量の期待値は \(\beta_1 + \gamma\) になり、ROAS を過大に推定する。論文は、観測データによる広告効果の推定がこうした偏りで疑わしいことを示した研究として、eBay の大規模な実験（<a href="../blake-2015/">Blake ら 2015</a>）や Yahoo の事例を挙げている。</p>
+  </section>
+
+  <section id="method">
+    <div class="kicker">手法</div>
+    <h2>因果グラフで偏りの経路を書くと、関連する検索クエリの量で調整すればよいことが分かる</h2>
+    <p>論文はまず、検索クエリ1件ごとの因果グラフを描く。検索クエリ \(Q\) とオークションの要因 \(A\) が有料検索の表示 \(P\) を決め、\(Q\) は自然検索の結果 \(O\) も決める。売上 \(Y\) には \(P\) と \(O\) が効く。クエリが決まれば、自然検索の結果は有料検索の内容に依存しないと仮定する。</p>
+    <p>これを期間ごとに集計した単純な場合（論文の図4.1）では、検索広告費 \(X\) と売上 \(Y\) の間に、関連クエリの量 \(V\) を通る交絡の経路（バックドア経路）がいくつもある。たとえば「\(X \leftarrow V \leftarrow\) 消費者の需要 \(\rightarrow Y\)」や「\(X \leftarrow V \rightarrow\) 自然検索 \(\rightarrow Y\)」である。Pearl のバックドア基準は、(1) 調整する変数に \(X\) の子孫を含まない、(2) \(X\) に入る矢印をもつ経路をすべてふさぐ、の2つを満たす変数で条件づければ因果効果を識別できる、というものである。論文は \(V\) がこの基準を満たすことを示し、次の加法モデルで \(\beta_1\) を推定すれば偏りがなくなるとした（定理1）。</p>
+    <div class="eq">\[ Y = \beta_0 + \beta_1 X + f(V) + \eta \]</div>
+    <p>定理1の前提は2つある。広告の予算に上限がなく、出稿額がオークションで決まること。関連クエリの量で条件づければ、需要や経済の要因が入札や競合の行動に与える影響を無視できること。さらに \(X\) と \(V\) が完全には相関しない必要がある。ほかのメディアが検索を増やす複雑な場合（定理2）も扱い、論文の図4.3の構造なら検索以外のメディアのデータがなくても補正できる可能性があるとする。</p>
+  </section>
+
+  <section id="implementation">
+    <div class="kicker">実装</div>
+    <h2>関連クエリを3つの群に分けて量を数え、一般化加法モデルの平滑項として入れる</h2>
+    <p>実際には、広告主に関連する検索クエリの集合を作り、その量を3つの群に分ける。広告主に有利なクエリ（\(V_1\)）、競合に有利なクエリ（\(V_2\)）、一般的な関心のクエリ（\(V_3\)）である。群に分ける閾値は50%が妥当だったと報告している。そのうえで、一般化加法モデル（R の mgcv）で次のどちらかを当てはめる。</p>
+    <div class="eq">\[ Y \sim \beta_0 + \beta_1 X + s(V_1) + s(V_2) + s(V_3) \]</div>
+    <div class="eq">\[ Y \sim \beta_0 + \beta_1 X + te(V_1, V_2, V_3) \]</div>
+    <p>比べる相手は2つで、\(Y \sim \beta_0 + \beta_1 X\) の素朴な推定（NE）と、カテゴリ全体の検索量 \(S\) を需要の代わりに入れた \(Y \sim \beta_0 + \beta_1 X + s(S)\)（SA）である。提案法は SBC（search bias correction）と呼ばれる。</p>
+  </section>
+
+  <section id="results">
+    <div class="kicker">事例</div>
+    <h2>地域実験と比べた3つの事例では、補正後の ROAS が素朴な推定よりずっと実験の値に近かった</h2>
+    <p>3つの事例では、同じ広告主が無作為化した地域実験も行っている。論文は値を公開できる形にするため、実験の点推定を1とした相対値で示す（括弧内は標準誤差）。</p>
+    <div class="tblwrap">
+    <table class="tbl">
+      <thead><tr><th>事例（期間）</th><th class="A">素朴（NE）</th><th>需要調整（SA）</th><th class="B">補正（SBC）</th><th>実験</th></tr></thead>
+      <tbody>
+        <tr><td>事例1（65日）</td><td class="A">14.7 (0.83)</td><td>7.1 (1.51)</td><td class="B">3.0 (1.02)</td><td>1 (0.66)</td></tr>
+        <tr><td>事例2（135日）</td><td class="A">8.4 (1.30)</td><td>7.3 (1.14)</td><td class="B">1.9 (0.71)</td><td>1 (0.14)</td></tr>
+        <tr><td>事例3（88日）</td><td class="A">2.9 (0.23)</td><td>1.4 (0.33)</td><td class="B">0.8 (0.28)</td><td>1</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="src">表1　検索広告の ROAS（実験の点推定 = 1 とした相対値。論文 6 節の表から）。</p>
+    <p>事例1の小売業者では、広告費と売上の相関が0.91、広告主に有利なクエリの量と広告費の相関も0.91あった。素朴な推定は実験の14.7倍で、カテゴリの検索量で調整しても7.1倍だったが、SBC は3.0倍まで下がった。ただし実験の約3倍はまだ残る。事例2と事例3では、SBC は実験の値の近くに来た。</p>
+    <p>7節では、3年間（2013〜2015年）に十数のメディアに出稿し、検索広告が総広告費の3分の1超を占める広告主を扱う。実験はなく、オークションで予算の制約を受けなかったので、論文の図4.3が近似として妥当だとする。2013年の SBC の推定を1とした相対値で、素朴な推定は3年とも3.4〜3.6でほとんど変わらないのに対し、SBC は 1、1.29、1.80 と年ごとに増えた。実験の裏づけはないので、どちらが正しいかはこの事例からは分からない。</p>
+  </section>
+
+  <section id="limits">
+    <div class="kicker">限界</div>
+    <h2>データが粗い、メディア間の相乗効果が強い、競合の動きが見えないときは、補正しても偏りが残りうる</h2>
+    <p>論文は手法がうまくいかない場合として、データの質が悪い場合（競合の特定の誤り、重要なクエリの欠落、クリックのない表示の効果、遅れて出る効果）、クエリの量をそのまま従来の MMM に入れた場合（検索広告の係数は下がるが偏りが残りうる）、メディア間の相乗効果が強い場合、競合の施策が交絡するのにその情報がない場合、市場の環境が急に変わる場合を挙げる。予算の制約が効く場合（論文の図4.2）と遅れて出る効果は未解決である。調整する変数を増やしすぎるとシンプソンのパラドックスが起きうることにも触れ、結果を因果として読むときは常に慎重であるべきだとしている。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">予算配分の研究の中での位置づけ</div>
+    <h2>MMM の係数を因果効果と読むための識別の条件を、検索広告について具体的に示した研究である</h2>
+    <ul class="def">
+      <li>配分への含意：推定した反応関数で予算を配ると、需要に連動するメディア（検索広告）に偏りの分だけ多く配ってしまう。この論文の事例1では、素朴な推定は実験の14.7倍だった。配分の前に、どの係数が因果効果として識別されているかを確かめる必要がある。</li>
+      <li>関連する研究：同じ Google のグループの <a href="../jin-2017/">Jin ら（2017）</a>のベイズ MMM と、地域実験の方法（<a href="../vaver-koehler-2011/">Vaver と Koehler 2011</a>、<a href="../kerman-2017/">Kerman ら 2017</a>）も引用している。実験を基準に観測データの方法を評価するという進め方は、のちの <a href="../gordon-2023/">Gordon ら（2023）</a>や <a href="../chen-lim-2026/">Chen と Lim（2026）</a>にも見られる（この対応づけは解説者による）。</li>
+      <li>確かめられていない点：3つの事例は公開されていない広告主のデータで、値は実験を1とした相対値でしか示されていない。シミュレーションで理論を確かめたと述べているが、その設定と数値は本文にない。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@misc{chen2018bias,
+  title         = {Bias Correction For Paid Search In Media Mix Modeling},
+  author        = {Chen, Aiyou and Chan, David and Perry, Mike and Jin, Yuxue and Sun, Yunting and Wang, Yueqing and Koehler, Jim},
+  year          = {2018},
+  eprint        = {1807.03292},
+  archivePrefix = {arXiv},
+  primaryClass  = {stat.AP}
+}</pre>
+    </div>
+    <p class="src">ページの記述と数値は arXiv の v1（2018年7月9日）の本文と表による。論文は CC BY-NC-SA 4.0 で公開されているが、このページでは論文の図を使わず、表と模式図で説明している。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

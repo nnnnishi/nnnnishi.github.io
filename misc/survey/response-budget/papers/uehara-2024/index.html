@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Uehara ら（2024）：推定したクーポンの効果の標準誤差から区間を作り、クーポンの配分を頑健にする（論文解説）</title>
+<meta name="description" content="Robust portfolio optimization model for electronic coupon allocation（AAAI 2024 の論文）の非公式の解説。顧客のクラスタとクーポンの組ごとに推定した効果の標準誤差から片側の区間を作り、Bertsimas–Sim の Γ で頑健にしたポートフォリオ最適化で配分する方法と、メルカリの約62万人のランダム化データでの評価を紹介する。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = allocations that trust the estimated effects (multiple-choice knapsack, mean-variance); --b (blue) = the robust allocation with interval uncertainty and Γ
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+@media (max-width: 760px) { .notice a { white-space: normal; } }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+html[data-lang="en"] .lead { line-height: 1.45; letter-spacing: -0.005em; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-en); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+html[data-lang="ja"] .tb { font-family: var(--font-ja); }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.5rem/1.15 var(--font-en); letter-spacing: -0.02em; }
+html[data-lang="ja"] .points .k { font-family: var(--font-ja); font-size: 1.3rem; letter-spacing: 0; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+html[data-lang="ja"] .kicker { letter-spacing: 0.08em; }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 30ch; }
+html[data-lang="en"] h2 { line-height: 1.2; letter-spacing: -0.018em; }
+html[data-lang="ja"] h2 { max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.75rem; }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- interactive figure (optional; markup in the example page) ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: minmax(14rem, 18rem) 1fr; gap: 1.6rem; background: var(--paper); }
+.ctrl { display: flex; flex-direction: column; gap: 1.1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl .mix { height: 10px; border-radius: 999px; overflow: hidden; display: flex; background: var(--a); }
+.ctrl .mix i { display: block; background: var(--b); height: 100%; }
+.ctrl .legend { display: flex; justify-content: space-between; font-size: 0.82rem; color: var(--muted); }
+.grid { display: grid; grid-template-columns: auto 1fr 1fr; gap: 0.5rem 0.75rem; align-items: stretch; font-size: 0.92rem; }
+.grid .h { font-weight: 600; color: var(--muted); font-size: 0.82rem; align-self: end; }
+.cell { border: 1px solid var(--hair); border-radius: 10px; padding: 0.65rem 0.75rem; display: flex; flex-direction: column; gap: 0.4rem; }
+.cell .bar { height: 8px; background: var(--panel); border-radius: 999px; overflow: hidden; display: flex; }
+.cell .bar i { display: block; height: 100%; }
+.cell .bar i.fa { background: var(--a); } .cell .bar i.fb { background: var(--b); }
+.cell .nums { display: flex; justify-content: space-between; font: 500 0.85rem var(--font-mono); gap: 0.5rem; }
+.cell.bad { border-color: var(--a); background: var(--a-soft); }
+.rowlab { display: flex; flex-direction: column; justify-content: center; font-weight: 600; font-size: 0.88rem; line-height: 1.35; }
+.rowlab small { font-weight: 400; color: var(--muted); }
+.note { font-size: 0.88rem; color: var(--muted); grid-column: 1 / -1; line-height: 1.6; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+.points .k .katex { font-size: 1.1em; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  .lab { grid-template-columns: 1fr; padding: 1rem; }
+  .cell .nums { flex-direction: column; gap: 0; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.4rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { max-width: var(--prose); overflow-x: auto; }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← 推定された売上反応関数のもとでの予算配分最適化 文献リストへ</a></p>
+</div>
+<header class="hero">
+  <div class="venue">AAAI 2024 · arXiv 2405.12865</div>
+  <h1>Robust Portfolio Optimization Model for Electronic Coupon Allocation</h1>
+  <p class="subtitle">電子クーポンの配分のための頑健なポートフォリオ最適化モデル</p>
+
+  <ul class="authors">
+    <li><b>Yuki Uehara</b><span>University of Tsukuba</span></li>
+    <li><b>Naoki Nishimura</b><span>University of Tsukuba / Recruit Co., Ltd.</span></li>
+    <li><b>Yilin Li</b><span>Mercari, Inc.</span></li>
+    <li><b>Jie Yang</b><span>Mercari, Inc.</span></li>
+    <li><b>Deddy Jobson</b><span>Mercari, Inc.</span></li>
+    <li><b>Koya Ohashi</b><span>Mercari, Inc.</span></li>
+    <li><b>Takeshi Matsumoto</b><span>Mercari, Inc.</span></li>
+    <li><b>Noriyoshi Sukegawa</b><span>Hosei University</span></li>
+    <li><b>Yuichi Takano</b><span>University of Tsukuba</span></li>
+  </ul>
+
+  <p class="lead">クーポンの効果を機械学習で推定し、<span class="A">推定値を信じて</span>予算内で配ると、推定の誤差が配分に入り込む。論文は顧客のクラスタとクーポンの組ごとに、効果の推定値から標準誤差の定数倍だけ下に伸ばした区間を作り、Bertsimas–Sim の Γ で外れる組の数を抑えた<span class="B">頑健な最適化</span>で配分した。メルカリの約62万人のランダム化データでは、特に予算が少ないときに、多肢選択ナップサックや平均分散の最適化より売上の増加が大きかった。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://arxiv.org/abs/2405.12865">arXiv</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。クラスタとクーポンの組ごとの推定した効果、推定値と標準誤差の片側の区間、Γ 個までの組が下に外れる最悪の場合に備える配分、メルカリのデータの規模と結果、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">約 62 万人のランダム化データ</span><span class="d">6 種類のクーポンを各 8.8 万人にランダムに配り、8.8 万人には配らなかった。配布後 2 週間の流通額（GMV）を成果にした。</span></li>
+    <li><span class="k">区間 \([\bar\pi - \alpha\delta, \bar\pi]\)</span><span class="d">クラスタとクーポンの組ごとに、効果の平均から標準誤差 \(\delta\) の \(\alpha\) 倍だけ下に伸ばした片側の区間。外れる組の数は \(\Gamma = \beta |K \times J|\) まで。</span></li>
+    <li><span class="k">予算が少ないほど差が大きい</span><span class="d">頑健な最適化は、ランダムな配分を全体で上回り、少ない予算で差が大きかった。上限・下限の制約を入れると手法の差は縮んだ。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>推定したクーポンの効果を信じて配ると、推定の誤差がそのまま配分に入り込む</h2>
+    <p>電子商取引では、どの顧客にどのクーポンを配るかを予算のもとで決める。効果は過去の配布データからアップリフトモデルで推定するが、推定値には誤差がある。論文はクーポンの配分を、<a href="../zhao-2019/">Zhao ら（2019）</a>のマーケティングの予算配分の特別な場合と位置づけ、推定の不確実性を頑健なポートフォリオ最適化で扱う。著者らは、複数の種類のクーポンの配分に頑健なポートフォリオ最適化を使ったのはこれが初めてだと述べる。</p>
+  </section>
+
+  <section id="model">
+    <div class="kicker">モデル</div>
+    <h2>クラスタとクーポンの組ごとの効果の推定値と標準誤差から、片側の区間を作る</h2>
+    <p>顧客の特徴量からクーポン \(j\) の効果（条件付き平均処置効果）を S-learner（LightGBM）で推定し、顧客を混合ガウスモデルでクラスタ \(k \in K\) に分ける。組 \((k, j)\) ごとの効果の平均を \(\bar\pi_{kj}\)、その標準誤差を \(\delta_{kj}\) とする。決定変数はクラスタ \(k\) に配るクーポン \(j\) の枚数 \(w_{kj}\)（連続）で、制約は予算 \(\sum c_j w_{kj} \le B\)、クラスタの人数 \(\sum_j w_{kj} \le N_k\)、\(w_{kj} \ge 0\) である。比べるのは次の3つのモデルである。</p>
+    <ul class="def">
+      <li><strong>多肢選択ナップサック（MCK）</strong>：推定した効果をそのまま使って配る。</li>
+      <li><strong>平均分散の最適化（MVO）</strong>：\((1 - \lambda)\) × 効果の期待値 − \(\lambda\) × 分散を最大にする。共分散はブートストラップで推定する（Lo &amp; Pachamanova, 2015 にならう）。</li>
+      <li><strong>頑健な最適化（RO）</strong>：効果は区間 \([\bar\pi_{kj} - \alpha\delta_{kj}, \bar\pi_{kj}]\) に入るとし、下に外れる組の数を \(\Gamma = \beta |K \times J|\) までに抑えた最悪の場合を考える（Bertsimas &amp; Sim の予算つきの集合）。双対変数 \(h, q_{kj}\) を使うと、次の線形計画になる。</li>
+    </ul>
+    <div class="eq">\[ \max_{w, h, q}\ \sum_{k,j} \bar\pi_{kj} w_{kj} - \Gamma h - \sum_{k,j} q_{kj} \quad \text{s.t.}\ \ h + q_{kj} \ge \alpha\,\delta_{kj}\, w_{kj},\ \ h, q \ge 0 \]</div>
+    <p>クラスタの数だけの小さな連続の最適化になるので、顧客が多くても解けると論文は述べる。</p>
+  </section>
+
+  <section id="experiments">
+    <div class="kicker">実験</div>
+    <h2>メルカリのランダム化データでは、頑健な最適化が予算の少ないときに売上の増加を大きくした</h2>
+    <ul class="def">
+      <li><strong>データ</strong>：メルカリのアプリの約 61.6 万人。6 種類のクーポン（5% 割引、5% キャッシュバック、10% 割引、10% キャッシュバック、15% 割引、300 円引き）を各 8.8 万人にランダムに配り、8.8 万人には配らなかった。成果は配布後 2 週間の流通額、特徴量は 95 個で、80% を学習、20% を評価に使った。評価は変換した成果（Athey &amp; Imbens, 2015）によるオフラインの推定である。</li>
+      <li><strong>効果の推定</strong>：AUUC（アップリフト曲線の下の面積）は 10% キャッシュバックが最大（499.6）、300 円引きが最小（137.8）だった。</li>
+      <li><strong>設定</strong>：予算は 40 万〜160 万（正規化した金額）の 11 通り。クラスタの数は 5、10、50、100。最良の設定は、MVO で \(\lambda = 0\)、RO で \((\alpha, \beta) = (0.5, 0.8)\)（\(|K| = 10\)）と \((1.0, 0.8)\)（\(|K| = 100\)）だった。</li>
+      <li><strong>結果</strong>：上下限の制約がないとき、\(|K| = 100\) の RO は使った費用が 6 万〜14 万の範囲で MCK と MVO を大きく上回った。\(|K| = 10\) では費用 10 万〜16 万で RO が MVO を上回った。RO はランダムな配分を全体で上回り、費用が少ないほど差が大きかった。上下限 \((L, U) = (0.05, 0.50)\) を入れると、RO（\(|K| = 100\)）は費用 6 万〜14 万で最も高いままだったが、差は縮んだ。</li>
+      <li><strong>配分の違い</strong>：予算 64 万〜100 万では、MCK と MVO は主に 10% 割引と 10% キャッシュバックを配り、RO は 5% 割引を多く配った。</li>
+      <li><strong>パラメータ</strong>：\(|K| \ge 10\) で増加が大きく、\(|K| = 5\) では少なすぎた。\(\alpha\) を大きくすると増加が大きくなり、\(\beta > 0\) で改善し、\(\beta \ge 0.2\) では \(\beta\) にほとんどよらなかった。</li>
+    </ul>
+    <p class="src">（解説者の注）売上の増加の値は論文の図（Figure 2、5）にだけあり、本文に数値がないため、このページでは傾向だけを書いた。論文の \(\alpha\) の候補の一覧に 0.5 が見当たらない点は、本文で確かめてほしい。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">推定された反応関数のもとでの予算配分の研究の中での位置づけ</div>
+    <h2>推定した施策の効果の標準誤差から不確実性集合を作り、実データで頑健な配分の効果を示した</h2>
+    <ul class="def">
+      <li><strong>反応関数</strong>：クーポンの枚数に比例する線形の効果。S 字や飽和は扱わない。</li>
+      <li><strong>不確実性集合の大きさ</strong>：\(\alpha\) と \(\beta\) は実験で選んでおり、較正による保証はない。（解説者の注）区間を推定の標準誤差から作る点は、推定した反応関数の係数の分布から集合を作る<a href="../robust-qp/">頑健な二次計画（Yabe ら, 2017）</a>と同じ発想である。</li>
+      <li><strong>限界</strong>：評価はランダム化された過去のデータによるオフラインの推定で、実際の A/B テストではない。区間の不確実性集合だけを試しており、ほかの頑健なモデルや動的な配分（強化学習など）は今後の課題である。データは公開されていない。</li>
+      <li><strong>関連する論文</strong>：<a href="../zhao-2019/">Zhao ら（2019）</a>の予算配分の枠組み、<a href="../ppo/">処方的価格最適化（Ito &amp; Fujimaki, 2017）</a>、<a href="../bertsimas-kallus-2020/">Bertsimas &amp; Kallus（2020）</a>を引用している。筑波大学の Takano を含むグループからは、価格の上下限をデータから決める <a href="../inokuma-2025/">Inokuma ら（2025）</a>がある。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@misc{uehara2024robust,
+  title         = {Robust portfolio optimization model for electronic coupon allocation},
+  author        = {Uehara, Yuki and Nishimura, Naoki and Li, Yilin and Yang, Jie and Jobson, Deddy and Ohashi, Koya and Matsumoto, Takeshi and Sukegawa, Noriyoshi and Takano, Yuichi},
+  year          = {2024},
+  eprint        = {2405.12865},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.IR}
+}</pre>
+    </div>
+    <p class="src">ページの記述と数値は arXiv の版（2405.12865v1、2024年5月）による。PDF には AAAI の著作権表示（Copyright © 2024 AAAI. All rights reserved.）があるが、掲載された会議録やワークショップの名前は確認できなかったので、BibTeX は arXiv の形にした。論文の図は使わず、ティーザーは本文の値と解説者の模式図で作った。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

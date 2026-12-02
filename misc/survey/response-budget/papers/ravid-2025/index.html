@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ravid（2025）：保険会社 Lemonade の MMM を、飽和の推定と時間で変わる係数の推定の2段階で組む（論文解説）</title>
+<meta name="description" content="Marketing Mix Modeling in Lemonade（arXiv, 2025）の非公式の解説。PyMC-Marketing でキャリーオーバーと飽和の形を推定し、その変換のうえで KTR 型の時間で変わる係数を変分推論で推定する2段階の MMM と、元の予算からの変化を制約した SLSQP による予算配分、2チャネルの合成データでの結果を紹介する。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --b (blue) = the two-stage Bayesian estimation (PyMC-Marketing layer, then time-varying coefficients); --a (orange) = what the budget-allocation step keeps simple (point outputs, a cap on change from the original budget)
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+html[data-lang="en"] .lead { line-height: 1.45; letter-spacing: -0.005em; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-en); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+html[data-lang="ja"] .tb { font-family: var(--font-ja); }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.5rem/1.15 var(--font-en); letter-spacing: -0.02em; }
+html[data-lang="ja"] .points .k { font-family: var(--font-ja); font-size: 1.3rem; letter-spacing: 0; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+html[data-lang="ja"] .kicker { letter-spacing: 0.08em; }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 30ch; }
+html[data-lang="en"] h2 { line-height: 1.2; letter-spacing: -0.018em; }
+html[data-lang="ja"] h2 { max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.75rem; }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- interactive figure (optional; markup in the example page) ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: minmax(14rem, 18rem) 1fr; gap: 1.6rem; background: var(--paper); }
+.ctrl { display: flex; flex-direction: column; gap: 1.1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl .mix { height: 10px; border-radius: 999px; overflow: hidden; display: flex; background: var(--a); }
+.ctrl .mix i { display: block; background: var(--b); height: 100%; }
+.ctrl .legend { display: flex; justify-content: space-between; font-size: 0.82rem; color: var(--muted); }
+.grid { display: grid; grid-template-columns: auto 1fr 1fr; gap: 0.5rem 0.75rem; align-items: stretch; font-size: 0.92rem; }
+.grid .h { font-weight: 600; color: var(--muted); font-size: 0.82rem; align-self: end; }
+.cell { border: 1px solid var(--hair); border-radius: 10px; padding: 0.65rem 0.75rem; display: flex; flex-direction: column; gap: 0.4rem; }
+.cell .bar { height: 8px; background: var(--panel); border-radius: 999px; overflow: hidden; display: flex; }
+.cell .bar i { display: block; height: 100%; }
+.cell .bar i.fa { background: var(--a); } .cell .bar i.fb { background: var(--b); }
+.cell .nums { display: flex; justify-content: space-between; font: 500 0.85rem var(--font-mono); gap: 0.5rem; }
+.cell.bad { border-color: var(--a); background: var(--a-soft); }
+.rowlab { display: flex; flex-direction: column; justify-content: center; font-weight: 600; font-size: 0.88rem; line-height: 1.35; }
+.rowlab small { font-weight: 400; color: var(--muted); }
+.note { font-size: 0.88rem; color: var(--muted); grid-column: 1 / -1; line-height: 1.6; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+.points .k .katex { font-size: 1.1em; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  .lab { grid-template-columns: 1fr; padding: 1rem; }
+  .cell .nums { flex-direction: column; gap: 0; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+  .notice a { white-space: normal; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.4rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { max-width: var(--prose); overflow-x: auto; }
+</style>
+
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← 推定された売上反応関数のもとでの予算配分最適化 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">arXiv · 2025</div>
+  <h1>Marketing Mix Modeling in Lemonade</h1>
+  <p class="subtitle">Lemonade におけるマーケティング・ミックス・モデリング</p>
+
+  <ul class="authors">
+    <li><b>Roy Ravid</b><span>Lemonade, Inc.</span></li>
+  </ul>
+
+  <p class="lead">オンライン保険の Lemonade で、利用者単位の計測に頼らずにチャネルごとの貢献を見積もり、予算を決めるために組んだ MMM の報告である。<span class="B">まず PyMC-Marketing でキャリーオーバーと飽和の形を推定し、その変換のうえで時間で変わる係数を推定する</span>2段階の構成をとる。予算配分は SLSQP で解き、<span class="A">元の予算からの変化を例えば 20% までに抑える制約</span>を入れられるようにしている。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://arxiv.org/abs/2501.01276">論文（arXiv）</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。支出をキャリーオーバーと飽和の関数で変換して時間で変わる係数を掛けるモデル、2段階の推定、元の予算からの変化を抑えた配分、合成データでの推定値と真値の比較、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">2段階の推定</span><span class="d">1段目は PyMC-Marketing（MCMC）でキャリーオーバーの減衰率 \(\alpha\) と飽和の速さ \(\mu\) を、2段目は KTR 型の層（変分推論）で時間で変わる係数 \(\beta_{t,p}\) を推定する。</span></li>
+    <li><span class="k">変化は元の予算の 20% まで</span><span class="d">配分は総予算と期間を決めて SLSQP で解く。ナップサック問題として離散化する方法は、事業として実行できない配分を出しうるとして採らなかった。</span></li>
+    <li><span class="k">合成データの2チャネル</span><span class="d">検証は約2年半の週次の合成データで行う。30週のテスト期間の予測は \(R^2 = 0.47\)、MAPE 0.11、MASE 0.59。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>プライバシーの変化で利用者単位の計測が不正確になり、集計した支出と成果から貢献を見積もる MMM が要る</h2>
+    <p>論文は、プライバシーまわりの変化で利用者単位の追跡が不正確になってきたことを出発点にする。Lemonade ではチャネルごとの支出の時系列から成果（契約の件数や顧客生涯価値）への貢献を見積もり、予算配分に使うために MMM を作った。モデルに求める出力は2つで、与えた予算に対する成果の予測（予算のシミュレーションと最適化に使う）と、各時点の成果のうち各チャネルに帰せられる分（チャネルの貢献）である。</p>
+    <p>最初は Meta の Robyn、日次データでの単純な PyMC のモデル、係数をガウスのランダムウォークにしたモデル、対数-対数モデルから貢献を取り出す方法を試したが、どれも満足できなかったと書いている（単純な PyMC のモデルは週次なら許容できる結果だった）。</p>
+  </section>
+
+  <section id="model">
+    <div class="kicker">モデル</div>
+    <h2>支出をキャリーオーバーと飽和の関数で変換し、チャネルごとに時間で変わる係数を掛けて足す</h2>
+    <p>チャネル \(p\) の時点 \(t\) の支出を \(x_{t,p}\) とする。到達（reach）の関数は Jin ら（2017）の Hill 型より単純な1パラメータの凹関数で、\(\mu_p\) が飽和の速さを決める。キャリーオーバーは幾何減衰の重みで過去の支出を平均したもので、\(\alpha_p\) が減衰率である。Jin ら（2017）にならい、キャリーオーバーを先に、到達を後にかける。</p>
+    <div class="eq">\[ f_{\mathrm{Reach}}(x) = \frac{1 - e^{-x/\mu_p}}{1 + e^{-x/\mu_p}} \]</div>
+    <div class="eq">\[ f_{\mathrm{Carryover}}(x_{t,p}) = \frac{\sum_{l=0}^{t-1} \alpha_p^{\,l}\, x_{t-l,p}}{\sum_{l=0}^{t-1} \alpha_p^{\,l}} \]</div>
+    <p>支出と成果は最大絶対値で割って尺度をそろえ（\(\tilde{x}, \tilde{y}\)）、係数どうしを比べやすく、事前分布を置きやすくする。モデル全体は変換した支出に時間で変わる係数 \(\beta_{t,p}\) を掛けて足し、トレンド \(g(t)\) と季節性 \(s(t)\) を加えたものである。</p>
+    <div class="eq">\[ \hat{\tilde{y}}_t = \sum_{p=1}^{P} \beta_{t,p}\, f_{\mathrm{Reach}}\!\big(f_{\mathrm{Carryover}}(\tilde{x}_{t,p}; \alpha_p); \mu_p\big) + g(t) + s(t) \]</div>
+    <p>予測の良さは \(R^2\)、MASE、MAPE とスライディングウィンドウの交差検証で測る。過去の A/B テストや地域を分けたホールドアウトの結果を「正解」として較正と評価に使う案も、評価の節で述べている。</p>
+  </section>
+
+  <section id="method">
+    <div class="kicker">推定</div>
+    <h2><span class="B">1段目で形（\(\alpha, \mu\)）を、2段目で時間で変わる係数を推定し</span>、既存の二つの道具の弱点を補う</h2>
+    <p>論文は既存の道具の弱点から構成を決めている。PyMC-Marketing（当時 v0.2.1、NUTS で推定）は事前分布を変えられず、係数が時間で変わらない。<a href="../ng-2021/">Ng ら（2021）</a>の KTR（カーネルにもとづく時間で変わる回帰）はキャリーオーバーを持たず、対数-対数変換を必要とし、近似の変分推論に頼る。そこで次の2段階にした。</p>
+    <ul class="def">
+      <li>1段目：PyMC-Marketing の Delayed Saturated MMM を MCMC で推定し、チャネルごとの \(\alpha_p\) と \(\mu_p\) を得る。この段がいちばん時間がかかる。</li>
+      <li>2段目：推定した \(\alpha_p, \mu_p\) で支出を変換し、KTR 型の層で \(\beta_{t,p}\) を変分推論で推定する。事前分布は正の半正規のランダムウォーク \(\beta_{t,p} \sim \mathcal{N}^{+}(\beta_{t-1,p}, \sigma_p)\) で、初期値 \(\beta_{0,p}\) は支出の割合の平均と成果から、\(\sigma_p\) は標本分散から決める。</li>
+      <li>\(\alpha\) と \(\mu\) の事前分布はマーケティングファネルの段階ごとに置く（例えば TV は検索よりキャリーオーバーが長い）。</li>
+    </ul>
+    <p>チャネルの貢献は事後分布の標本から計算し、平均と標準偏差を報告する。新しいチャネルや小さいチャネルでは、この標準偏差を見て判断するよう勧めている。</p>
+  </section>
+
+  <section id="allocation">
+    <div class="kicker">予算配分</div>
+    <h2>配分は総予算と期間を決めて SLSQP で解き、<span class="A">元の予算からの変化に上限を付けられる</span>ようにした</h2>
+    <p>最適化は、総予算 \(B\) と期間（開始日から終了日まで）を与えて、モデルが予測する成果を最大にする支出 \(x\) を求める問題である。予算は期間内に均等に配ってモデルに通す。解き方の候補として、ナップサック問題に離散化する方法は刻み幅に結果が左右され、事業として実行できない配分を出しうるとして退けた。採ったのは逐次二次計画法（SLSQP）で、計算時間が短く制約を柔軟に書ける点を理由に挙げ、例として「元の予算から最大 20% まで」しか動かさない制約を挙げている。</p>
+    <p>配分の問題はモデルの予測値をそのまま目的関数にして書かれている。推定で得た事後分布のばらつき（貢献の標準偏差）は、配分の最適化には入っていない。</p>
+  </section>
+
+  <section id="results">
+    <div class="kicker">結果</div>
+    <h2>2チャネルの合成データでは、テスト期間の予測は \(R^2 = 0.47\) で、係数の推定は真値から離れたものもある</h2>
+    <p>検証データは実際の Lemonade のデータではなく、著者が公開したコードで作った合成データである。約2年半の週次の支出で、チャネル1は TV のようにキャリーオーバーが長く、チャネル2は検索広告のように短い。トレンド、季節性、ノイズを加えて成果を作った。30週のテスト期間の予測は \(R^2 = 0.47\)、MAPE 0.11、MASE 0.59 だった。</p>
+    <p>論文の Figure 7・8 は1段目だけ（PyMC-Marketing）と2段目だけ（KTR）を同じデータで比べている（指標は学習データでの値）。</p>
+    <div class="tblwrap">
+    <table class="tbl">
+      <thead><tr><th></th><th>真値</th><th>PyMC-Marketing</th><th>KTR</th><th class="B">提案（2段階）</th></tr></thead>
+      <tbody>
+        <tr><td>\(\alpha_1\) / \(\alpha_2\)</td><td>0.4 / 0.2</td><td>0.29 / 0.32</td><td>–</td><td class="B">0.29 / 0.32</td></tr>
+        <tr><td>\(\mu_1\) / \(\mu_2\)</td><td>4 / 3</td><td>4.66 / 2.86</td><td>–</td><td class="B">4.66 / 2.86</td></tr>
+        <tr><td>\(\beta_1\) / \(\beta_2\)</td><td>3 / 2</td><td>0.32 / 0.23</td><td>0.54 / 1.42</td><td class="B">2.72 / 4.6</td></tr>
+        <tr><td>\(R^2\)（学習）</td><td></td><td>0.898</td><td>0.715</td><td class="B">0.552</td></tr>
+        <tr><td>MAPE（学習）</td><td></td><td>0.056</td><td>0.094</td><td class="B">0.116</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="src">表1　合成データでの推定値と予測の指標（論文の Figure 8・7 の表の値）。\(\alpha, \mu\) は提案法の1段目が PyMC-Marketing そのものなので同じ値になる。</p>
+    <p>著者は、予測の指標では PyMC-Marketing 単独に劣るが、係数の推定では提案法がいちばん良いと結論し、予測は二次的な目的だとする。ただし表では \(\beta_2\) の推定値 4.6 は真値 2 の倍を超える。また本文 4.4.2 節が示す事後期待値（\(\beta_1 = 3.22\)、\(\beta_2 = 3.81\)）は、表の値（2.72、4.6）と一致しない。要旨は A/B テストとスライディングウィンドウのホールドアウトで検証し、貢献の推定が A/B テストの成績と合っていたと述べるが、本文の結果の節にその比較は載っていない。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">予算配分の研究の中での位置づけ</div>
+    <h2>推定はベイズで行うが、配分は点の予測と元の予算からの変化の上限で決めるという、実務の組み方の一例である</h2>
+    <ul class="def">
+      <li><strong>反応関数</strong>：到達の関数は凹（収穫逓減）で、S 字ではない。限界 ROI の高い順に配ると配分が0円になる、という S 字に固有の問題はこのモデルの形からは起きない。</li>
+      <li><strong>推定誤差の扱い</strong>：事後分布は得ているが、配分は予測値で解く。推定誤差による収益の過大評価を抑える役目は、元の予算からの変化の上限（例として 20%）が担う形になっている。この幅の決め方は論文では述べられていない。</li>
+      <li><strong>限界（論文が挙げるもの）</strong>：チャネルどうしは影響し合わないと仮定している（TV がブランド名の検索を増やすなら加法のモデルは誤り）。小さいチャネルや新しいチャネルはデータが足りない。今後の課題として、地域単位のモデル（Google の Lightweight MMM、<a href="../sun-2017/">Sun ら（2017）</a>）と、上位ファネルの施策が自然流入に与える効果を表す入れ子の階層モデルを挙げる。</li>
+      <li><strong>関連する論文</strong>：形の変換は <a href="../jin-2017/">Jin ら（2017）</a>に、時間で変わる係数は <a href="../ng-2021/">Ng ら（2021）</a>に、課題の整理は <a href="../chan-perry-2017/">Chan &amp; Perry（2017）</a>に、実験による較正は <a href="../kerman-2017/">Kerman ら（2017）</a>によっている。時間で変わる効き目と非線形の形が見分けにくいことは、<a href="../dew-2024/">Dew ら（2024）</a>が問題にしている。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@misc{ravid2025marketing,
+  title         = {Marketing Mix Modeling in Lemonade},
+  author        = {Ravid, Roy},
+  year          = {2025},
+  eprint        = {2501.01276},
+  archivePrefix = {arXiv}
+}</pre>
+    </div>
+    <p class="src">ページの記述と数値は arXiv の PDF（2501.01276）による。PDF の題目の表記は「"Bayesian Marketing Mix Modeling" for Lemonade」で、arXiv の登録名と異なる。論文の図は再利用を認めるライセンスを確認できなかったため使っていない。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

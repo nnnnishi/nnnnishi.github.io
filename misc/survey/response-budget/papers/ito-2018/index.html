@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ito ら（2018）：推定した目的関数で選んだ解の価値を、楽観的な偏りなしに見積もる（論文解説）</title>
+<meta name="description" content="Unbiased Objective Estimation in Predictive Optimization（ICML 2018）の非公式の解説。データから推定した目的関数を最大にした解の価値を同じ推定で評価すると過大になることを示し、交差検証に似た推定と、パラメータを摂動させて偏りを漸近的に除く推定を紹介する。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = the value of the chosen decision evaluated on the same estimate (optimistic); --b (blue) = the bias-corrected estimate of its true value
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+@media (max-width: 760px) { .notice a { white-space: normal; } }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+html[data-lang="en"] .lead { line-height: 1.45; letter-spacing: -0.005em; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-en); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+html[data-lang="ja"] .tb { font-family: var(--font-ja); }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.5rem/1.15 var(--font-en); letter-spacing: -0.02em; }
+html[data-lang="ja"] .points .k { font-family: var(--font-ja); font-size: 1.3rem; letter-spacing: 0; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+html[data-lang="ja"] .kicker { letter-spacing: 0.08em; }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 30ch; }
+html[data-lang="en"] h2 { line-height: 1.2; letter-spacing: -0.018em; }
+html[data-lang="ja"] h2 { max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.75rem; }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- interactive figure (optional; markup in the example page) ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: minmax(14rem, 18rem) 1fr; gap: 1.6rem; background: var(--paper); }
+.ctrl { display: flex; flex-direction: column; gap: 1.1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl .mix { height: 10px; border-radius: 999px; overflow: hidden; display: flex; background: var(--a); }
+.ctrl .mix i { display: block; background: var(--b); height: 100%; }
+.ctrl .legend { display: flex; justify-content: space-between; font-size: 0.82rem; color: var(--muted); }
+.grid { display: grid; grid-template-columns: auto 1fr 1fr; gap: 0.5rem 0.75rem; align-items: stretch; font-size: 0.92rem; }
+.grid .h { font-weight: 600; color: var(--muted); font-size: 0.82rem; align-self: end; }
+.cell { border: 1px solid var(--hair); border-radius: 10px; padding: 0.65rem 0.75rem; display: flex; flex-direction: column; gap: 0.4rem; }
+.cell .bar { height: 8px; background: var(--panel); border-radius: 999px; overflow: hidden; display: flex; }
+.cell .bar i { display: block; height: 100%; }
+.cell .bar i.fa { background: var(--a); } .cell .bar i.fb { background: var(--b); }
+.cell .nums { display: flex; justify-content: space-between; font: 500 0.85rem var(--font-mono); gap: 0.5rem; }
+.cell.bad { border-color: var(--a); background: var(--a-soft); }
+.rowlab { display: flex; flex-direction: column; justify-content: center; font-weight: 600; font-size: 0.88rem; line-height: 1.35; }
+.rowlab small { font-weight: 400; color: var(--muted); }
+.note { font-size: 0.88rem; color: var(--muted); grid-column: 1 / -1; line-height: 1.6; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+.points .k .katex { font-size: 1.1em; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  .lab { grid-template-columns: 1fr; padding: 1rem; }
+  .cell .nums { flex-direction: column; gap: 0; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.4rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { max-width: var(--prose); overflow-x: auto; }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← 推定された売上反応関数のもとでの予算配分最適化 文献リストへ</a></p>
+</div>
+<header class="hero">
+  <div class="venue">ICML 2018 · PMLR 80</div>
+  <h1>Unbiased Objective Estimation in Predictive Optimization</h1>
+  <p class="subtitle">予測にもとづく最適化での、目的関数の値の不偏な推定</p>
+
+  <ul class="authors">
+    <li><b>Shinji Ito</b><span>NEC Corporation</span></li>
+    <li><b>Akihiro Yabe</b><span>NEC Corporation</span></li>
+    <li><b>Ryohei Fujimaki</b><span>NEC Corporation</span></li>
+  </ul>
+
+  <p class="lead">データから目的関数のパラメータを推定し、推定した目的関数を最大にする解を選ぶと、<span class="A">同じ推定で計算した最適値</span>は、推定量が不偏でも真の価値を上回る。論文はこの楽観的な偏りを示し、パラメータの推定誤差を大きくして解き直した結果から外挿する<span class="B">摂動法</span>で、偏りを漸近的に除く推定量を作った。スーパーのビール 50 商品のデータでは、粗利の増加の見込みが 361% から約 17% に下がった。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://proceedings.mlr.press/v80/ito18a.html">論文（PMLR）</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。推定した価値が最大の候補を選ぶ様子、選んだ候補の推定値が真の価値を上回る不等式、推定誤差を大きくして解き直し接線で外挿する摂動法、ビールのデータでの粗利の見込み、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">見込み 361% → 約 17%</span><span class="d">ビール 50 商品の価格最適化で、過去の粗利 106,348 円に対する見込みは、補正なしで 490,502 円、摂動法で 124,477 円だった。</span></li>
+    <li><span class="k">推定量が不偏でも偏る</span><span class="d">命題 1：\(\mathrm E[f(\hat z, \hat\theta)] \ge f(z^*, \theta^*) \ge \mathrm E[f(\hat z, \theta^*)]\)。選んだ解の推定値は真の最適値と、選んだ解の真の価値の両方を上回る。</span></li>
+    <li><span class="k">h → 0 で不偏</span><span class="d">摂動法の推定量 \(\rho_h\) は、摂動の大きさ \(h\) を 0 に近づけると期待値が選んだ解の真の価値に一致する（命題 4）。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>推定した目的関数を最大にした解の価値を同じ推定で測ると、真の価値より高く出る</h2>
+    <p>データ \(x\) が分布 \(p(x \mid \theta^*)\) に従い、\(\theta^*\) は分からないとする。予測にもとづく最適化では、\(x\) から \(\hat\theta\) を推定し、\(\hat z \in \arg\max_z f(z, \hat\theta)\) を選んで、その価値を \(f(\hat z, \hat\theta)\) で見積もる（論文は「単純な評価」と呼ぶ）。価格最適化、ポートフォリオ、在庫の計画などが例である。</p>
+    <p>命題 1 は、各 \(z\) で推定が不偏（\(\mathrm E[f(z, \hat\theta)] = f(z, \theta^*)\)）でも、</p>
+    <div class="eq">\[ \mathrm E[f(\hat z, \hat\theta)] \;\ge\; f(z^*, \theta^*) \;\ge\; \mathrm E[f(\hat z, \theta^*)] \]</div>
+    <p>が成り立つことを示す。右の不等式は、\(\hat z\) が真のパラメータのもとで最適でない確率が正なら厳密になる。推定値が上に振れた候補ほど選ばれやすいためで、論文は機械学習の過学習と同じ構造だと述べる。\(z\) の候補が有限の場合は、意思決定分析で <a href="../smith-winkler-2006/">Smith &amp; Winkler（2006）</a>が同じ不等式を示している。論文が推定したいのは右端の \(\mathrm E[f(\hat z, \theta^*)]\)、つまり選んだ解の真の価値の期待値である。</p>
+  </section>
+
+  <section id="cv">
+    <div class="kicker">方法 1</div>
+    <h2>解を決めるデータと価値を測るデータを分けると偏りは消えるが、今度は低く出る</h2>
+    <p>データを \(K\) 個に分け、\(k\) 番目以外のデータで推定した \(\tilde\theta_k\) で解 \(\tilde z_k\) を選び、\(k\) 番目のデータで推定した \(\hat\theta_k\) で価値を測る（Algorithm 1）。</p>
+    <div class="eq">\[ \rho_{\mathrm{CV}}(x) = \frac1K \sum_{k=1}^{K} f(\tilde z_k, \hat\theta_k) \]</div>
+    <p>この期待値は全体の \((K-1)/K\) のデータで選んだ解の真の価値に等しい。全データで選んだ解より少ないデータで選んだ解を測ることになるので、推定は悲観的になる。実験では、この悲観的な偏りは次元が増えるほど大きくなった。</p>
+  </section>
+
+  <section id="perturbation">
+    <div class="kicker">方法 2</div>
+    <h2>推定誤差をわざと大きくして解き直し、誤差 0 への外挿で選んだ解の真の価値を求める</h2>
+    <p>以下では、目的関数がパラメータについてアフィン（\(f(z, \theta) = \theta^\top a(z) + b(z)\)）であることや、\(\hat\theta\) が不偏であることなどを仮定する（仮定 2）。推定誤差 \(\delta = \hat\theta - \theta^*\) を \(\gamma\) 倍した世界を考え、</p>
+    <div class="eq">\[ \eta(\gamma) = \mathrm E_\delta\big[f(z(\theta^* + \gamma\delta), \theta^*)\big], \qquad \phi(\gamma) = \mathrm E_\delta\big[f(z(\theta^* + \gamma\delta), \theta^* + \gamma\delta)\big] \]</div>
+    <p>とおく。\(\phi(1)\) は単純な評価の期待値、\(\eta(1)\) が求めたい真の価値である。命題 3 は \(\eta(\gamma) = \phi(\gamma) - \gamma\phi'(\gamma)\) を示す。\(\phi\) は観測できる側の量なので、\(\gamma = 1\) と \(\gamma = 1 + h\) での \(\phi\) の差分で微分を近似すれば、</p>
+    <div class="eq">\[ \rho_h = \frac{1+h}{h}\,\max_z f(z, \hat\theta) \;-\; \frac{1}{hs} \sum_{j=1}^{s} \max_z f\big(z, \hat\theta^{(j)}_h\big) \]</div>
+    <p>が得られる（Algorithm 2）。\(\hat\theta^{(j)}_h\) は \(\theta^* + (1+h)\delta\) の分布からの標本で、データを \(N/(1+h)^2\) 件に間引いて推定し直すか、M 推定量なら \(\hat\theta\) に分散 \(((1+h)^2 - 1)\hat\Sigma/N\) の正規の揺らぎを足して作る。命題 4 は、仮定 2 のもとで \(h \to 0\) とすると \(\mathrm E[\rho_h]\) が \(\mathrm E[f(\hat z, \theta^*)]\) に一致することを示す。\(h\) を小さくすると偏りは減るが分散が増えるので、論文は RMSE を見て \(h\) を選ぶことを勧める。収束の速さは示していない。</p>
+  </section>
+
+  <section id="experiments">
+    <div class="kicker">実験</div>
+    <h2>人工データでは摂動法が偏りをほぼ消し、実データでは粗利の見込みを 361% から約 17% に下げた</h2>
+    <ul class="def">
+      <li><strong>ポートフォリオ（人工データ）</strong>：資産 \(D = 50\)、標本 \(N = 20\)。単純な評価は選んだ解の真の価値を大きく上回り、摂動法は期待値で見た偏りをほぼ除いた。交差検証（\(K = 5, 10\)）、ホールドアウト、ポートフォリオのリサンプリングは低めに出た。</li>
+      <li><strong>価格最適化（人工データ）</strong>：<a href="../ppo/">処方的価格最適化</a>のシミュレーションの設定を使い、商品の数を 10 から 60 まで変えた（\(N = 500\)、価格の候補 \(\{0.6, \dots, 1.0\}\)）。楽観的な偏りも交差検証の悲観的な偏りも商品が増えるほど大きくなったが、摂動法は商品の数によらず正確だった。</li>
+      <li><strong>実データ</strong>：東京のスーパーのビール 50 商品の約3年分（2012年1月〜2014年11月）のうち 35 か月（1,063 件）で学習し、2014年12月1日の価格を最小二乗の需要モデルで決めた。</li>
+    </ul>
+    <div class="tblwrap">
+    <table class="tbl">
+      <thead><tr><th>粗利（円）</th><th>値</th><th>過去からの増加</th></tr></thead>
+      <tbody>
+        <tr><td>過去の実績</td><td>106,348</td><td>—</td></tr>
+        <tr><td class="A">補正なしの見込み \(f(\hat z, \hat\theta)\)</td><td class="A">490,502</td><td class="A">約 361%</td></tr>
+        <tr><td class="B">摂動法（\(h = 0.1\)、\(s = 100\)）</td><td class="B">124,477</td><td class="B">約 17%</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="src">表1　実データでの粗利の見込み（論文 5.3 節の本文の値）。補正後の値が実際の結果と合うかは、論文では確かめられていない。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">推定された反応関数のもとでの予算配分の研究の中での位置づけ</div>
+    <h2>推定した反応関数で配分した結果を同じ推定で評価してはいけない理由を、補正の方法とともに示した</h2>
+    <ul class="def">
+      <li><strong>予算配分との関係</strong>：MMM で推定した反応関数で配分を最適化し、同じ反応関数でその配分の売上を見積もると、命題 1 の楽観的な偏りがそのまま現れる。（解説者の注）目的関数がパラメータについてアフィンという仮定は、反応関数の飽和の形を固定し、係数だけを線形に推定する場合に当てはまる。</li>
+      <li><strong>限界（論文が挙げるもの）</strong>：推定量の分散をどう評価して減らすかが最大の未解決の問題で、補正した値の信頼区間も与えていない。補正しても選んだ解の真の価値は真の最適値より低く、これは避けられないとして、頑健最適化との組み合わせを今後の課題に挙げる。</li>
+      <li><strong>関連する論文</strong>：価格最適化の問題は同じグループの<a href="../ppo/">処方的価格最適化（Ito &amp; Fujimaki, 2017）</a>によるもので、序論では<a href="../robust-qp/">頑健な二次計画（Yabe ら, 2017）</a>も価格最適化の研究として引用している。<a href="../gupta-2024/">Gupta ら（2024）</a>はこの論文を SAA の方策の不偏な推定として引用し、データが少なく問題が大きい設定での補正を扱った。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@inproceedings{ito2018unbiased,
+  title     = {Unbiased Objective Estimation in Predictive Optimization},
+  author    = {Ito, Shinji and Yabe, Akihiro and Fujimaki, Ryohei},
+  booktitle = {Proceedings of the 35th International Conference on Machine Learning},
+  series    = {Proceedings of Machine Learning Research},
+  volume    = {80},
+  year      = {2018},
+  url       = {https://proceedings.mlr.press/v80/ito18a.html}
+}</pre>
+    </div>
+    <p class="src">ページの記述と数値は PMLR の PDF による。ページ番号は確かめていないので BibTeX から外した。論文の図はライセンス（Copyright by the author(s)）が再利用を認めていないため使わず、表とティーザーは本文の値と解説者の模式図で作った。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

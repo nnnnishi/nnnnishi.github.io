@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vaver と Koehler（2011）：地域を無作為に分けて広告費を変え、地域ごとの回帰で ROAS を測る（論文解説）</title>
+<meta name="description" content="Measuring Ad Effectiveness Using Geo Experiments（Google 技術報告, 2011）の非公式の解説。重ならない地域を処置群と対照群に無作為に分け、処置群だけ広告費を変える地域実験と、実験前の反応で季節の差を補正する地域ベースの回帰で ROAS を推定する方法、実験前のデータで信頼区間の幅を予測する設計の手順を紹介する。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = what the response would have been without the change (pre-period level, counterfactual); --b (blue) = the treatment geos and the incremental spend / response the experiment creates
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+html[data-lang="en"] .lead { line-height: 1.45; letter-spacing: -0.005em; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-en); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+html[data-lang="ja"] .tb { font-family: var(--font-ja); }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.5rem/1.15 var(--font-en); letter-spacing: -0.02em; }
+html[data-lang="ja"] .points .k { font-family: var(--font-ja); font-size: 1.3rem; letter-spacing: 0; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+html[data-lang="ja"] .kicker { letter-spacing: 0.08em; }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 30ch; }
+html[data-lang="en"] h2 { line-height: 1.2; letter-spacing: -0.018em; }
+html[data-lang="ja"] h2 { max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.75rem; }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- interactive figure (optional; markup in the example page) ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: minmax(14rem, 18rem) 1fr; gap: 1.6rem; background: var(--paper); }
+.ctrl { display: flex; flex-direction: column; gap: 1.1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl .mix { height: 10px; border-radius: 999px; overflow: hidden; display: flex; background: var(--a); }
+.ctrl .mix i { display: block; background: var(--b); height: 100%; }
+.ctrl .legend { display: flex; justify-content: space-between; font-size: 0.82rem; color: var(--muted); }
+.grid { display: grid; grid-template-columns: auto 1fr 1fr; gap: 0.5rem 0.75rem; align-items: stretch; font-size: 0.92rem; }
+.grid .h { font-weight: 600; color: var(--muted); font-size: 0.82rem; align-self: end; }
+.cell { border: 1px solid var(--hair); border-radius: 10px; padding: 0.65rem 0.75rem; display: flex; flex-direction: column; gap: 0.4rem; }
+.cell .bar { height: 8px; background: var(--panel); border-radius: 999px; overflow: hidden; display: flex; }
+.cell .bar i { display: block; height: 100%; }
+.cell .bar i.fa { background: var(--a); } .cell .bar i.fb { background: var(--b); }
+.cell .nums { display: flex; justify-content: space-between; font: 500 0.85rem var(--font-mono); gap: 0.5rem; }
+.cell.bad { border-color: var(--a); background: var(--a-soft); }
+.rowlab { display: flex; flex-direction: column; justify-content: center; font-weight: 600; font-size: 0.88rem; line-height: 1.35; }
+.rowlab small { font-weight: 400; color: var(--muted); }
+.note { font-size: 0.88rem; color: var(--muted); grid-column: 1 / -1; line-height: 1.6; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+.points .k .katex { font-size: 1.1em; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  .lab { grid-template-columns: 1fr; padding: 1rem; }
+  .cell .nums { flex-direction: column; gap: 0; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+  .notice a { white-space: normal; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.4rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { max-width: var(--prose); overflow-x: auto; }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← 推定された売上反応関数のもとでの予算配分最適化 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">Google Technical Report · 2011</div>
+  <h1>Measuring Ad Effectiveness Using Geo Experiments</h1>
+  <p class="subtitle">地域実験による広告効果の測定</p>
+
+  <ul class="authors">
+    <li><b>Jon Vaver</b><span>Google Inc.</span></li>
+    <li><b>Jim Koehler</b><span>Google Inc.</span></li>
+  </ul>
+
+  <p class="lead">広告の効果を観測データだけで測ると、対照群がないので結果を信用してもらいにくい。Vaver と Koehler は国を重ならない地域に分けて<span class="B">処置群と対照群に無作為に割り当て、処置群だけ広告費を変える</span>地域実験を示した。地域ごとの回帰で、<span class="A">実験前の反応から見込んだ水準</span>との差を広告費の差で説明し、その係数を ROAS とする。設計の段階で、実験前のデータから信頼区間の幅を予測できる。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://research.google/pubs/measuring-ad-effectiveness-using-geo-experiments/">論文（Google Research）</a>
+    <a class="btn" href="https://services.google.com/fh/files/blogs/geo_experiments_final_version.pdf">PDF</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。地域を規模でまとめてから処置群と対照群に無作為に割り当てる様子、実験前と実験中の期間、実験前の反応と広告費の差による地域ごとの回帰、事例での増分クリックの単価とクリック単価の比較、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">ROAS = 回帰の係数 \(\beta_2\)</span><span class="d">実験中の反応を実験前の反応と広告費の差 \(\delta_i\) で地域ごとに回帰する。\(\delta_i\) の係数が広告費あたりの反応の増分になる。</span></li>
+    <li><span class="k">信頼区間が 10% 以上狭まる</span><span class="d">地域を規模の順にまとめ、各まとまりから処置群を選ぶ制約つきの無作為化で、ROAS の信頼区間が10%以上縮んだと報告している。</span></li>
+    <li><span class="k">増分クリックの単価 約3ドル</span><span class="d">検索広告を地域の半分で数週間出した事例。報告上のクリック単価は2.40ドルで、増分クリックの単価を約20%低く見せていた。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>広告の効果を測る方法にはそれぞれ弱点があり、地域を単位にした無作為化実験がその一つを補う</h2>
+    <p>広告主は入札、予算、キャンペーンの設計を決めるために広告の効果を知りたい。論文は既存の方法の弱点を挙げる。観測データの方法は対照群がないので、結果が信用されにくい。検索1回ごとに広告を出し分ける実験（AdWords Campaign Experiments）は、その検索の行動は捉えるが、その後の行動は追えない。cookie で出し分ける実験は、cookie の入れ替わりや複数の端末の利用で、同じ人に一貫して出し分けられるかに懸念がある。どれか1つの方法がすべての状況で有効なわけではない、と論文は述べる。</p>
+    <p>地域実験は地域を単位に広告を出し分ける無作為化実験である。概念が単純で、体系的な設計の手順があり、結果を解釈しやすい。個々の利用者の行動を追わないので、プライバシーの懸念も避けられるとする。</p>
+  </section>
+
+  <section id="design">
+    <div class="kicker">実験の設計</div>
+    <h2>国を重ならない地域に分けて無作為に割り当て、実験期間だけ処置群の広告費を変える</h2>
+    <ul class="def">
+      <li>地域：国などを重ならない地域に分ける。米国なら Nielsen の DMA（210地域）が候補で、郵便番号のような細かい単位は実用的でないとする。地域ごとに広告を十分正確に出し分けられること、広告費と反応の指標を地域ごとに追えることが条件である。</li>
+      <li>割り当て：各地域を処置群か対照群に無作為に割り当てる。地域を規模でまとめてから割り当てると、ROAS の信頼区間が10%以上縮んだ。</li>
+      <li>期間：実験前の期間にはすべての地域で入札、キーワード、広告文などを同じにして運用する。実験期間には処置群だけキャンペーンを変える（配信の停止、入札の引き上げ、キーワードの追加など）。オフラインの売上のように反応が遅れて出る指標では、広告費を戻したあとも一定の日数だけ実験期間を延ばして測る。</li>
+    </ul>
+  </section>
+
+  <section id="model">
+    <div class="kicker">モデル</div>
+    <h2>実験前の反応で季節の差を補正し、広告費の差の係数を ROAS として推定する</h2>
+    <p>地域 \(i\) の実験期間の反応の合計 \(y_{i,1}\) を、実験前の反応の合計 \(y_{i,0}\) と広告費の差 \(\delta_i\) で回帰する。</p>
+    <div class="eq">\[ y_{i,1} = \beta_0 + \beta_1\, y_{i,0} + \beta_2\, \delta_i + \varepsilon_i \]</div>
+    <p>\(\beta_0\) と \(\beta_1\) は実験前と実験期間の季節の違いを吸収し、\(\beta_2\) が ROAS（広告費1単位あたりの反応の増分）になる。地域の規模によって分散が違うので、重み \(w_i = 1/y_{i,0}\) をつけた最小二乗法で推定する。</p>
+    <p>\(\delta_i\) は「実際の広告費」と「実験がなかった場合の広告費」の差である。後者は対照群だけで \(s_{i,1} = \gamma_0 + \gamma_1 s_{i,0} + \mu_i\)（\(s\) は広告費）を当てはめて予測し、処置群では \(\delta_i = s_{i,1} - (\gamma_0 + \gamma_1 s_{i,0})\)、対照群では \(\delta_i = 0\) とする。実験前の広告費が0なら、\(\delta_i\) は実験期間の広告費そのものになる。</p>
+  </section>
+
+  <section id="power">
+    <div class="kicker">設計の手順</div>
+    <h2>実験前のデータで疑似的な実験を繰り返し、信頼区間の幅を事前に予測する</h2>
+    <p>\(\beta_2\) の分散は次のように書ける。\(\rho_{y\delta}\) は重みつきの \(y_{i,0}\) と \(\delta_i\) の相関である。</p>
+    <div class="eq">\[ \mathrm{var}(\beta_2) = \frac{\sigma^2}{(1-\rho_{y\delta}^2)\left[\sum_{i=1}^{N} w_i(\delta_i - \bar{\delta})^2\right]} \]</div>
+    <p>設計では、実験前のデータから計画と同じ長さの「疑似的な実験前の期間」と「疑似的な実験期間」を切り出す。地域を \(y_{i,0}\) の順に \(M\) 個ずつまとめ、各まとまりから1つを処置群に選ぶ（処置群の割合は \(1/M\)）。広告費の差は、配信を止めるなら日ごとの平均の広告費に日数を掛けた額とし、それ以外は全体の差 \(\Delta\) を仮定して各地域に \(y_{i,0}\) の比で配る。\(\sigma\) は \(\delta\) の項を除いたモデルの残差で近似し、多数の無作為な割り当てで分散を平均して、信頼区間の半幅 \(2\sqrt{\mathrm{var}(\beta_2)}\) を求める。こうして、仮定した広告費の差、実験期間の長さ、処置群の割合ごとに設計を比べられる。</p>
+    <p>予測の精度は広告費の差 \(\Delta\) をどれだけ正確に見込めるかに左右される。実験前のデータが短いときは時間をずらしてデータを使い回せるが、使い回すと分散を小さく見積もり、予測は楽観的になる。</p>
+  </section>
+
+  <section id="results">
+    <div class="kicker">事例</div>
+    <h2>検索広告の事例では、増分クリックの単価が報告上のクリック単価より約2割高かった</h2>
+    <p>ある広告主が検索広告を数週間、地域の半分で出した事例を示す。反応の指標をクリックにすると、広告費1ドルあたり約3分の1の増分クリックが得られた。増分クリック1件あたりの単価（CPIC）は約3ドルで、報告上のクリック単価（CPC）2.40ドルは CPIC を約20%低く見せていた。CPC/CPIC で求めた増分の広告クリックの割合は80%である。</p>
+    <p>信頼区間は実験期間が長くなるにつれて速く縮んだ。広告費を元に戻すと増分クリックの累積も止まり、検索広告のクリックへの効果はその日のうちに限られた。オフラインの売上では、広告費を戻したあとも増分がしばらく続いてから減っていった。設計の段階で予測した信頼区間の半幅は、実験の開始直後を除いて実際の値とよく合った。ただし実験前のデータを使い回し始めると、予測は合わなくなった。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">予算配分の研究の中での位置づけ</div>
+    <h2>MMM の係数を較正したり検証したりするための外部の基準を作る方法である</h2>
+    <ul class="def">
+      <li>配分への含意：推定した反応関数で予算を配る前に、少なくとも一部のメディアについて、無作為化で得た ROAS と照らし合わせられる。地域実験は1回の実験で1つの支出の変化についての平均の増分を測るので、反応曲線の形（S 字か、どこで飽和するか）までは分からない。</li>
+      <li>後続の研究：同じグループの <a href="../kerman-2017/">Kerman ら（2017）</a>は、地域が少ないときにこの地域ベースの回帰がうまく働かない点を挙げ、時間ベースの回帰に広げた。<a href="../chen-2018/">Chen ら（2018）</a>は観測データの補正法を地域実験の結果と比べ、<a href="../zhang-roas-2024/">Zhang ら（2024）</a>は実験の結果を MMM の ROAS の事前分布に使う。</li>
+      <li>確かめられていない点：事例の地域の数と ROAS の信頼区間の数値は本文に書かれておらず、図で示されている。このページでは図から値を読み取っていない。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@techreport{vaver2011measuring,
+  title       = {Measuring Ad Effectiveness Using Geo Experiments},
+  author      = {Vaver, Jon and Koehler, Jim},
+  institution = {Google Inc.},
+  year        = {2011}
+}</pre>
+    </div>
+    <p class="src">ページの記述と数値は Google が公開している PDF（geo_experiments_final_version.pdf）の本文による。論文に公開の利用許諾の表示がないため、論文の図は使わず、模式図と本文の値で説明している。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

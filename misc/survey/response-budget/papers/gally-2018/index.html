@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gally・Pfetsch・Ulbrich（2018）：整数変数をもつ SDP を、SDP 緩和の分枝限定法で解く枠組みと SCIP-SDP（論文解説）</title>
+<meta name="description" content="A Framework for Solving Mixed-Integer Semidefinite Programs（Optimization Methods and Software, 2018）の非公式の解説。整数変数をもつ半正定値計画（MISDP）を SDP 緩和の分枝限定法で解く汎用の枠組みと、分枝のあとも強双対性が保たれる条件、双対による変数の固定、ヒューリスティクスを実装した SCIP-SDP、194 問での計算結果を紹介する。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = the difficulty: integrality and relaxations whose Slater condition may fail; --b (blue) = SDP-based branch-and-bound and the components that make it work (dual fixing, randomized rounding)
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+html[data-lang="en"] .lead { line-height: 1.45; letter-spacing: -0.005em; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-en); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+html[data-lang="ja"] .tb { font-family: var(--font-ja); }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.5rem/1.15 var(--font-en); letter-spacing: -0.02em; }
+html[data-lang="ja"] .points .k { font-family: var(--font-ja); font-size: 1.3rem; letter-spacing: 0; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+html[data-lang="ja"] .kicker { letter-spacing: 0.08em; }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 30ch; }
+html[data-lang="en"] h2 { line-height: 1.2; letter-spacing: -0.018em; }
+html[data-lang="ja"] h2 { max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.75rem; }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- interactive figure (optional; markup in the example page) ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: minmax(14rem, 18rem) 1fr; gap: 1.6rem; background: var(--paper); }
+.ctrl { display: flex; flex-direction: column; gap: 1.1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl .mix { height: 10px; border-radius: 999px; overflow: hidden; display: flex; background: var(--a); }
+.ctrl .mix i { display: block; background: var(--b); height: 100%; }
+.ctrl .legend { display: flex; justify-content: space-between; font-size: 0.82rem; color: var(--muted); }
+.grid { display: grid; grid-template-columns: auto 1fr 1fr; gap: 0.5rem 0.75rem; align-items: stretch; font-size: 0.92rem; }
+.grid .h { font-weight: 600; color: var(--muted); font-size: 0.82rem; align-self: end; }
+.cell { border: 1px solid var(--hair); border-radius: 10px; padding: 0.65rem 0.75rem; display: flex; flex-direction: column; gap: 0.4rem; }
+.cell .bar { height: 8px; background: var(--panel); border-radius: 999px; overflow: hidden; display: flex; }
+.cell .bar i { display: block; height: 100%; }
+.cell .bar i.fa { background: var(--a); } .cell .bar i.fb { background: var(--b); }
+.cell .nums { display: flex; justify-content: space-between; font: 500 0.85rem var(--font-mono); gap: 0.5rem; }
+.cell.bad { border-color: var(--a); background: var(--a-soft); }
+.rowlab { display: flex; flex-direction: column; justify-content: center; font-weight: 600; font-size: 0.88rem; line-height: 1.35; }
+.rowlab small { font-weight: 400; color: var(--muted); }
+.note { font-size: 0.88rem; color: var(--muted); grid-column: 1 / -1; line-height: 1.6; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+.points .k .katex { font-size: 1.1em; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  .lab { grid-template-columns: 1fr; padding: 1rem; }
+  .cell .nums { flex-direction: column; gap: 0; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+  .notice a { white-space: normal; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.4rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { max-width: var(--prose); overflow-x: auto; }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。本文は optimization-online に公開されたプレプリント（2016 年）を読んでおり、出版版とは数値や構成が違う可能性があります。読めたテキストは 10.4 節の途中で切れていたため、それ以降の結果と結びにはふれていません。正確な内容は論文本文を確認してください。<a href="../../">← 推定された売上反応関数のもとでの予算配分最適化 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">Optimization Methods and Software · 2018</div>
+  <h1>A Framework for Solving Mixed-Integer Semidefinite Programs</h1>
+  <p class="subtitle">混合整数半正定値計画を解くための枠組み</p>
+
+  <ul class="authors">
+    <li><b>Tristan Gally</b></li>
+    <li><b>Marc E. Pfetsch</b></li>
+    <li><b>Stefan Ulbrich</b></li>
+  </ul>
+
+  <p class="lead">半正定値計画（SDP）に<span class="A">整数の条件</span>が加わった混合整数半正定値計画（MISDP）は、頑健な最適化やトラスの設計、組合せ最適化の強い緩和に現れる。Gally らは、各節点で SDP 緩和を解く<span class="B">分枝限定法</span>の汎用の枠組みを示し、分枝で制約を足しても強双対性が保たれる条件、双対の情報で整数変数を固定する方法、緩和が解けないときの扱いを整理した。実装 SCIP-SDP を3種類の応用の 194 問で評価した。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://doi.org/10.1080/10556788.2017.1322081">論文（Taylor &amp; Francis）</a>
+    <a class="btn" href="https://optimization-online.org/2016/04/5394/">プレプリント</a>
+    <a class="btn" href="https://www.opt.tu-darmstadt.de/scipsdp">SCIP-SDP</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。整数の条件をもつ SDP、SDP 緩和を解く分枝限定法の木、分枝のあとの強双対性と緩和が解けないときの扱い、設定ごとに解けた問題の数、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">194 問中 156 問</span><span class="d">SDPA と組み合わせ、双対による固定とランダムな丸めを使った設定で、1時間以内に解けた問題の数（プレプリントの表 7）。どちらも使わない設定では 136 問。</span></li>
+    <li><span class="k">分枝しても強双対性が残る</span><span class="d">元の問題で強双対性が成り立ち最適解の集合がコンパクトなら、線形の制約を1本足しても同じ性質が保たれる（定理 1・2）。</span></li>
+    <li><span class="k">3種類の応用</span><span class="d">頑健なトラスの設計（60 問）、要素の数に制約のある最小二乗（65 問）、最小 k 分割（69 問）。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>整数の条件をもつ SDP は応用が多いが、汎用に解く道具は少なかった</h2>
+    <p>論文によれば、MISDP の応用は大きく2つある。1つは SDP が問題の構造をそのまま表すもので、頑健な最適化、トラスの設計、ダウンリンクのビームフォーミングが挙がる。もう1つは組合せ最適化の問題を SDP で緩和して強い双対の上界を得るものである。論文は、応用ごとに作られた解法ではなく、ブラックボックスとして使える汎用の枠組みを目指し、YALMIP の分枝限定法と比べる。実装 SCIP-SDP は SCIP の上に C/C++ で書かれ、ソースが公開されている。</p>
+    <p>論文は主に双対の形の MISDP を扱う。</p>
+    <div class="eq">\[ \sup_{y}\ b^\top y \quad \text{s.t.}\quad C - \sum_{i=1}^m A_i y_i \succeq 0,\ \ \ell_i \le y_i \le u_i,\ \ y_i \in \mathbb Z \ (i \in I) \]</div>
+  </section>
+
+  <section id="bnb">
+    <div class="kicker">手法</div>
+    <h2>各節点で整数の条件を外した SDP 緩和を解き、整数でない変数で分枝する</h2>
+    <p>アルゴリズム 1 は線形の混合整数計画と同じ形の分枝限定法で、各節点で SDP 緩和を解き、その値で枝を刈る。実行可能集合が有界なら有限回で終わるが、非有界な場合は終わらないことがある。このとき問題になるのが、SDP 緩和の最適値が達成されるか、内点法が安定に解けるかである。内点法には強双対性とスレーターの条件（内点が存在すること）が要る。</p>
+    <ul class="def">
+      <li><strong>分枝のあとの強双対性</strong>（5 節）：主の形で、強双対性が成り立ち最適値が有限で、主の最適解の集合がコンパクトなら、アフィンな制約を1本足しても強双対性とコンパクト性が保たれる（定理 1、系 1）。双対の形でも同様である（定理 2）。主の制約を足しても双対の狭義の実行可能性は保たれる（命題 2）。双対の制約を足したときに主の狭義の実行可能性が保たれるには、制約の係数がある値域に入る必要があり、反例も示す（命題 3、注意 4）。</li>
+      <li><strong>双対による固定</strong>（6 節）：線形の混合整数計画の被約費用による固定を MISDP に広げる。変数の上下限の双対変数を使い、主の目的関数の値と下界の差より大きいときに整数変数を上限か下限に固定する（定理 3）。</li>
+      <li><strong>緩和が解けないとき</strong>：双対のスレーターの条件が成り立たないと KKT 点がないことがある。その場合は罰金を入れた定式化に切り替える。ただし例 1 のように、これで収束しないこともある。</li>
+    </ul>
+  </section>
+
+  <section id="components">
+    <div class="kicker">ソルバーの部品</div>
+    <h2>前処理、分枝の規則、丸めのヒューリスティクスを SDP 向けに作り、内点法のソルバーを差し替えられるようにした</h2>
+    <ul class="def">
+      <li>前処理：1×1 の SDP のブロックは線形の制約にし、対角成分の非負性から線形の制約を作って変数の範囲を締める。</li>
+      <li>分枝と節点の選択：整数でない度合い、目的関数の係数、それらの組合せ、推論による分枝を用意する。強分枝や信頼度分枝は SDP では重すぎると判断している。節点は最良の下界から選ぶ。</li>
+      <li>主のヒューリスティクス：行列の定値性を使った安全な方向への丸め、Goemans・Williamson 流のランダムな丸め、潜り（diving）、大近傍探索。SDP の一般的な切除平面は生成しない。</li>
+      <li>実装：SDP の内点法ソルバー DSDP と SDPA への接続を持つ。実行可能性は最小固有値で判定し許容誤差は \(10^{-6}\)、SDP の最適性の許容誤差は \(10^{-4}\)。罰金の係数は \(10^5\) から \(10^{12}\) の間をとる。</li>
+    </ul>
+  </section>
+
+  <section id="results">
+    <div class="kicker">計算の結果</div>
+    <h2>194 問のうち、双対による固定とランダムな丸めで解ける問題が 136 問から 156 問に増えた</h2>
+    <p>試験問題は 194 問で、頑健なトラスの設計（楕円体の荷重の不確実性と離散的な断面積）が 60 問、要素の数に制約のある最小二乗が 65 問（結腸がんのデータ 20 問、乱数 45 問）、最小 k 分割が 69 問（スピングラス 42 問、クリーク 17 問、VLSI 10 問）である。制限時間は1問1時間。</p>
+    <div class="tblwrap">
+    <table class="tbl">
+      <thead><tr><th>設定（分枝の規則）</th><th>解けた数</th><th>中断</th><th>節点の数</th><th>時間</th></tr></thead>
+      <tbody>
+        <tr><td>DSDP・infobj</td><td>138</td><td>0</td><td>173.4</td><td>556.5</td></tr>
+        <tr><td>DSDP・infer</td><td>120</td><td>0</td><td>522.5</td><td>786.9</td></tr>
+        <tr><td>SDPA・infobj</td><td>136</td><td>12</td><td>202.5</td><td>394.4</td></tr>
+        <tr><td>SDPA・obj</td><td>136</td><td>6</td><td>248.1</td><td>455.6</td></tr>
+        <tr><td>SDPA・infer</td><td>122</td><td>11</td><td>488.8</td><td>584.8</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="src">表1　ソルバーと分枝の規則の比較（プレプリントの表 6 から抜粋。節点の数と時間はシフトした幾何平均）。</p>
+    <p>SDPA は DSDP よりおよそ 30% 速いが、緩和の計算が中断する問題が多い。分枝の規則は、整数でない度合いと目的関数を組み合わせた infobj が全体で最もよかった。双対による固定は解く時間を 7〜28% 減らし、解ける問題を増やした。</p>
+    <div class="tblwrap">
+    <table class="tbl">
+      <thead><tr><th>設定（SDPA・infobj）</th><th>解けた数</th></tr></thead>
+      <tbody>
+        <tr><td class="A">根で潜り（rootdive）</td><td class="A">136</td></tr>
+        <tr><td>根で潜り＋双対による固定</td><td>144</td></tr>
+        <tr><td>潜りなし＋双対による固定</td><td>148</td></tr>
+        <tr><td>根でランダムな丸め＋双対による固定</td><td>149</td></tr>
+        <tr><td class="B">10 節点ごとにランダムな丸め＋双対による固定</td><td class="B">156</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="src">表2　双対による固定とヒューリスティクスの効果（プレプリントの表 7。最後の設定の時間は 228.5）。</p>
+    <p>根でのランダムな丸めは要素の数に制約のある最小二乗では 100 回で最適値から約 1% 以内の解を見つけたが、ほかの2つの応用では効果が弱かった。問題ごとに特化した既存の解法（Rendl らや Armbruster らなど）には競争できない、と論文は述べており、それらとの直接の比較はしていない。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">予算配分の研究の中での位置づけ</div>
+    <h2>整数や論理の条件を含む頑健な配分を、混合整数 SDP として解くときの汎用のソルバーである</h2>
+    <ul class="def">
+      <li><strong>予算配分への使い方</strong>：「出稿するメディアは最大 k 個」「出稿するなら最低額以上」のような実務の条件は整数変数で表す。これに、係数の不確実性を S 手続きなどで SDP に書き換えた頑健な制約（<a href="../el-ghaoui-1998/">El Ghaoui ら（1998）</a>、<a href="../ben-tal-nemirovski-1998/">Ben-Tal・Nemirovski（1998）</a>）を組み合わせると MISDP になり、SCIP-SDP で解ける。要素の数に制約のある最小二乗の応用は、出稿するメディアの数の制約に近い構造をもつ。</li>
+      <li><strong>限界</strong>：内点法で SDP 緩和を解くため節点ごとの計算が重く、緩和の計算が中断することもある。194 問のうち1時間で解けたのは最もよい設定でも 156 問だった。</li>
+      <li><strong>頑健な最適化との関係</strong>：トラスの設計の応用は楕円体の荷重の不確実性のもとでの頑健な定式化で、Ben-Tal・Nemirovski の研究を引用している。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@article{gally2018framework,
+  title   = {A Framework for Solving Mixed-Integer Semidefinite Programs},
+  author  = {Gally, Tristan and Pfetsch, Marc E. and Ulbrich, Stefan},
+  journal = {Optimization Methods and Software},
+  year    = {2018},
+  doi     = {10.1080/10556788.2017.1322081}
+}</pre>
+    </div>
+    <p class="src">ページの記述と数値は optimization-online のプレプリント（2016 年 4 月の掲載。SCIP 3.2.1 の試験版を使用）による。読めたテキストは 10.4 節（スレーターの条件）の途中で切れていた。出版版の巻・号・ページは確認できなかったので載せていない。論文の図は使っていない。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

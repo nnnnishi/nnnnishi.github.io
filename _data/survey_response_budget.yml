@@ -1,0 +1,1779 @@
+# /misc/survey/response-budget/ のデータ。論文は papers に追記するだけで表に出る（年の降順で自動ソート）。
+# category は categories の id のどれか。確認できなかった項目は "" のままにする。
+# id は系譜の図と矢印で使う識別子、short は図での呼び名（論文を足すときは必ず付ける）。
+# explainer を書くと papers/<explainer>/ の解説ページへリンクする。groups は lineage_groups の id。
+
+# 論文の表のための項目（確認できなければ "" のまま、または書かない）:
+#   preprint_year  arXiv の初版や技術報告の年。year より早いときだけ書く（表の「年」と系譜の図の位置に使う）
+#   status      査読つき / 採録決定 / ワークショップ / プレプリント / 学位論文 / 国内発表（会議・誌の名前から判断できないときは ""）
+#   response    売上反応関数のモデル（S字・Hill・凹・線形など）
+#   method      予算をどう決めるか（最適化の方法）
+#   uncertainty 推定誤差・不確実性の扱い
+#   eval        理論・合成データ・実データのどれで検証したか
+#   star        表の題名の前に ★ を付ける論文に true を書く（「★ のみ」で絞り込める）
+# 値の検査: python3 _tools/check_survey.py _data/survey_response_budget.yml
+
+updated: "2026-12-02"
+
+intro: "マーケティング・ミックス・モデル（MMM）などでメディアごとの売上反応関数（レスポンスカーブ）を推定し、その推定にもとづいて広告や販促の予算をメディアに配分する研究の文献をまとめたページです。推定したカーブを真値とみなして配分すると、二つの問題が起きます。一つは、Hill 関数のような柔軟な関数を当てはめると反応が S 字になり、限界 ROI の高い順に配る方法ではそのメディアに最初の1円も配られず、配分がちょうど0円になることです。もう一つは、係数の推定誤差を無視すると収益を過大に見積もることです。実務では「過去の実績の±30%」のような範囲の制約でこれらを抑えますが、その幅には根拠がありません。S 字の反応と非凸な配分、推定誤差を考慮した頑健な配分、不確実性集合の作り方と較正、MMM の推定と識別（時間で変わる効果、実験による較正）を中心に、論文・データセット・評価指標・ライブラリを表にしました。"
+
+categories_note: "論文の表の「系統」は主な貢献で1つに決めています。複数の系統にまたがる論文もあります。予算配分を正面から扱う論文だけでなく、配分の問題の解き方（非凸最適化、頑健最適化、不確実性集合の較正）と、配分の前提になる反応関数の推定（MMM、時変の効果、実験による較正）の論文も載せています。"
+
+papers_note: "「反応関数」は売上（や認知、クリック）が支出にどう反応するとみなすか、「最適化・意思決定」は予算をどう決めるか、「不確実性の扱い」は推定誤差や反応のばらつきを配分にどう入れるか、「評価」は理論・合成データ・実データのどれで検証したかです。会議名とリンクは出版社・arXiv・RePEc・著者のページで確認できたものだけを載せています。題名の前の ★ は、系譜の図で後続の論文が2本以上ある論文です。「年」は、arXiv の初版や技術報告が掲載より前の年にある論文では初版の年で、掲載の年を会議・誌の後ろに括弧で示しています。"
+
+explainer_note: "「解説」列のリンク先は、西村直樹が論文を読んでまとめた非公式の解説ページです（著者の公式ページではありません）。本文を読めず要旨だけで書いたページは、ページ内にそう書いています。論文の図は載せず、自作の模式図・表・アニメーションで説明しています。"
+
+datasets_note: "メディア別の支出と売上の時系列がそろった公開データはほとんどなく、この分野の論文の多くは真の反応関数を知っているシミュレーションか、自社の非公開データで評価しています。推定法と配分法を比べるのに使えるシミュレータとデモ用のデータを挙げます。"
+
+metrics_note: "配分の良さは、推定したモデルの上で計算した収益ではなく、真の反応（シミュレーションの真値や実験の結果）のもとでの収益で測る必要があります。推定したモデルの上の収益は楽観的に偏るためです。推定の良さも、当てはまりより、配分に使う ROI や限界 ROI を正しく回復できるかで見ます。"
+
+footer: "掲載している情報は各論文の出版社・arXiv・RePEc・著者のページで確認した内容にもとづきます。"
+
+# ---- 論文の表の操作と系統のグループ（_includes/survey_controls.html・survey_categories.html が読む）----
+category_groups:
+  - { id: decision, label: 配分の問題 }
+  - { id: uncert, label: 推定誤差と不確実性 }
+  - { id: estim, label: 反応関数の推定と識別 }
+filters:
+  - { id: response, label: 反応関数, field: response, options: [{ label: S字・閾値, match: "S字|Hill|閾値|シグモイド|非凹" }, { label: 凹・飽和, match: "凹|飽和|対数|収穫逓減" }, { label: 線形・回帰, match: "線形|回帰" }, { label: 時変, match: "時変|ウェアアウト" }] }
+  - { id: eval, label: 評価, field: eval, options: [{ label: 理論 }, { label: 合成データ, match: "合成|シミュレーション|数値" }, { label: 実データ・実験, match: "実データ|実験|実運用" }] }
+columns_note: "「査読の状態」は会議・誌の名前から決めています。名前から判断できなかったもの（企業の技術報告など）は空欄です。"
+extra_columns:
+  - { id: status, label: 査読の状態, field: status }
+
+categories:
+  - id: sshape
+    group: decision
+    label: "S字・閾値の反応"
+    color: "#cf222e"
+    idea: "支出が一定量を超えるまで売上や認知がほとんど増えない、S 字や閾値のある反応関数のモデルと、その実証。S 字が本当にあるのかを検証した研究も含める"
+    setting: "TV CM のように、少ない出稿では効果が出ないと考えられるメディアを扱うとき"
+    examples: "Little (1970), Simon & Arndt (1980), Vakratsas et al. (2004)"
+  - id: nonconvex
+    group: decision
+    label: "非凸な配分の解法"
+    color: "#8250df"
+    idea: "S 字の反応の和を予算制約のもとで最大にする問題を、離散化した整数計画、凹包絡による緩和、分枝限定法、近似アルゴリズムで解く。凹包絡で解いても、外れるのは制約の本数ぶんのメディアだけという保証もある"
+    setting: "限界 ROI の高い順に配るとメディアの配分が0円になるとき、範囲の制約なしに大域的な最適解が欲しいとき"
+    examples: "Zoltners & Sinha (1980), Ağralı & Geunes (2009), Udell & Boyd (2016)"
+  - id: pulsing
+    group: decision
+    label: "パルシング"
+    color: "#bf3989"
+    idea: "反応が S 字のときは、同じ総額を期間全体に薄く配るより、出稿する期間と休む期間を交互にして集中させたほうが効果が大きくなることがある。時間方向に分けることで反応の凹包絡に近い効果を得る"
+    setting: "期間の中で出稿の時期を選べるとき、0円か十分な額かの二択を時間で混ぜたいとき"
+    examples: "Sasieni (1971), Mahajan & Muller (1986), Feinberg (1992)"
+  - id: allocation
+    group: decision
+    label: "反応関数にもとづく配分"
+    color: "#0969da"
+    idea: "推定した反応関数（弾力性、交互作用、実務の制約を含む）から、製品・メディア・地域に予算を配る。限界収益をそろえる古典的な条件から、実務の制約を入れた整数計画、機械学習で予測した反応を使う大規模な配分まで"
+    setting: "推定した反応関数を所与として、配分のルールや最適化の定式化を決めたいとき"
+    examples: "Dorfman & Steiner (1954), Doyle & Saunders (1990), Fischer et al. (2011)"
+  - id: bias
+    group: uncert
+    label: "推定誤差と過大評価"
+    color: "#9a6700"
+    idea: "推定した係数を真値とみなして最適化すると、選んだ解の収益は推定より低くなる（optimizer's curse）。推定誤差が意思決定に与える影響の分析と、楽観的な偏りの補正"
+    setting: "推定したモデルの上で計算した収益の改善を、そのまま報告してよいか確かめたいとき"
+    examples: "Aykac et al. (1989), Smith & Winkler (2006), Ito et al. (2018)"
+  - id: robust
+    group: uncert
+    label: "頑健な予算配分"
+    color: "#bc4c00"
+    idea: "反応関数の係数がある集合のどこにあっても成り立つように、最悪の場合の収益を最大にする配分。価格や需要の回帰係数の推定誤差から集合を作る研究、施策の効果の標準誤差から集合を作る研究を含める"
+    setting: "推定誤差が大きいとき、範囲の制約の代わりに誤差の大きさから配分の慎重さを決めたいとき"
+    examples: "Yabe et al. (2017), Staib & Jegelka (2017), Uehara et al. (2024)"
+  - id: rotools
+    group: uncert
+    label: "頑健最適化の道具"
+    color: "#57606a"
+    idea: "楕円体や行列の不確実性をもつ制約を、S 補題で半正定値計画（SDP）に書き換える。平均と共分散の曖昧さに対する分布ロバスト最適化、多項式の非負性を二乗和（SOS）条件に置き換える緩和、混合整数 SDP のソルバーも含める"
+    setting: "頑健な配分の問題を、計算できる形（SOCP・SDP・混合整数 SDP）に書き換えたいとき"
+    examples: "Ben-Tal & Nemirovski (1998), Delage & Ye (2010), Parrilo (2003)"
+  - id: calib
+    group: uncert
+    label: "不確実性集合の較正"
+    color: "#0a7f86"
+    idea: "不確実性集合の形をデータで学習し、大きさを別の較正データで決めて、分布によらず有限標本で制約違反率を保証する。conformal 予測による集合、文脈（特徴量）に応じた集合、予測と最適化を結びつける学習も含める"
+    setting: "集合の大きさ（どれだけ慎重にするか）を恣意的に決めず、データから保証つきで決めたいとき"
+    examples: "Bertsimas et al. (2018), Hong et al. (2021), Johnstone & Cox (2021)"
+  - id: online
+    group: uncert
+    label: "学習しながら配分"
+    color: "#1a7f37"
+    idea: "メディアやキャンペーンごとの反応曲線をガウス過程などで推定しながら、予算を毎日配り直す。推定誤差を探索と活用のトレードオフとして扱う組合せバンディット"
+    setting: "検索広告のように予算を頻繁に変えられ、効率が日々変わるとき"
+    examples: "Nuara et al. (2018, 2022), Gangopadhyay et al. (2025)"
+  - id: mmm
+    group: estim
+    label: "MMMと反応曲線の推定"
+    color: "#6639ba"
+    idea: "アドストック（持ち越し）と Hill 関数などの飽和を入れた回帰をベイズ推定し、ROI・限界 ROI・最適な配分を計算する。地域階層、リーチとフリークエンシー、オープンソースの実装も含める"
+    setting: "メディア別の支出と売上の時系列から、反応曲線を推定したいとき"
+    examples: "Jin et al. (2017), Sun et al. (2017), Runge et al. (2024)"
+  - id: timevar
+    group: estim
+    label: "時変の効果"
+    color: "#953800"
+    idea: "広告の効き目が出稿の繰り返しや競合、時期によって変わることを、時変係数や状態空間モデルで推定する。時変の効果と飽和（非線形）が観測データでは見分けにくいという指摘も含める"
+    setting: "ダイレクト施策のように効率が変わる施策を、長期間の平均の効果で評価したくないとき"
+    examples: "Naik et al. (1998), Ng et al. (2021), Dew et al. (2024)"
+  - id: causal
+    group: estim
+    label: "実験と因果的な較正"
+    color: "#116329"
+    idea: "観測データの回帰は、需要に合わせて出稿される施策（検索広告など）の効果を過大に推定する。無作為化実験や地域実験で効果を測り、MMM の事前分布やモデル選択、構造推定に使う"
+    setting: "MMM の係数を因果効果として読みたいとき、実験の結果で推定を較正したいとき"
+    examples: "Blake et al. (2015), Chen et al. (2018), Zhang et al. (2024)"
+
+# ---- 系譜（/misc/survey/response-budget/ の「系譜」の図）----
+# from → to は「to が from を引き継いだ」。slug は papers の id。
+# kind: ext = 引き継いで発展（直接の拡張・改良、同じグループの続編）、base = 比較・出発点（ベースライン、最も近い先行研究）。
+# guess: true は本文で確認していない矢印（解説者の推測）。確認したら消す。図では点線、表では「未確認」と出る。
+lineage_first_year: 2010
+lineage_lanes: [sshape, nonconvex, pulsing, allocation, bias, robust, rotools, calib, online, mmm, timevar, causal]
+
+# lineage_groups は図の上の「研究グループ」のボタン。論文の groups に id を書く（著者の所属から決める。共同研究は両方に入れる）。
+lineage_groups:
+  - { id: google, label: "Google（MMM）" }
+  - { id: nec, label: "NEC（藤巻・伊藤・矢部）" }
+  - { id: tsukuba, label: "筑波大・リクルート（高野・西村）" }
+  - { id: zs, label: "Zoltners・Sinha・Mantrala" }
+  - { id: feinberg, label: "Feinberg・Vakratsas" }
+  - { id: naik, label: "Naik・Raman" }
+  - { id: delage, label: "Delage" }
+  - { id: polimi, label: "Politecnico di Milano（Gatti・Trovò）" }
+
+lineage_note: "横は年、縦は系統です。矢印は古い論文から、それを引き継いだ新しい論文へ向かいます。実線は同じグループの続編や手法の直接の拡張、破線は比較相手や出発点に挙げた関係です。解説ページを作るときに、本文を読めた論文では参考文献と本文中での扱いから矢印を確かめ、引用していなかった矢印は消し、見つかった引用を足しました。点線の矢印は、本文を読めなかったなどの理由でまだ確認できていない推測です。2009 年以前の論文は左端の1列にまとめています。＊のついた論文は arXiv の初版や技術報告の年に置いています。研究グループは著者の所属から決めています。論文をクリックすると解説ページへ移動します。"
+
+lineage:
+  - { from: feinberg-1992, to: dube-2005, kind: base, why: "パルシングの最適性を、推定した閾値と均衡で実証的に裏づける", guess: true }
+  - { from: mahajan-muller-1986, to: dube-2005, kind: base, why: "参考文献にある。パルシングの理論の先行研究（本文での扱いは未確認）", guess: true }
+  - { from: naik-1998, to: dube-2005, kind: base, why: "広告の効き目が時間で変わるもとでのパルシングの先行研究に挙げる", guess: true }
+  - { from: sasieni-1971, to: dube-2005, kind: base, why: "参考文献にある（Sasiensi と誤記）。パルシングの理論の先行研究（本文での扱いは未確認）", guess: true }
+  - { from: vakratsas-2004, to: dube-2005, kind: base, why: "参考文献にある。S 字（閾値）の証拠がまちまちだという議論の先行研究（本文での扱いは未確認）", guess: true }
+  - { from: bemmaor-1984, to: vakratsas-2004, kind: ext, why: "Bemmaor の2状態モデル（効かない確率 p が一定、論文の M4）を、p が広告費や競合数で動くモデルに広げる" }
+  - { from: feinberg-1992, to: vakratsas-2004, kind: base, why: "比較モデル M3 のロジスティック型の広告の項を Feinberg（1992）から取る" }
+  - { from: mahajan-muller-1986, to: vakratsas-2004, kind: base, why: "閾値と反応の形の議論と、M3 のロジスティック型の広告の項の出典に挙げる" }
+  - { from: simon-arndt-1980, to: vakratsas-2004, kind: base, why: "閾値はまれだとする先行研究の根拠が成熟したカテゴリに偏っていたと指摘して引用し、確率的な閾値のモデルで検証し直す" }
+  - { from: holthausen-assmus-1982, to: agrali-geunes-2009, kind: base, why: "参考文献にある（RePEc）。広告予算の配分の問題を出発点の一つにする" }
+  - { from: zoltners-sinha-1980, to: agrali-geunes-2009, kind: base, why: "参考文献にある（RePEc）。営業の資源配分の整数計画を、S 字の収益のナップサック問題の解法に進める" }
+  - { from: freeland-weinberg-1979, to: mantrala-1992, kind: base, why: "S 字のもとでの配分の含意を、経験則との比較に進める", guess: true }
+  - { from: zoltners-sinha-1980, to: mantrala-1992, kind: ext, why: "同じ著者らの整数計画による配分を基準に、配分のルールを比べる", guess: true }
+  - { from: agrali-geunes-2009, to: srivastava-bullo-2014, kind: base, why: "参考文献にある（RePEc）。S 字のナップサック問題に近似保証つきのアルゴリズムを与える" }
+  - { from: vakratsas-2004, to: srivastava-bullo-2014, kind: base, why: "参考文献にある（RePEc）。広告の反応関数の閾値と S 字の形を、シグモイドの効用の動機に使う" }
+  - { from: udell-boyd-sigmoids-2014, to: udell-boyd-2016, kind: ext, why: "同じ著者ら。シグモイド計画（[UB13] として引用）の凹包絡による緩和の誤差を、双対ギャップの上界で保証する" }
+  - { from: mahajan-muller-1986, to: feinberg-1992, kind: base, why: "Mahajan と Muller の S 字の反応関数の族 u^α/(γ+u^β) と chattering の基準の作り方を使い、平滑化を加えて有限の周期のパルシングが最適になる条件を示す" }
+  - { from: sasieni-1971, to: feinberg-1992, kind: base, why: "凹なら一定、S 字なら chattering という Sasieni の結果を出発点（比較の基準）にする" }
+  - { from: simon-arndt-1980, to: feinberg-1992, kind: base, why: "凹性を捨てる実証の根拠は乏しいとした Simon と Arndt のサーベイを引き、凹でない反応を仮定する根拠を論じる" }
+  - { from: feinberg-1992, to: feinberg-2001, kind: ext, why: "同じ著者。参考文献にあり、売上の尺度の合わせ方と、パルシングを生みうる2階（ストック）のモデルの例として引く。1階の連続時間モデルでは S 字でも周期的な最適解が出ないことを示す" }
+  - { from: mahajan-muller-1986, to: feinberg-2001, kind: base, why: "Vidale–Wolfe 型に S 字の反応を入れチャタリングに近い方策を数値で示した分析を、解析的でないと批判し、位相平面で解析し直す" }
+  - { from: sasieni-1971, to: feinberg-2001, kind: base, why: "要旨で、反応関数の条件が Sasieni（1971）の条件を含んで広げるものだと述べ、g_x>0 の許容、チャタリングを仮定しない S 字、割引率の分析の3点で一般化する" }
+  - { from: simon-arndt-1980, to: feinberg-2001, kind: base, why: "広告の反応関数の形の文献として参考文献に挙げる（S 字の反応を仮定する根拠の議論）" }
+  - { from: sasieni-1971, to: mahajan-muller-1986, kind: base, why: "閾値のもとでの2水準の切り替えを、新製品の認知獲得のパルシングに使う", guess: true }
+  - { from: fischer-2011, to: albers-2012, kind: ext, why: "同じ著者を含む。実装できる配分ルールの議論を一般化する", guess: true }
+  - { from: little-1970, to: albers-2012, kind: base, why: "意思決定計算（decision calculus）の論文を参考文献に挙げ、実装できるモデルの議論の出発点にする（本文での扱いは未確認）", guess: true }
+  - { from: naik-raman-winer-2005, to: albers-2012, kind: base, why: "参考文献に挙げる（RePEc の一覧で確認。本文での扱いは未確認）", guess: true }
+  - { from: dorfman-steiner-1954, to: doyle-saunders-1990, kind: base, why: "弾力性による最適な広告の条件を、多製品・多メディアの配分に広げる", guess: true }
+  - { from: dorfman-steiner-1954, to: fischer-2011, kind: base, why: "マーケティング・ミックスを同時に決める静的な利益最大化の必要条件として挙げ、実装の指針と動学・多国多製品が欠けていると位置づける" }
+  - { from: doyle-saunders-1990, to: fischer-2011, kind: base, why: "参考文献にあり、予算制約のもとで閉じた形の配分を導いた研究として挙げる。その解を一般化した Albers（1998）のヒューリスティックを、動的で多国・多製品の配分に広げる" }
+  - { from: little-1970, to: fischer-2011, kind: base, why: "経営者が理解できる単純さが大事だという主張を、ヒューリスティックを選ぶ理由に挙げる" }
+  - { from: naik-raman-winer-2005, to: fischer-2011, kind: base, why: "広告と販促の交互作用と競争を扱うが、単一の製品で複数の製品への予算の配り方は示していないと位置づける" }
+  - { from: albers-2012, to: huang-xu-lim-2024, kind: base, why: "販促の配分の先行研究として引用" }
+  - { from: fischer-2011, to: huang-xu-lim-2024, kind: base, why: "販促の配分の先行研究として引用" }
+  - { from: naik-1998, to: kolsarici-2020, kind: base, why: "広告の質（コピーの摩耗と回復）が時間で変わることの根拠として引用" }
+  - { from: naik-raman-2003, to: kolsarici-2020, kind: base, why: "一定の最適な広告費を示す文献の例として引用" }
+  - { from: naik-raman-winer-2005, to: kolsarici-2020, kind: base, why: "マーケティング・ミックスの計画の文献として引用" }
+  - { from: raman-2012, to: kolsarici-2020, kind: base, why: "効果・利幅・割引率が時間で変わるときの最適解を導いた研究として引用" }
+  - { from: naik-raman-2003, to: naik-raman-winer-2005, kind: ext, why: "同じ著者ら。メディア間の相乗効果を実証し予算の示唆を与えた独占市場の分析を、競争のある市場（寡占の微分ゲーム）に広げると本文で述べる" }
+  - { from: alon-2012, to: soma-2014, kind: ext, why: "Alon らの二部グラフの予算配分を、費用が違う場合・競合がいる場合を含めて整数格子上の単調劣モジュラ最大化として一般化する" }
+  - { from: doyle-saunders-1990, to: zhao-2019, kind: base, why: "予算配分の先行研究として引用（[8]）" }
+  - { from: fischer-2011, to: zhao-2019, kind: base, why: "国・製品・活動をまたぐ予算配分の先行研究として引用（2009 年の版 [12]）" }
+  - { from: ppo, to: zhao-2019, kind: base, why: "二値二次計画と SDP 緩和による価格最適化として関連研究で引用（[16]）" }
+  - { from: staib-jegelka-2017, to: zhao-2019, kind: base, why: "予算配分を頑健最適化の立場から扱う研究として関連研究で引用（[31]）" }
+  - { from: holthausen-assmus-1982, to: aykac-1989, kind: base, why: "反応のばらつきから、推定の誤差が配分に与える影響へ進む", guess: true }
+  - { from: ito-2018, to: gupta-2024, kind: base, why: "SAA の方策の性能の不偏な推定として引用し、高次のモーメント・ほかの方策・方策学習を扱わない点を違いに挙げる" }
+  - { from: smith-winkler-2006, to: gupta-2024, kind: base, why: "標本内の推定の楽観的な偏り（optimizer's curse）の出典として引用する" }
+  - { from: spo, to: gupta-2024, kind: base, why: "SPO と SPO+ で学んだ方策を、補正の対象になるアフィンなプラグイン方策の例に挙げる" }
+  - { from: ppo, to: ito-2018, kind: ext, why: "同じグループ。処方的価格最適化の最適値が楽観的に偏る例として挙げ、そのシミュレーションの設定とビールの実データを使う" }
+  - { from: robust-qp, to: ito-2018, kind: ext, why: "同じグループ。序論で予測にもとづく価格最適化の研究として引用し、補正と頑健最適化の組み合わせを今後の課題に挙げる" }
+  - { from: smith-winkler-2006, to: ito-2018, kind: base, why: "3.1 節で、候補が有限の場合に命題 1 と同じ不等式を意思決定分析で示した研究として引用する" }
+  - { from: holthausen-assmus-1982, to: pathak-2026, kind: base, why: "予算の決定にかかる実務の制約（上限、ペーシング、配り直しの制限）の文脈で導入で引用。中身には立ち入らない" }
+  - { from: zhao-2019, to: pathak-2026, kind: base, why: "配分がチャネル・地域・キャンペーンにまたがるポートフォリオとして決まる例として導入で引用" }
+  - { from: ito-2018, to: inokuma-2025, kind: base, why: "交差検証による目的関数の推定を Ito et al. (2018) にもとづいて作り、楽観的な偏りを和らげる先行研究に挙げる" }
+  - { from: ppo, to: inokuma-2025, kind: base, why: "処方的価格最適化の枠組みと収益最大化の設定の出所として引用する" }
+  - { from: robust-qp, to: inokuma-2025, kind: base, why: "需要の予測の不確実性を見込んで過大な見積もりを抑える先行研究として引用する" }
+  - { from: smith-winkler-2006, to: inokuma-2025, kind: base, why: "推定値で最適化した収益の楽観的な偏りを optimizer's curse で説明する" }
+  - { from: ben-tal-nemirovski-1998, to: robust-qp, kind: base, why: "関連研究で、楕円体の不確実性の頑健最適化を始めた研究として引用し、二次形式の行列の不確実性を扱う点で違いを述べる" }
+  - { from: delage-ye-2010, to: robust-qp, kind: base, why: "序論で、不確実性が目的関数の値の楽観的な偏りを生む根拠として引用する" }
+  - { from: ppo, to: robust-qp, kind: ext, why: "同じグループ。処方的価格最適化の定式化・SDP 緩和・ビールの実データを引き継ぎ、頑健でない問題のオラクルにも使う" }
+  - { from: holthausen-assmus-1982, to: sedlarova-2025, kind: base, why: "不確実性のもとでの広告予算の配分の先行研究として引用する" }
+  - { from: alon-2012, to: staib-jegelka-2017, kind: base, why: "予算配分（二部グラフ上の影響の最大化）の問題の出所として引用し、その問題を頑健にする" }
+  - { from: soma-2014, to: staib-jegelka-2017, kind: base, why: "整数の予算で DR 劣モジュラになる予算配分の定数倍近似として引用し、予算配分を広げた先行研究に挙げる" }
+  - { from: ppo, to: uehara-2024, kind: base, why: "処方的分析（予測してから最適化）の先行研究として処方的価格最適化を引用する" }
+  - { from: zhao-2019, to: uehara-2024, kind: base, why: "クーポンの配分をマーケティングの予算配分の特別な場合と位置づけ、その枠組みとして引用する" }
+  - { from: ben-tal-nemirovski-1998, to: el-ghaoui-1998, kind: base, why: "同時期の研究で、互いに引用している。頑健な LP・SOCP の対応問題の先行研究に挙げる" }
+  - { from: ben-tal-nemirovski-1998, to: goldfarb-iyengar-2003, kind: base, why: "楕円体の不確実性に対するロバスト対応問題を、推定係数の信頼領域に使う", guess: true }
+  - { from: el-ghaoui-1998, to: goldfarb-iyengar-2003, kind: base, why: "S 補題による SDP への書き換えを使う", guess: true }
+  - { from: lasserre-2001, to: parrilo-2003, kind: base, why: "本文で [Las01] を独立の関連研究として引用している（共通の要素をもつ）" }
+  - { from: bgk-2018, to: bertsimas-kallus-2020, kind: ext, why: "同じ著者のデータ駆動の頑健最適化（Bertsimas et al. 2013）と頑健な SAA を引用する、同じグループの続く研究" }
+  - { from: delage-ye-2010, to: bertsimas-kallus-2020, kind: base, why: "データ駆動の平均・分散型の分布ロバスト最適化として引用する" }
+  - { from: campi-garatti-2008, to: bgk-2018, kind: base, why: "シナリオ法を導入と注意5で詳しく比べる相手に挙げる" }
+  - { from: delage-ye-2010, to: bgk-2018, kind: base, why: "Delage と Ye の積率の集合を仮説検定の信頼領域として読み直し（第8節）、ポートフォリオの実験で U^DY として比較する" }
+  - { from: goldfarb-iyengar-2003, to: bgk-2018, kind: base, why: "回帰と t 検定で平均・共分散の集合を較正する先行研究として引用する" }
+  - { from: ben-tal-nemirovski-1998, to: campi-garatti-2008, kind: base, why: "頑健最適化（対比する方法）の代表として Math. Oper. Res. 1998 を引用している" }
+  - { from: el-ghaoui-1998, to: campi-garatti-2008, kind: base, why: "SIAM J. Optim. 9 (1998) 33–52 を引用している" }
+  - { from: bertsimas-kallus-2020, to: chenreddy-2022, kind: base, why: "文脈つきの最適化の先行研究として導入で引用する" }
+  - { from: spo, to: chenreddy-2022, kind: base, why: "文脈つきの確率的最適化の end-to-end の流れとして関連研究で引用する" }
+  - { from: ben-tal-nemirovski-1998, to: hong-2021, kind: base, why: "頑健な対応問題と安全な凸近似の文献として引用し、比較相手にする" }
+  - { from: bgk-2018, to: hong-2021, kind: base, why: "VaR の上界と信頼領域で不確実性集合を較正する先行研究として引用する。データを分けて形と大きさを別々に決めるのは Hong らの工夫" }
+  - { from: campi-garatti-2008, to: hong-2021, kind: base, why: "シナリオ法の標本の数の上限（d に比例）を主な比較相手にし、表1で次元によらない 59 と比べる" }
+  - { from: delage-ye-2010, to: hong-2021, kind: base, why: "積率にもとづく分布ロバストな集合の文献として引用する" }
+  - { from: goldfarb-iyengar-2003, to: hong-2021, kind: base, why: "正規分布の仮定のもとで回帰により集合を較正する研究として引用する" }
+  - { from: bgk-2018, to: johnstone-cox-2021, kind: base, why: "分布の仮定を減らしよりよい確率保証を与える不確実性集合の研究として引用する" }
+  - { from: delage-ye-2010, to: johnstone-cox-2021, kind: base, why: "分布の仮定を緩める研究として引用する" }
+  - { from: bgk-2018, to: patel-2024, kind: base, why: "データ駆動の不確実性集合の先行研究として引用する" }
+  - { from: chenreddy-2022, to: patel-2024, kind: base, why: "条件付きの頑健最適化の関連研究として引用する" }
+  - { from: johnstone-cox-2021, to: patel-2024, kind: base, why: "データ駆動の不確実性集合の関連研究として導入で引用し、conformal で較正した集合を文脈つきで凸でない形に広げる" }
+  - { from: spo, to: patel-2024, kind: base, why: "予測してから最適化の枠組みの参照として引用する" }
+  - { from: sun-2023, to: patel-2024, kind: base, why: "PTC-B・PTC-E を比較相手にする" }
+  - { from: bertsimas-kallus-2020, to: spo, kind: base, why: "Bertsimas と Kallus（2014 のプレプリント）を引用し、その方法がふつうの予測してから最適化と違うのは目的関数が非線形のときだけだと述べる" }
+  - { from: bgk-2018, to: spo, kind: base, why: "データ駆動の頑健最適化として参考文献に挙げる（本文での扱いは小さい）" }
+  - { from: bertsimas-kallus-2020, to: sun-2023, kind: base, why: "文脈つきの最適化の先行研究として引用する" }
+  - { from: bgk-2018, to: sun-2023, kind: base, why: "データから小さな不確実性集合を作る先行研究として引用する" }
+  - { from: chenreddy-2022, to: sun-2023, kind: base, why: "Chenreddy らの DCC・IDCC を最短経路の実験の比較相手にし、予測と較正を分けた集合で VaR を下げる" }
+  - { from: spo, to: sun-2023, kind: base, why: "SPO を導入で引用し、その最短経路の実験の設定を使う" }
+  - { from: nuara-2018, to: gangopadhyay-2025, kind: base, why: "問題の定式化（ABA）を Nuara ら（2018）から引き継ぐと本文で明記" }
+  - { from: nuara-2022, to: gangopadhyay-2025, kind: base, why: "ガウス過程と UCB・TS の配分の先行研究として引用し、その平均0の事前分布が高い予算の探索を妨げると批判して飽和する平均で改める" }
+  - { from: nuara-2018, to: nuara-2022, kind: ext, why: "同じ著者ら。予備的な版（[1]）に理論解析（regret の上界）とより多くの実験を加えたと本文で明記。AAAI 版との内容の対応も確認" }
+  - { from: vaver-koehler-2011, to: chan-perry-2017, kind: base, why: "地域単位の実験の論文として引用" }
+  - { from: chan-perry-2017, to: jin-2017, kind: base, why: "MMM の課題（入力の相関、データの情報の少なさ）の説明に Chan と Perry（2017）を引用（同時期の同じグループで相互に引用）" }
+  - { from: chan-perry-2017, to: ravid-2025, kind: base, why: "MMM の課題の整理として引用する" }
+  - { from: jin-2017, to: ravid-2025, kind: base, why: "到達とキャリーオーバーの変換と、その順序（キャリーオーバーが先）を Jin ら（2017）にならう" }
+  - { from: kerman-2017, to: ravid-2025, kind: base, why: "実験（地域のホールドアウト）を較正の正解に使う案で引用する" }
+  - { from: ng-2021, to: ravid-2025, kind: base, why: "2段目の時間で変わる係数の層に Ng ら（2021）の KTR を使い、キャリーオーバーがないなどの弱点を補う" }
+  - { from: sun-2017, to: ravid-2025, kind: base, why: "今後の課題の地域単位の階層モデルとして引用する" }
+  - { from: blake-2015, to: robyn-2024, kind: base, why: "広告効果の測定の実験の文献として引用" }
+  - { from: gordon-2023, to: robyn-2024, kind: base, why: "非実験の広告効果測定の比較として引用（実験による較正の動機）" }
+  - { from: ng-2021, to: robyn-2024, kind: base, why: "ベイズの時変係数 MMM として参考文献にある" }
+  - { from: chan-perry-2017, to: sun-2017, kind: base, why: "MMM の課題（実験の難しさ、支出と売上の変動の比）の説明に引用" }
+  - { from: jin-2017, to: sun-2017, kind: ext, why: "Jin ら（2017）のモデル（アドストックと Hill）と事前分布を全国のモデル BMMM と既定の事前分布として使い、地域の階層に広げる" }
+  - { from: vaver-koehler-2011, to: sun-2017, kind: base, why: "地域単位の実験の文献として引用" }
+  - { from: jin-2017, to: zhang-rf-2023, kind: ext, why: "同じグループ。MMM（BMMM）と Hill のパラメータの識別のしにくさについて引用" }
+  - { from: sun-2017, to: zhang-rf-2023, kind: ext, why: "Sun ら（2017）の地域階層の MMM（GBHMMM）を広げると本文で明記" }
+  - { from: naik-1998, to: bass-2007, kind: base, why: "広告の効き目の時間変化を、テーマごとのウェアアウトに広げる", guess: true }
+  - { from: bass-2007, to: dew-2024, kind: base, why: "時間で変わる広告効果の先行研究として参考文献に挙げる" }
+  - { from: feinberg-1992, to: dew-2024, kind: base, why: "パルシングの先行研究として引用する" }
+  - { from: gordon-2023, to: dew-2024, kind: base, why: "実験と観察データによる効果の推定の比較として引用する" }
+  - { from: jin-2017, to: dew-2024, kind: base, why: "参考文献にあり、Hill 関数の識別しにくさと、Lydia Pinkham での最適化の手順に Jin ら（2017）を使う" }
+  - { from: little-1970, to: dew-2024, kind: base, why: "Hill 関数が ADBUDG と同じ形だとして引用する" }
+  - { from: naik-1998, to: dew-2024, kind: base, why: "2.3節で、理論にもとづく時間で変わる効き目のモデルの例として挙げる" }
+  - { from: ng-2021, to: dew-2024, kind: base, why: "2.3節で時間で変わる係数のモデル（動的因子モデル）の例として Ng ら（2021）を挙げる" }
+  - { from: sasieni-1971, to: dew-2024, kind: base, why: "最適な広告支出（パルシング）の先行研究として引用する" }
+  - { from: simon-arndt-1980, to: dew-2024, kind: base, why: "反応関数の形の先行研究として引用する" }
+  - { from: vakratsas-2004, to: dew-2024, kind: base, why: "S 字の反応の先行研究として引用する" }
+  - { from: blake-2015, to: ng-2021, kind: base, why: "ブランド検索広告の自己選択の問題の根拠として引用する" }
+  - { from: chan-perry-2017, to: ng-2021, kind: base, why: "MMM の実務の課題の整理として引用する" }
+  - { from: jin-2017, to: ng-2021, kind: base, why: "MMM の先行研究として引用する" }
+  - { from: sun-2017, to: ng-2021, kind: base, why: "階層ベイズの MMM の先行研究として引用する" }
+  - { from: vaver-koehler-2011, to: ng-2021, kind: base, why: "リフトテスト（地域実験）の文献として引用し、実験の結果を事前分布に入れる" }
+  - { from: mahajan-muller-1986, to: raman-2012, kind: base, why: "RePEc の参考文献に載る（広告のパルシング）。本文での扱いは未確認", guess: true }
+  - { from: naik-1998, to: raman-2012, kind: ext, why: "同じ著者を含む。効き目が時間で変わるもとでの最適な配分を導く", guess: true }
+  - { from: naik-raman-winer-2005, to: raman-2012, kind: ext, why: "RePEc の参考文献に載る。Raman が共著者で、マーケティング・ミックスの動的な最適配分の続き（本文での扱いは未確認）", guess: true }
+  - { from: vaver-koehler-2011, to: blake-2015, kind: base, why: "地域ごとの入札による地域実験の設計で Vaver と Koehler（2011）を引用し、非ブランド語の広告を DMA 単位で止める実験に使う" }
+  - { from: blake-2015, to: chen-2018, kind: base, why: "観測データの広告効果の推定が疑わしい根拠として eBay の大規模な実験を挙げ、検索広告の偏りを MMM の中で補正する（1・2節と付録で引用）" }
+  - { from: chan-perry-2017, to: chen-2018, kind: ext, why: "同じグループ。Chan と Perry が挙げた MMM の課題のうち、広告のターゲティングによる選択バイアスを検索広告について補正する（要旨と1節で引用）" }
+  - { from: jin-2017, to: chen-2018, kind: ext, why: "同じグループ。ベイズ MMM（Jin ら 2017）を引用し、その検索広告の係数の選択バイアスを補正する" }
+  - { from: kerman-2017, to: chen-2018, kind: base, why: "補正後の推定を地域実験と比べる。地域実験の分析法として引用" }
+  - { from: vaver-koehler-2011, to: chen-2018, kind: base, why: "補正後の推定を、無作為化した地域実験の結果と比べて評価する（地域実験の文献として引用）" }
+  - { from: albers-2012, to: chen-lim-2026, kind: base, why: "モデルを当てはまりではなく、意思決定に効く基準で選ぶ", guess: true }
+  - { from: gordon-2023, to: chen-lim-2026, kind: base, why: "実験を基準に、観測データのモデルを評価する", guess: true }
+  - { from: blake-2015, to: gordon-2023, kind: base, why: "検索広告の効果の大規模な実験として引用し、観測データの方法を実験と比べる問いを多数の実験に広げる" }
+  - { from: zhang-roas-2024, to: heusch-2026, kind: base, why: "実験の結果を、事前分布ではなく反応曲線の構造推定に直接使う", guess: true }
+  - { from: vaver-koehler-2011, to: kerman-2017, kind: ext, why: "同じグループ。Vaver と Koehler の地域ベースの回帰（GBR）は地域が少ないと使えないため、時間ベースの回帰に広げる（要旨・1節で明記。設計時の区間予測も 2011 年の手順に似ると 4.1 節）" }
+  - { from: sun-2017, to: zhang-roas-2024, kind: base, why: "地域階層の MMM を土台に、ROI を直接のパラメータにして実験の結果を事前分布に入れる", guess: true }
+  - { from: vaver-koehler-2011, to: zhang-roas-2024, kind: base, why: "実験の結果を MMM の事前分布に使う", guess: true }
+  - { from: zhang-rf-2023, to: zhang-roas-2024, kind: ext, why: "著者が重なる（Y. Zhang、M. Wurm、A. Wakim）同じグループの続編。本文で引用は未確認なので guess: true のまま", guess: true }
+
+papers:
+  # ---- S字・閾値の反応 ----
+  - id: little-1970
+    title: "Models and Managers: The Concept of a Decision Calculus"
+    short: "Little ADBUDG"
+    explainer: "little-1970"
+    authors: "J. D. C. Little"
+    year: 1970
+    venue: "Management Science"
+    url: "https://doi.org/10.1287/mnsc.16.8.B466"
+    code: ""
+    category: sshape
+    response: "ADBUDG（形のパラメータで S字にも凹にもなる飽和関数）"
+    method: "管理者の4つの判断（今のシェアと、広告費を0・飽和・50%増にしたときの1期後のシェア）で反応関数を較正する"
+    uncertainty: "なし（管理者の主観の値）"
+    eval: "事例（2社の3人の製品管理者による試用、架空のブランド Groovy の例）"
+    note: "管理者が答えられる数点の判断から反応関数を較正する decision calculus と、S 字にも凹にもなる ADBUDG を提案する（γ>1 で S 字）。最適化はせず、案の評価と比較に使う。いまの MMM で使う Hill 関数と同じ形で、S 字の反応関数による配分の出発点にあたる"
+    status: 査読つき
+    star: true
+  - id: simon-arndt-1980
+    title: "The shape of the advertising response function"
+    short: "Simon & Arndt"
+    explainer: "simon-arndt-1980"
+    authors: "J. L. Simon, J. Arndt"
+    year: 1980
+    venue: "J. Advertising Research"
+    url: "https://econbiz.de/Record/the-shape-of-the-advertising-response-function-simon-julian/10002824073"
+    code: ""
+    category: sshape
+    response: "凹（収穫逓減）か S字かの比較"
+    method: "既存の実証研究のレビュー"
+    uncertainty: "なし"
+    eval: "100件を超える既存の実証研究"
+    note: "広告の反応関数の実証研究を集め、ほとんどは最初から収穫逓減で、S 字（閾値）を支持する証拠は乏しいと結論する。推定した S 字が本当に S 字なのかを疑う根拠になる"
+    status: 査読つき
+    star: true
+  - id: bemmaor-1984
+    title: "Testing Alternative Econometric Models on the Existence of Advertising Threshold Effect"
+    short: "Bemmaor 閾値"
+    explainer: "bemmaor-1984"
+    authors: "A. C. Bemmaor"
+    year: 1984
+    venue: "J. Marketing Research"
+    url: "https://faculty.essec.edu/research/testing-alternative-econometric-models-on-the-existence-of-advertising-threshold-effect"
+    code: ""
+    category: sshape
+    response: "閾値で切り替わる反応関数"
+    method: "切り替え回帰による検定"
+    uncertainty: ""
+    eval: "実データ（消費財の市場の月次の時系列・横断面のデータ）"
+    note: "広告が一定量を超えるまで効かない閾値効果を、切り替え回帰で検定する。S 字の実証の代表的な研究"
+    status: 査読つき
+  - id: vakratsas-2004
+    title: "The Shape of Advertising Response Functions Revisited: A Model of Dynamic Probabilistic Thresholds"
+    short: "Vakratsas+ 閾値"
+    explainer: "vakratsas-2004"
+    groups: [feinberg]
+    authors: "D. Vakratsas, F. M. Feinberg, F. M. Bass, G. Kalyanaram"
+    year: 2004
+    venue: "Marketing Science"
+    url: "https://doi.org/10.1287/mksc.1030.0035"
+    code: ""
+    category: sshape
+    response: "効く・効かないの2状態で、効かない確率をロジスティックで表す確率的な閾値"
+    method: "最尤推定、BIC によるモデルの比較"
+    uncertainty: "閾値を確率として表す"
+    eval: "実データ（SUV 26 ブランド・ミニバン 16 ブランドの10年間、液体洗剤 15 ブランドの1998〜2000年、月次）"
+    note: "広告が効かない状態にある確率を、広告費・市場にいる期間・競合数・参入順序のロジスティックで表す。耐久財（SUV、ミニバン）では閾値が見つかり洗剤では見つからず、S 字になるかはカテゴリによることを示す"
+    status: 査読つき
+    star: true
+  - id: dube-2005
+    title: "An Empirical Model of Advertising Dynamics"
+    short: "Dubé+ 閾値"
+    explainer: "dube-2005"
+    authors: "J.-P. Dubé, G. J. Hitsch, P. Manchanda"
+    year: 2005
+    venue: "Quantitative Marketing and Economics"
+    url: "https://doi.org/10.1007/s11129-005-0334-2"
+    code: ""
+    category: sshape
+    response: "S 字の反応（閾値）と持ち越し効果を入れた離散選択の需要"
+    method: "推定したモデルのもとでの均衡の計算（動的計画法）"
+    uncertainty: ""
+    eval: "実データ（冷凍食品）"
+    note: "冷凍食品のデータで広告の反応に閾値があることを見つけ、関数の形を変えても結論が変わらないことを確かめる。そのうえで、均衡では出稿と休止を交互にするパルシングが最適になることを示す"
+    status: 査読つき
+  - id: kong-2022
+    title: "Do not Waste Money on Advertising Spend: Bid Recommendation via Concavity Changes"
+    short: "Kong+ 変曲点"
+    explainer: "kong-2022"
+    authors: "D. Kong, K. Shmakov, J. Yang"
+    year: 2022
+    venue: "arXiv"
+    url: "https://arxiv.org/abs/2212.13923"
+    code: ""
+    category: sshape
+    response: "クリック数と費用のロジスティック（S字）曲線"
+    method: "曲線を当てはめ、凹凸が切り替わる変曲点を入札額として推奨する"
+    uncertainty: "なし"
+    eval: "実データ（米国の大手広告プラットフォームのネイティブ広告 135,409 キャンペーン、オンライン A/B テスト）"
+    note: "オンライン広告のクリックの反応を S 字で当てはめ、費用あたりのクリックの増え方が最大になる変曲点で入札するよう勧める（予算を超えるときは二分探索で下げる）。クリック数の最大化より、増え方の最大化を目的にした入札の例"
+    status: プレプリント
+
+  # ---- 非凸な配分の解法 ----
+  - id: freeland-weinberg-1979
+    title: "S-Shaped Response Functions: Implications for Decision Models"
+    short: "Freeland & Weinberg"
+    explainer: "freeland-weinberg-1979"
+    authors: "J. R. Freeland, C. B. Weinberg"
+    year: 1979
+    venue: "Stanford GSB Working Paper"
+    url: "https://www.gsb.stanford.edu/faculty-research/working-papers/s-shaped-response-functions-implications-decision-models"
+    code: ""
+    category: nonconvex
+    response: "S字"
+    method: "制約の有無・整数と連続の変数ごとの最適化問題の解析"
+    uncertainty: "なし"
+    eval: "理論"
+    note: "S 字（凸から凹）の反応関数のもとでは、制約の有無や変数が整数か連続かによらず、変曲点より下の部分はふつう最適解にほとんど影響しないことを示し、モデル化と推定は変曲点の位置とその上の形に集中すべきだと論じる（確認できたのはワーキングペーパーの要旨）"
+    status: プレプリント
+  - id: zoltners-sinha-1980
+    title: "Integer Programming Models for Sales Resource Allocation"
+    short: "Zoltners & Sinha"
+    explainer: "zoltners-sinha-1980"
+    groups: [zs]
+    authors: "A. A. Zoltners, P. Sinha"
+    year: 1980
+    venue: "Management Science"
+    url: "https://doi.org/10.1287/mnsc.26.3.242"
+    code: ""
+    category: nonconvex
+    response: "営業資源の投入に対する反応（分離できない反応も扱う）"
+    method: "複数の資源・複数の期間を含む整数計画の一般モデル"
+    uncertainty: "なし"
+    eval: "営業資源の配分の事例"
+    note: "営業資源の配分をモデル化する実用的な枠組みで既存のモデルを整理し、複数の資源・持ち越しのある複数の期間・分離できない反応・リスクを含む整数計画の一般モデルと実装例を示す。凹でない反応も扱える整数計画による配分の原型（離散的な投入水準と多肢選択ナップサックの形は本文で未確認）"
+    status: 査読つき
+    star: true
+  - id: mantrala-1992
+    title: "Impact of Resource Allocation Rules on Marketing Investment-Level Decisions and Profitability"
+    short: "Mantrala+ 配分ルール"
+    explainer: "mantrala-1992"
+    groups: [zs]
+    authors: "M. K. Mantrala, P. Sinha, A. A. Zoltners"
+    year: 1992
+    venue: "J. Marketing Research"
+    url: "https://www.kellogg.northwestern.edu/academics-research/research/detail/1992/impact-of-resource-allocation-rules-on-marketing-investment-level/"
+    code: ""
+    category: nonconvex
+    response: ""
+    method: ""
+    uncertainty: "なし"
+    eval: ""
+    note: "経験則による配分ルールが、マーケティングの総額の判断と利益に与える影響を論じる。本文と要旨を確認できておらず、後の論文では、最適な総額の近くでは利益がほとんど変わらないという「平坦な最大値」の議論の出典として引かれる"
+    status: 査読つき
+  - id: agrali-geunes-2009
+    title: "Solving knapsack problems with S-curve return functions"
+    short: "Ağralı & Geunes"
+    explainer: "agrali-geunes-2009"
+    authors: "S. Ağralı, J. Geunes"
+    year: 2009
+    venue: "EJOR"
+    url: "https://ideas.repec.org/a/eee/ejores/v193y2009i2p605-615.html"
+    code: ""
+    category: nonconvex
+    response: "S字（凸から凹）の収益関数"
+    method: "NP 困難性の証明、整数版の擬多項式時間アルゴリズム、特殊な場合の効率的な解法、整数版の FPTAS"
+    uncertainty: "なし"
+    eval: "理論、数値実験"
+    note: "予算制約のもとで S 字の収益の和を最大にするナップサック問題が NP 困難であることを示し、投資額を整数に限った版の擬多項式時間のアルゴリズムと FPTAS、特殊な場合の解法を与える"
+    status: 査読つき
+  - id: udell-boyd-sigmoids-2014
+    title: "Maximizing a Sum of Sigmoids"
+    short: "Udell & Boyd シグモイド"
+    explainer: "udell-boyd-sigmoids-2014"
+    authors: "M. Udell, S. Boyd"
+    year: 2014
+    venue: "Working paper"
+    url: "https://web.stanford.edu/~boyd/papers/max_sum_sigmoids.html"
+    code: ""
+    category: nonconvex
+    response: "シグモイド（凸から凹）の和"
+    method: "凸緩和による上界を使う分枝限定法（大域最適）"
+    uncertainty: "なし"
+    eval: "合成データ（入札、ネットワークの帯域の配分）、実データ（2008 年 ANES による候補者の争点の立場）"
+    note: "凸制約のもとでシグモイドの和を最大にする問題をシグモイド計画と呼び、NP 困難であることを示したうえで分枝限定法で大域的な最適解を求める。制約が少なければ数回の分枝でほぼ最適になる"
+    status: プレプリント
+  - id: srivastava-bullo-2014
+    title: "Knapsack problems with sigmoid utilities: Approximation algorithms via hybrid optimization"
+    short: "Srivastava & Bullo"
+    explainer: "srivastava-bullo-2014"
+    authors: "V. Srivastava, F. Bullo"
+    year: 2014
+    venue: "EJOR"
+    url: "https://ideas.repec.org/a/eee/ejores/v236y2014i2p488-498.html"
+    code: ""
+    category: nonconvex
+    response: "シグモイドの効用"
+    method: "離散と連続の最適化を組み合わせた近似アルゴリズム（ナップサック・一般化割当・ビンパッキングのシグモイド版）"
+    uncertainty: "なし"
+    eval: "理論、数値例"
+    note: "シグモイドの効用が決定変数に組合せの要素を持ち込むことを指摘し、ナップサック問題・一般化割当問題・ビンパッキング問題のシグモイド版に、離散と連続の最適化を組み合わせた近似アルゴリズムを与える"
+    status: 査読つき
+  - id: udell-boyd-2016
+    title: "Bounding duality gap for separable problems with linear constraints"
+    short: "Udell & Boyd 双対ギャップ"
+    explainer: "udell-boyd-2016"
+    preprint_year: 2014
+    authors: "M. Udell, S. Boyd"
+    year: 2016
+    venue: "Comput. Optim. Appl."
+    url: "https://doi.org/10.1007/s10589-015-9819-4"
+    code: ""
+    category: nonconvex
+    response: "凹でない分離可能な目的関数（S字を含む）"
+    method: "凸包絡による緩和と、ランダムな線形の目的で緩和の最適解の集合から端の解を選ぶ構成的な丸め"
+    uncertainty: "なし"
+    eval: "理論、数値実験（ランダムな投資の問題）"
+    note: "分離可能な目的と線形制約の問題では、凸包の緩和の解を丸めると最適から外れる変数は制約の本数までで、双対ギャップは制約数と非凸性の大きさで抑えられることを示す。メディアが多く制約が少ない配分では、S 字を凹包絡に置き換えて解いてもほとんど損をしない根拠になる"
+    status: 査読つき
+
+  # ---- パルシング ----
+  - id: sasieni-1971
+    title: "Optimal Advertising Expenditure"
+    short: "Sasieni"
+    explainer: "sasieni-1971"
+    authors: "M. W. Sasieni"
+    year: 1971
+    venue: "Management Science"
+    url: "https://doi.org/10.1287/mnsc.18.4.P64"
+    code: ""
+    category: pulsing
+    response: "限界収益が増える範囲のある反応（閾値・S字）"
+    method: "最適制御"
+    uncertainty: "なし"
+    eval: "理論、数値例"
+    note: "限界収益が増える範囲のある反応では、最適な出稿は一定額ではなく2つの水準を交互に切り替えるものになることを示す（Feinberg (1992) による紹介にもとづく）。時間方向に分けて凹包絡の効果を得る考えの起点"
+    status: 査読つき
+    star: true
+  - id: mahajan-muller-1986
+    title: "Advertising Pulsing Policies for Generating Awareness for New Products"
+    short: "Mahajan & Muller"
+    explainer: "mahajan-muller-1986"
+    authors: "V. Mahajan, E. Muller"
+    year: 1986
+    venue: "Marketing Science"
+    url: "https://doi.org/10.1287/mksc.5.2.89"
+    code: ""
+    category: pulsing
+    response: "新製品の認知の S字の反応"
+    method: "均等な出稿とパルシングを比べる解析モデル"
+    uncertainty: "なし"
+    eval: "理論、実データ（Zielske の実験）"
+    note: "認知の反応が S 字なら、集中して出稿するパルシングが均等な出稿より高い認知をもたらす条件を解析的に導く"
+    status: 査読つき
+    star: true
+  - id: feinberg-1992
+    title: "Pulsing Policies for Aggregate Advertising Models"
+    short: "Feinberg 1992"
+    explainer: "feinberg-1992"
+    groups: [feinberg]
+    authors: "F. M. Feinberg"
+    year: 1992
+    venue: "Marketing Science"
+    url: "https://doi.org/10.1287/mksc.11.3.221"
+    code: ""
+    category: pulsing
+    response: "S字の反応と指数平滑のフィルタ"
+    method: "最適制御による有限の周期の解の導出"
+    uncertainty: "なし"
+    eval: "理論、シミュレーション"
+    note: "古典的な連続時間のモデルが一定の出稿か無限に速い切り替え（chattering）しか出さない理由を示し、S 字の反応に指数平滑のフィルタを組み合わせると、フィルタの調整速度が十分大きいとき有限の周期のパルシングが最適になりうることを示す"
+    status: 査読つき
+    star: true
+  - id: feinberg-2001
+    title: "On Continuous-Time Optimal Advertising Under S-Shaped Response"
+    short: "Feinberg 2001"
+    explainer: "feinberg-2001"
+    groups: [feinberg]
+    authors: "F. M. Feinberg"
+    year: 2001
+    venue: "Management Science"
+    url: "https://doi.org/10.1287/mnsc.47.11.1476.10246"
+    code: ""
+    category: pulsing
+    response: "広い族の S字の反応"
+    method: "連続時間の最適制御"
+    uncertainty: "なし"
+    eval: "理論"
+    note: "1階の連続時間のモデルでは、S 字の反応でも周期的な最適解は生じないことを示す。パルシングが最適になるかは、時間の離散性やモデルの次数によるという注意点"
+    status: 査読つき
+
+  # ---- 反応関数にもとづく配分 ----
+  - id: dorfman-steiner-1954
+    title: "Optimal Advertising and Optimal Quality"
+    short: "Dorfman & Steiner"
+    explainer: "dorfman-steiner-1954"
+    authors: "R. Dorfman, P. O. Steiner"
+    year: 1954
+    venue: "American Economic Review"
+    url: "https://www.jstor.org/stable/1807704"
+    code: ""
+    category: allocation
+    response: "需要の広告弾力性（凹を暗に仮定）"
+    method: "1階の条件（広告費と売上の比が弾力性の比に等しい）"
+    uncertainty: "なし"
+    eval: "理論"
+    note: "価格・広告費・品質を同時に決める独占企業で、広告費の売上に対する比が広告弾力性と価格弾力性の比に等しいという最適条件を与える。限界的な効果をそろえる配分の理論的な起源"
+    status: 査読つき
+    star: true
+  - id: doyle-saunders-1990
+    title: "Multiproduct Advertising Budgeting"
+    short: "Doyle & Saunders"
+    explainer: "doyle-saunders-1990"
+    authors: "P. Doyle, J. Saunders"
+    year: 1990
+    venue: "Marketing Science"
+    url: "https://doi.org/10.1287/mksc.9.2.97"
+    code: ""
+    category: allocation
+    response: "製品間の相互作用を含む対数線形（乗法型）"
+    method: "解析的な配分ルールの導出"
+    uncertainty: "なし"
+    eval: "実データ（欧州の大型雑貨チェーン）"
+    note: "製品の間の効果を含む対数線形の反応モデルから、製品とメディアへの広告の配分ルールを導く。従来のボトムアップの方法から切り替えれば、同じ広告予算で利益が4割近く増えると推計する"
+    status: 査読つき
+    star: true
+  - id: naik-raman-2003
+    title: "Understanding the Impact of Synergy in Multimedia Communications"
+    short: "Naik & Raman"
+    explainer: "naik-raman-2003"
+    groups: [naik]
+    authors: "P. A. Naik, K. Raman"
+    year: 2003
+    venue: "J. Marketing Research"
+    url: "https://doi.org/10.1509/jmkr.40.4.375.19385"
+    code: ""
+    category: allocation
+    response: "メディア間の交互作用を含む動的な反応（カルマンフィルタで推定）"
+    method: "最適な総額とメディアの配分の解析解"
+    uncertainty: "推定は状態空間モデル、配分は点推定"
+    eval: "実データ（Dockers の広告）、理論"
+    note: "テレビと印刷媒体の相乗効果を推定し、相乗効果があると総額を増やし、単独では効果の低いメディアにも配るべきことを示す。施策間の相互作用を含む配分の古典"
+    status: 査読つき
+    star: true
+  - id: naik-raman-winer-2005
+    title: "Planning Marketing-Mix Strategies in the Presence of Interaction Effects"
+    short: "Naik+ 交互作用"
+    explainer: "naik-raman-winer-2005"
+    groups: [naik]
+    authors: "P. A. Naik, K. Raman, R. S. Winer"
+    year: 2005
+    venue: "Marketing Science"
+    url: "https://doi.org/10.1287/mksc.1040.0083"
+    code: ""
+    category: allocation
+    response: "広告と販促の交互作用を含む動的な反応"
+    method: "N ブランドの微分ゲーム（戦略的な先読み）を差分化とニュートン法で解く。推定は連続・離散の状態空間モデルとカルマンフィルタ（最尤）"
+    uncertainty: "推定は状態空間モデル、配分は点推定"
+    eval: "実データ（洗剤5ブランド、84 週の家計パネル）"
+    note: "広告と販促の交互作用と競争を含めたマーケティング・ミックスの計画を示す。交互作用は Era 以外で負で、大きなブランドは広告が少なすぎ販促が多すぎ、小さなブランドはどちらも少なすぎる。交互作用が変わったときの配分の比の反応はブランドで非対称で、結論は定式化に依存しうるので実験での確認を勧める"
+    status: 査読つき
+    star: true
+  - id: fischer-2011
+    title: "Practice Prize Winner—Dynamic Marketing Budget Allocation Across Countries, Products, and Marketing Activities"
+    short: "Fischer+ Bayer"
+    explainer: "fischer-2011"
+    authors: "M. Fischer, S. Albers, N. Wagner, M. Frie"
+    year: 2011
+    venue: "Marketing Science"
+    url: "https://doi.org/10.1287/mksc.1100.0627"
+    code: ""
+    category: allocation
+    response: "製品の成長の曲線と、持ち越しのあるマーケティングのストックへの両対数の反応の積"
+    method: "利益率・前年の売上・成長の見込み・長期の弾力性（短期の弾力性 ÷ (r+1−持ち越し率)）の積に比例させて配り、繰り返して最適に近づけるヒューリスティック"
+    uncertainty: "なし（点推定）"
+    eval: "実データ（Bayer）"
+    note: "国・製品・施策の動的な予算配分を、利益率・売上・成長の見込み・長期の弾力性に比例させて配る実装しやすいルールで解き、シミュレーションでは最適値との差が 0.95% まで縮む。Bayer の 36製品・欧州5か国・6施策に使い、総額を変えずに5年間の割引利益が 55%（EUR 493 m）増えると推計する"
+    status: 査読つき
+    star: true
+  - id: albers-2012
+    title: "Optimizable and implementable aggregate response modeling for marketing decision support"
+    short: "Albers 2012"
+    explainer: "albers-2012"
+    authors: "S. Albers"
+    year: 2012
+    venue: "IJRM"
+    url: "https://doi.org/10.1016/j.ijresmar.2012.03.001"
+    code: ""
+    category: allocation
+    response: "集計した反応関数一般（関数形の選び方を論じる）"
+    method: "論考"
+    uncertainty: "関数形の選び方と内生性の扱いを論じる（定量的な不確実性の扱いはない）"
+    eval: "論考"
+    note: "関数形によって最適解が大きく変わりうるのに関数形の選び方がほとんど論じられないこと、推定法は当てはまりではなく後の最適化への使いやすさでシミュレーションで比べるべきことを主張し、表計算とヒューリスティックによる実装と弾力性の公表を勧める"
+    status: 査読つき
+    star: true
+  - id: alon-2012
+    title: "Optimizing Budget Allocation among Channels and Influencers"
+    short: "Alon+ チャネル"
+    explainer: "alon-2012"
+    authors: "N. Alon, I. Gamzu, M. Tennenholtz"
+    year: 2012
+    venue: "WWW 2012"
+    url: "https://doi.org/10.1145/2187836.2187888"
+    code: ""
+    category: allocation
+    response: "チャネルから顧客への影響の確率（二部グラフ。試行ごとの確率の並びは自由で、凹とは限らない）"
+    method: "部分的な列挙と貪欲法による近似アルゴリズム（チャネル側のモデルで 1−1/e、P≠NP のもとで最良）。顧客側のモデルは近似の難しさを示す"
+    uncertainty: "なし"
+    eval: "理論"
+    note: "広告のチャネル間の予算配分を、チャネルから顧客への影響の二部グラフで定式化する。チャネル側で確率が決まるモデルに 1−1/e の近似アルゴリズム（最良）を、顧客側で決まるモデルに近似の難しさと Ω(1/log B) のアルゴリズムを与える。数値実験はない"
+    status: 査読つき
+    star: true
+  - id: soma-2014
+    title: "Optimal Budget Allocation: Theoretical Guarantee and Efficient Algorithm"
+    short: "Soma+ 予算配分"
+    explainer: "soma-2014"
+    authors: "T. Soma, N. Kakimura, K. Inaba, K. Kawarabayashi"
+    year: 2014
+    venue: "ICML 2014"
+    url: "https://proceedings.mlr.press/v32/soma14.html"
+    code: ""
+    category: allocation
+    response: "チャネルから顧客への影響の確率（二部グラフ）"
+    method: "整数格子上の劣モジュラ最大化（貪欲法、近似保証）"
+    uncertainty: "なし"
+    eval: "理論、実データのグラフ（影響の確率は合成）と合成グラフ"
+    note: "Alon et al. (2012) の予算配分を一般化し、整数格子上の劣モジュラ性を使って (1−1/e) の近似を効率よく達成する"
+    status: 査読つき
+  - id: zhao-2019
+    title: "A Unified Framework for Marketing Budget Allocation"
+    short: "Zhao+ Alibaba"
+    explainer: "zhao-2019"
+    authors: "K. Zhao, J. Hua, L. Yan et al."
+    year: 2019
+    venue: "KDD 2019"
+    url: "https://arxiv.org/abs/1902.01128"
+    code: ""
+    category: allocation
+    response: "ロジットの需要曲線（市場の費用での弾力性をニューラルネットで予測する半ブラックボックスのモデル）"
+    method: "販売の割合について凸に書き換え、双対変数の二分探索（離散の価格は多肢選択ナップサック）"
+    uncertainty: "なし（点予測）"
+    eval: "実データ（Alibaba / Ele.me）"
+    note: "市場のセグメントごとの反応を半ブラックボックスのモデルで予測し、大規模な予算配分を解く。点予測を真値とみなす配分の典型例"
+    status: 査読つき
+    star: true
+  - id: huang-xu-lim-2024
+    title: "Marketing mix optimisation with practical constraints"
+    short: "Huang+ 実務制約"
+    explainer: "huang-xu-lim-2024"
+    preprint_year: 2021
+    authors: "H.-C. Huang, J. Xu, A. Lim"
+    year: 2024
+    venue: "Int. J. Operational Research"
+    url: "https://doi.org/10.1504/IJOR.2024.141330"
+    code: ""
+    category: allocation
+    response: "施策ごとに分離した凹の二次関数（過去のデータから推定）"
+    method: "混合整数二次計画（MIQP）をパースペクティブ再定式化で混合整数二次錐計画（MISOCP）に書き換え、Gurobi で解く"
+    uncertainty: "なし"
+    eval: "合成データ（2,835 問）、米国の食品小売の事例"
+    note: "支出を変えるなら一定幅以上、変える施策の数には上限、という実務の制約を整数変数で表した販促の配分（反応は分離した凹の二次関数）を、パースペクティブ再定式化で混合整数二次錐計画にして速く解く（arXiv 2101.03663）"
+    status: 査読つき
+  - id: kolsarici-2020
+    title: "The Anatomy of the Advertising Budget Decision: How Analytics and Heuristics Drive Sales Performance"
+    short: "Kolsarici+ 予算決定"
+    explainer: "kolsarici-2020"
+    groups: [naik]
+    authors: "C. Kolsarici, D. Vakratsas, P. A. Naik"
+    year: 2020
+    venue: "J. Marketing Research"
+    url: "https://smith.queensu.ca/centres/scotiabank/docs/kolsarici-et-al-2020.pdf"
+    code: ""
+    category: allocation
+    response: "持ち越しのある線形の売上の反応（広告の効果は時間で変わるランダムウォーク）"
+    method: "実際の予算を基礎の支出・適応的な実験・売上比率・競合対抗に分け、売上の反応と同時に状態空間モデル（カルマンフィルタ、最尤法）で推定する"
+    uncertainty: "効果が不確実なほど実験的な支出が増えることを推定する"
+    eval: "実データ（米国の8ブランド：ビール4、ヨーグルト2、ハイブリッド車2）"
+    note: "実務の広告予算が分析と経験則（売上比率や競合への対抗）の組み合わせでどう決まり、それが売上にどう効くかを推定する。経営者は効果が不確実なほど実験的な支出を増やすことを示す"
+    status: 査読つき
+
+  # ---- 推定誤差と過大評価 ----
+  - id: holthausen-assmus-1982
+    title: "Advertising Budget Allocation under Uncertainty"
+    short: "Holthausen & Assmus"
+    explainer: "holthausen-assmus-1982"
+    authors: "D. M. Holthausen Jr., G. Assmus"
+    year: 1982
+    venue: "Management Science"
+    url: "https://doi.org/10.1287/mnsc.28.5.487"
+    code: ""
+    category: bias
+    response: "地域ごとの確率的な売上反応"
+    method: "期待利益と分散の効率的フロンティア"
+    uncertainty: "反応の確率分布、リスク回避"
+    eval: "理論、数値例"
+    note: "期待される反応だけで配分するとリスクが大きいとして、期待利益と分散のトレードオフを効率的フロンティアとして示し、経営者に選ばせる。リスクを考える配分の源流"
+    status: 査読つき
+    star: true
+  - id: aykac-1989
+    title: "Estimation Uncertainty and Optimal Advertising Decisions"
+    short: "Aykac+ 推定誤差"
+    explainer: "aykac-1989"
+    authors: "A. Aykac, M. Corstjens, D. Gautschi, I. Horowitz"
+    year: 1989
+    venue: "Management Science"
+    url: "https://doi.org/10.1287/mnsc.35.1.42"
+    code: ""
+    category: bias
+    response: "回帰で推定した広告の反応関数"
+    method: "推定量の分布を入れた期待利益の最大化"
+    uncertainty: "パラメータの推定量の分布"
+    eval: "理論"
+    note: "真のパラメータの代わりに推定値を入れて広告の支出を決めると、一般に最適にならないことを示す。推定値を真値とみなす配分の問題を最も早く定式化した研究の一つ"
+    status: 査読つき
+  - id: smith-winkler-2006
+    title: "The Optimizer's Curse: Skepticism and Postdecision Surprise in Decision Analysis"
+    short: "Optimizer's curse"
+    explainer: "smith-winkler-2006"
+    authors: "J. E. Smith, R. L. Winkler"
+    year: 2006
+    venue: "Management Science"
+    url: "https://doi.org/10.1287/mnsc.1050.0451"
+    code: ""
+    category: bias
+    response: "一般（選択肢ごとの価値の推定値）"
+    method: "推定値が最大の選択肢を選ぶ、ベイズの縮小で補正する"
+    uncertainty: "推定誤差を事前分布で扱うベイズ的な補正"
+    eval: "理論、数値例、Kodak の38件の決定分析を使ったシミュレーション"
+    note: "推定値が不偏でも、推定値が最大の選択肢を選ぶと実現値は推定を下回る（決定後に失望する）ことを示し、ベイズの縮小で補正する。推定したカーブで最適化した配分の収益が過大に見積もられる現象の基礎"
+    status: 査読つき
+    star: true
+  - id: ppo
+    title: "Optimization Beyond Prediction: Prescriptive Price Optimization"
+    short: "PPO"
+    explainer: "ppo"
+    preprint_year: 2016
+    groups: [nec]
+    authors: "S. Ito, R. Fujimaki"
+    year: 2017
+    venue: "KDD 2017"
+    url: "https://arxiv.org/abs/1605.05422"
+    code: ""
+    category: bias
+    response: "複数商品の需要の回帰（交差効果を含む）"
+    method: "二値二次計画（SDP 緩和）"
+    uncertainty: "なし（点推定）"
+    eval: "合成データ、小売の実データ"
+    note: "機械学習で推定した需要の予測式から収益を最大にする価格を求める処方的価格最適化を提案する。推定した係数を真値とみなす点が、後続の頑健化と偏りの補正の出発点になる。価格最適化の文献リストにも載せている"
+    status: 査読つき
+    star: true
+  - id: ito-2018
+    title: "Unbiased Objective Estimation in Predictive Optimization"
+    short: "Ito 不偏推定"
+    explainer: "ito-2018"
+    groups: [nec]
+    authors: "S. Ito, A. Yabe, R. Fujimaki"
+    year: 2018
+    venue: "ICML 2018"
+    url: "https://proceedings.mlr.press/v80/ito18a.html"
+    code: ""
+    category: bias
+    response: "機械学習で推定した目的関数（価格最適化の需要の回帰など）"
+    method: "交差検証に似た補正、パラメータの摂動による補正"
+    uncertainty: "推定量の揺らぎによる楽観的な偏りを漸近的に除く"
+    eval: "合成データ、実データ"
+    note: "推定した目的関数を最大にした解の価値は、同じデータで評価すると過大に見積もられることを示し、その偏りを漸近的に除く推定法を提案する"
+    status: 査読つき
+    star: true
+  - id: gupta-2024
+    title: "Debiasing In-Sample Policy Performance for Small-Data, Large-Scale Optimization"
+    short: "Gupta+ 偏り補正"
+    explainer: "gupta-2024"
+    preprint_year: 2021
+    authors: "V. Gupta, M. Huang, P. Rusmevichientong"
+    year: 2024
+    venue: "Operations Research"
+    url: "https://doi.org/10.1287/opre.2022.2377"
+    code: ""
+    category: bias
+    response: "一般（推定したパラメータをもつ線形・凸の最適化）"
+    method: "標本内の性能の偏りを補正する推定量"
+    uncertainty: "推定誤差による楽観的な偏りを補正する"
+    eval: "理論、合成データ、実データ"
+    note: "データが少なく問題が大きい設定で、データから決めた方策の標本内の性能がどれだけ楽観的かを推定して補正する"
+    status: 査読つき
+  - id: pathak-2026
+    title: "Auditing Marketing Budget Allocation with Hindsight Regret"
+    short: "Pathak+ 後悔"
+    explainer: "pathak-2026"
+    authors: "N. Pathak, O. Jeunen, E. Lambert"
+    year: 2026
+    venue: "arXiv"
+    url: "https://arxiv.org/abs/2604.25977"
+    code: ""
+    category: bias
+    response: "飽和曲線 a(1−e^{−bs}) ＋ガウス過程の残差・不均一な雑音（時期ごと）"
+    method: "前の時期から ±δ に変更を抑えた事後の最善の配分を求め、後悔をモンテカルロで分布にする"
+    uncertainty: "反応曲線の事後分布"
+    eval: "実データ（8 ポートフォリオ × 8 期間の配分ログ）"
+    note: "推定した反応曲線の不確実性を配分の評価まで伝え、後から見た後悔の分布で配分を監査する。中程度の配分の変更で利得の大半が得られ、大きく動かすほど信頼性が下がると報告する"
+    status: プレプリント
+
+  # ---- 頑健な予算配分 ----
+  - id: robust-qp
+    title: "Robust Quadratic Programming for Price Optimization"
+    short: "Robust QP"
+    explainer: "robust-qp"
+    groups: [nec]
+    authors: "A. Yabe, S. Ito, R. Fujimaki"
+    year: 2017
+    venue: "IJCAI 2017"
+    url: "https://www.ijcai.org/proceedings/2017/648"
+    code: ""
+    category: robust
+    response: "価格の線形回帰による需要（交差効果を含む）、収益は価格の二次式"
+    method: "頑健な二次計画"
+    uncertainty: "回帰係数の推定誤差を行列正規分布で表し、そこから不確実性集合を作る"
+    eval: "合成データ、実データ"
+    note: "機械学習で推定した需要の係数を真値とみなす価格最適化の危うさを、係数の推定誤差の分布から作った不確実性集合で頑健にする。推定した反応関数の係数の平均と共分散から集合を作って頑健な配分を解く方法に最も近い先行研究"
+    status: 査読つき
+    star: true
+  - id: staib-jegelka-2017
+    title: "Robust Budget Allocation via Continuous Submodular Functions"
+    short: "Staib & Jegelka"
+    explainer: "staib-jegelka-2017"
+    authors: "M. Staib, S. Jegelka"
+    year: 2017
+    venue: "ICML 2017"
+    url: "https://proceedings.mlr.press/v70/staib17a.html"
+    code: ""
+    category: robust
+    response: "チャネルごとの影響の確率（二部グラフ、凹な飽和）"
+    method: "鞍点問題を連続劣モジュラ関数の最小化に帰着する"
+    uncertainty: "ベータ事後分布から作ったパラメータの信頼集合（楕円体・D ノルム）の上の最悪の場合"
+    eval: "理論、合成データ、実データ"
+    note: "チャネル間の予算配分で影響の確率が正確に分からない状況を、パラメータを動かす敵対者のいる頑健な問題として厳密に解く"
+    status: 査読つき
+  - id: uehara-2024
+    title: "Robust portfolio optimization model for electronic coupon allocation"
+    short: "Uehara+ クーポン"
+    explainer: "uehara-2024"
+    groups: [tsukuba]
+    authors: "Y. Uehara, N. Nishimura, Y. Li et al."
+    year: 2024
+    venue: "AAAI 2024 Workshop"
+    url: "https://arxiv.org/abs/2405.12865"
+    code: ""
+    category: robust
+    response: "S-learner（LightGBM）で推定したセグメントとクーポンごとの効果（線形）"
+    method: "頑健なポートフォリオ最適化（線形計画）"
+    uncertainty: "推定値から標準誤差の定数倍を引いた区間と、Bertsimas–Sim の予算 Γ"
+    eval: "実データ（メルカリ、約62万人）"
+    note: "推定した施策の効果の標準誤差から不確実性集合を作り、クーポンの予算を頑健に配分する。集合の大きさ（倍率と Γ）は実験で調整しており、較正による保証はない"
+    status: ワークショップ
+  - id: inokuma-2025
+    title: "Estimating profitable price bounds for prescriptive price optimization"
+    short: "Inokuma+ 価格範囲"
+    explainer: "inokuma-2025"
+    groups: [tsukuba]
+    authors: "M. Inokuma, S. Ikeda, Y. Takano"
+    year: 2025
+    venue: "arXiv"
+    url: "https://arxiv.org/abs/2508.15248"
+    code: ""
+    category: robust
+    response: "需要の回帰モデル（処方的価格最適化）"
+    method: "ブートストラップ、交差検証と Nelder–Mead による上下限の最適化"
+    uncertainty: "ブートストラップで最適価格のばらつきを測り、交差検証で標本外の収益を推定する（楽観的な偏りを避ける）"
+    eval: "合成データ"
+    note: "価格の上限と下限の制約を、利益が出るようにデータから決める方法を提案する。過去の実績の±何%のような恣意的な範囲の制約を、データで決めた範囲に置き換える発想"
+    status: プレプリント
+  - id: sedlarova-2025
+    title: "A robust optimization approach to budget optimization in online marketing campaigns"
+    short: "Sedlářová+ Γ頑健"
+    explainer: "sedlarova-2025"
+    authors: "T. Sedlářová Nehézová, R. Kvasnička, H. Brožová, R. Hlavatý, L. Kvasničková Stanislavská"
+    year: 2025
+    venue: "CEJOR"
+    url: "https://doi.org/10.1007/s10100-025-00984-x"
+    code: ""
+    category: robust
+    response: "キャンペーンごとの線形のコンバージョン係数"
+    method: "頑健な線形計画（Bertsimas–Sim の予算 Γ）"
+    uncertainty: "係数の対称な区間（幅は履歴データの信頼区間か、専門家の言葉の評価を三角ファジィ数にして決める）と予算 Γ"
+    eval: "実データ（大学の学生募集の広告）"
+    note: "コンバージョン係数の不確実性に対して Γ で頑健にした線形計画で広告の予算を配る。区間の幅は専門家の判断などで決めている"
+    status: 査読つき
+
+  # ---- 頑健最適化の道具 ----
+  - id: ben-tal-nemirovski-1998
+    title: "Robust Convex Optimization"
+    short: "Ben-Tal & Nemirovski"
+    explainer: "ben-tal-nemirovski-1998"
+    authors: "A. Ben-Tal, A. Nemirovski"
+    year: 1998
+    venue: "Math. Oper. Res."
+    url: "https://doi.org/10.1287/moor.23.4.769"
+    code: ""
+    category: rotools
+    response: "なし（一般の凸制約、二次制約）"
+    method: "ロバスト対応問題を SOCP・SDP に書き換える"
+    uncertainty: "楕円体の不確実性集合"
+    eval: "理論"
+    note: "楕円体の不確実性をもつ凸二次制約のロバスト対応問題がちょうど SDP になることを示し、楕円体の共通部分では NP 困難になることも示す。複数の集合の共通部分を扱うときに緩和が要る理由になる"
+    status: 査読つき
+    star: true
+  - id: el-ghaoui-1998
+    title: "Robust Solutions to Uncertain Semidefinite Programs"
+    short: "El Ghaoui+ ロバストSDP"
+    explainer: "el-ghaoui-1998"
+    authors: "L. El Ghaoui, F. Oustry, H. Lebret"
+    year: 1998
+    venue: "SIAM J. Optim."
+    url: "https://doi.org/10.1137/S1052623496305717"
+    code: ""
+    category: rotools
+    response: "なし"
+    method: "S 補題（S-procedure）による SDP への書き換え"
+    uncertainty: "行列の値をとる有界な不確実性"
+    eval: "理論"
+    note: "データが不確実な SDP の頑健な解を、S 手続きで SDP として求める枠組みを与える。構造のない摂動ではちょうど SDP になり、構造のある摂動では保守的な SDP（一般には NP 困難）になる。行列の不確実性をもつ制約を SDP にする基本の道具"
+    status: 査読つき
+    star: true
+  - id: lasserre-2001
+    title: "Global Optimization with Polynomials and the Problem of Moments"
+    short: "Lasserre"
+    explainer: "lasserre-2001"
+    authors: "J. B. Lasserre"
+    year: 2001
+    venue: "SIAM J. Optim."
+    url: "https://doi.org/10.1137/S1052623400366802"
+    code: ""
+    category: rotools
+    response: "なし（多項式）"
+    method: "モーメント緩和と SOS の SDP 階層"
+    uncertainty: "なし"
+    eval: "理論"
+    note: "多項式の最適化を、モーメント問題と SOS の互いに双対な SDP の階層で解く。Parrilo (2003) と並ぶ SOS 緩和の原典"
+    status: 査読つき
+  - id: parrilo-2003
+    title: "Semidefinite Programming Relaxations for Semialgebraic Problems"
+    short: "Parrilo SOS"
+    explainer: "parrilo-2003"
+    authors: "P. A. Parrilo"
+    year: 2003
+    venue: "Math. Program."
+    url: "https://doi.org/10.1007/s10107-003-0387-5"
+    code: ""
+    category: rotools
+    response: "なし（多項式）"
+    method: "Positivstellensatz にもとづく SOS の証明を SDP で探す"
+    uncertainty: "なし（無限個の非負性の制約を SOS 条件に置き換える道具）"
+    eval: "理論"
+    note: "多項式が非負であるという無限個の制約を SOS 条件に置き換え、SDP で解く階層を与える。半無限の頑健な制約を SOS 条件に帰着するときの基本の道具"
+    preprint_year: 2001
+    status: 査読つき
+  - id: goldfarb-iyengar-2003
+    title: "Robust Portfolio Selection Problems"
+    short: "Goldfarb & Iyengar"
+    explainer: "goldfarb-iyengar-2003"
+    authors: "D. Goldfarb, G. Iyengar"
+    year: 2003
+    venue: "Math. Oper. Res."
+    url: "https://dblp.org/rec/journals/mor/GoldfarbI03.html"
+    code: ""
+    category: rotools
+    response: "因子モデル（線形回帰）で推定した収益の平均と共分散"
+    method: "SOCP への帰着"
+    uncertainty: "回帰係数の信頼領域から作る楕円体の不確実性集合"
+    eval: "理論、実データ（株式）"
+    note: "回帰で推定した因子モデルの係数の信頼領域を楕円体の不確実性集合にし、頑健なポートフォリオ選択を SOCP で解く。推定係数の統計的な信頼領域を集合にする手順は、予算配分にもそのまま使える"
+    status: 査読つき
+    star: true
+  - id: delage-ye-2010
+    title: "Distributionally Robust Optimization Under Moment Uncertainty with Application to Data-Driven Problems"
+    short: "Delage & Ye"
+    explainer: "delage-ye-2010"
+    groups: [delage]
+    authors: "E. Delage, Y. Ye"
+    year: 2010
+    venue: "Operations Research"
+    url: "https://doi.org/10.1287/opre.1090.0741"
+    code: ""
+    category: rotools
+    response: "なし（広いクラスの費用関数）"
+    method: "SDP の双対による多項式時間の解法"
+    uncertainty: "平均と共分散が推定値の近くにある分布の集合（データから信頼度つきで作る）"
+    eval: "理論、数値例（ポートフォリオ）"
+    note: "平均と共分散の推定誤差を含む分布の集合を作り、その大きさをデータから有限標本の確率保証つきで決める。係数の平均と共分散から集合を作る方法の分布ロバスト版"
+    status: 査読つき
+    star: true
+  - id: gally-2018
+    title: "A Framework for Solving Mixed-Integer Semidefinite Programs"
+    short: "SCIP-SDP"
+    explainer: "gally-2018"
+    preprint_year: 2016
+    authors: "T. Gally, M. E. Pfetsch, S. Ulbrich"
+    year: 2018
+    venue: "Optim. Methods Softw."
+    url: "https://doi.org/10.1080/10556788.2017.1322081"
+    code: "https://www.opt.tu-darmstadt.de/scipsdp"
+    category: rotools
+    response: "なし"
+    method: "SDP 緩和を使う分枝限定法（SCIP-SDP）"
+    uncertainty: "なし"
+    eval: "ベンチマーク（3つの応用の 194 問）"
+    note: "整数変数をもつ SDP を分枝限定法で解く枠組みと実装 SCIP-SDP を示す。実務の制約（整数・論理の条件）を入れた頑健な配分を混合整数 SDP として解くときの汎用のソルバー"
+    status: 査読つき
+
+  # ---- 不確実性集合の較正 ----
+  - id: campi-garatti-2008
+    title: "The Exact Feasibility of Randomized Solutions of Uncertain Convex Programs"
+    short: "Campi & Garatti"
+    explainer: "campi-garatti-2008"
+    authors: "M. C. Campi, S. Garatti"
+    year: 2008
+    venue: "SIAM J. Optim."
+    url: "https://hdl.handle.net/11311/512601"
+    code: ""
+    category: calib
+    response: "なし"
+    method: "標本のシナリオで制約を課す凸計画"
+    uncertainty: "制約の違反確率を分布によらず厳密に評価する"
+    eval: "理論"
+    note: "標本の数と決定変数の次元から、シナリオで解いた解の制約違反確率の分布を、分布によらず厳密に与える。分布によらない違反率の保証の、集合を作らない方法"
+    status: 査読つき
+    star: true
+  - id: bgk-2018
+    title: "Data-Driven Robust Optimization"
+    short: "Bertsimas+ DDRO"
+    explainer: "bgk-2018"
+    preprint_year: 2013
+    authors: "D. Bertsimas, V. Gupta, N. Kallus"
+    year: 2018
+    venue: "Math. Program."
+    url: "https://doi.org/10.1007/s10107-017-1125-8"
+    code: ""
+    category: calib
+    response: "なし"
+    method: "仮説検定から不確実性集合を作り、ロバスト対応問題を解く"
+    uncertainty: "統計的な仮説検定にもとづく集合（有限標本の確率保証）"
+    eval: "理論、合成データ（ポートフォリオ、待ち行列）"
+    note: "データと仮説検定から不確実性集合を作り、解が高い確率で制約を満たすことを有限標本で保証する。集合の大きさをデータで決めて確率保証を与える古典的な枠組み"
+    status: 査読つき
+    star: true
+  - id: hong-2021
+    title: "Learning-Based Robust Optimization: Procedures and Statistical Guarantees"
+    short: "Hong+ 学習ベースRO"
+    explainer: "hong-2021"
+    preprint_year: 2017
+    authors: "L. J. Hong, Z. Huang, H. Lam"
+    year: 2021
+    venue: "Management Science"
+    url: "https://doi.org/10.1287/mnsc.2020.3640"
+    code: ""
+    category: calib
+    response: "なし"
+    method: "データを学習用と較正用に分け、集合の形と大きさを別々に決める"
+    uncertainty: "学習した形（楕円体など）の集合を、較正データの分位点で拡大縮小する"
+    eval: "理論、数値実験"
+    note: "集合の形を一部のデータで学習し、大きさを残りのデータの順序統計量で決めて、分布によらず有限標本で制約違反率を保証する。較正データで集合の大きさを決める手順の直接の元"
+    status: 査読つき
+  - id: johnstone-cox-2021
+    title: "Conformal Uncertainty Sets for Robust Optimization"
+    short: "Johnstone & Cox"
+    explainer: "johnstone-cox-2021"
+    authors: "C. Johnstone, B. Cox"
+    year: 2021
+    venue: "COPA 2021"
+    url: "https://proceedings.mlr.press/v152/johnstone21a.html"
+    code: ""
+    category: calib
+    response: "なし（多次元の不確実なパラメータ）"
+    method: "マハラノビス距離を非適合度にした conformal 予測"
+    uncertainty: "conformal 予測で較正した楕円体の集合（有限標本の被覆保証）"
+    eval: "数値実験（シミュレーション）"
+    note: "楕円体（マハラノビス距離）の集合の半径を分割 conformal 予測で較正し、頑健な最適化に使う。被覆は名目に近づいたが、最悪の場合のコストは正規分布を仮定した楕円と同程度だった。楕円体の集合の大きさを較正データで決める方法に最も近い"
+    status: 査読つき
+  - id: chenreddy-2022
+    title: "Data-Driven Conditional Robust Optimization"
+    short: "Chenreddy+ 条件付きRO"
+    explainer: "chenreddy-2022"
+    groups: [delage]
+    authors: "A. Chenreddy, N. Bandi, E. Delage"
+    year: 2022
+    venue: "NeurIPS 2022"
+    url: "https://proceedings.neurips.cc/paper_files/paper/2022/hash/3df874367ce2c43891aab1ab23ae6959-Abstract.html"
+    code: ""
+    category: calib
+    response: "特徴量に依存する不確実なパラメータ"
+    method: "深層クラスタリング（DCC）と、クラスタの割当と一クラス分類を一緒に学ぶ IDCC で文脈ごとの集合を作る"
+    uncertainty: "特徴量で条件づけた不確実性集合"
+    eval: "合成データ、実データ（米国株70銘柄のポートフォリオ）"
+    note: "特徴量（文脈）に応じて不確実性集合を変える条件付きの頑健最適化を提案する。文脈で係数が変わる反応関数の集合の作り方の参考になる"
+    status: 査読つき
+    star: true
+  - id: sun-2023
+    title: "Predict-then-Calibrate: A New Perspective of Robust Contextual LP"
+    short: "Predict-then-Calibrate"
+    explainer: "sun-2023"
+    authors: "C. Sun, L. Liu, X. Li"
+    year: 2023
+    venue: "NeurIPS 2023"
+    url: "https://arxiv.org/abs/2305.15686"
+    code: ""
+    category: calib
+    response: "任意の機械学習モデルで予測した線形の目的関数の係数"
+    method: "予測と較正を分けて、頑健な LP・分布ロバストな LP を解く"
+    uncertainty: "別のデータで較正した不確実性集合（モデルによらない保証）"
+    eval: "理論、数値実験"
+    note: "予測モデルは自由に学習し、別のデータで不確実性を較正してから頑健に最適化する。機械学習で推定した係数に較正データで大きさを決めた集合を組み合わせる構図"
+    status: 査読つき
+  - id: patel-2024
+    title: "Conformal Contextual Robust Optimization"
+    short: "Patel+ CPO"
+    explainer: "patel-2024"
+    preprint_year: 2023
+    authors: "Y. P. Patel, S. Rayan, A. Tewari"
+    year: 2024
+    venue: "AISTATS 2024"
+    url: "https://proceedings.mlr.press/v238/patel24a.html"
+    code: "https://github.com/yashpatel5400/csi"
+    category: calib
+    response: "生成モデルなどで予測した、文脈に依存する不確実なパラメータ"
+    method: "conformal 予測の領域の上の頑健な最適化"
+    uncertainty: "conformal 予測で較正した文脈ごとの集合（凸でなくてもよい）"
+    eval: "理論、数値実験（SBI ベンチマーク、マンハッタンの経路選択）"
+    note: "文脈ごとの予測領域を conformal 予測で較正し、その上で最悪の場合を最適化する"
+    status: 査読つき
+  - id: bertsimas-kallus-2020
+    title: "From Predictive to Prescriptive Analytics"
+    short: "Bertsimas & Kallus"
+    explainer: "bertsimas-kallus-2020"
+    preprint_year: 2014
+    authors: "D. Bertsimas, N. Kallus"
+    year: 2020
+    venue: "Management Science"
+    url: "https://doi.org/10.1287/mnsc.2018.3253"
+    code: ""
+    category: calib
+    response: "特徴量に依存する不確実なパラメータ（ノンパラメトリックな重み）"
+    method: "kNN・木・カーネルなどの重みつき標本平均近似"
+    uncertainty: "経験分布の重みづけ（漸近最適性）"
+    eval: "理論、合成データ、実データ（メディア流通企業の在庫）"
+    note: "機械学習の重みで条件付きの期待コストを近似して決定する処方的分析の枠組みを示す。文脈に依存する推定と最適化をつなぐ基本の文献"
+    status: 査読つき
+    star: true
+  - id: spo
+    title: "Smart \"Predict, then Optimize\""
+    short: "SPO"
+    explainer: "spo"
+    preprint_year: 2017
+    authors: "A. N. Elmachtoub, P. Grigas"
+    year: 2022
+    venue: "Management Science"
+    url: "https://doi.org/10.1287/mnsc.2020.3922"
+    code: ""
+    category: calib
+    response: "線形の目的関数の係数を予測する回帰モデル"
+    method: "SPO 損失とその凸な代理 SPO+ で予測モデルを学習する"
+    uncertainty: "推定誤差ではなく決定の後悔で学習する（点推定）"
+    eval: "理論、合成データ"
+    note: "予測誤差ではなく、下流の最適化での損失（後悔）で予測モデルを学習する。推定と最適化を結びつける方法で、頑健化とは別の対処"
+    status: 査読つき
+    star: true
+
+  # ---- 学習しながら配分 ----
+  - id: nuara-2018
+    title: "A Combinatorial-Bandit Algorithm for the Online Joint Bid/Budget Optimization of Pay-per-Click Advertising Campaigns"
+    short: "Nuara+ 2018"
+    explainer: "nuara-2018"
+    groups: [polimi]
+    authors: "A. Nuara, F. Trovò, N. Gatti, M. Restelli"
+    year: 2018
+    venue: "AAAI 2018"
+    url: "https://ojs.aaai.org/index.php/AAAI/article/view/11888"
+    code: ""
+    category: online
+    response: "入札額と予算からクリック数への関数（ガウス過程で推定）"
+    method: "トンプソン抽出・Bayes-UCB と多肢選択ナップサック（動的計画法）"
+    uncertainty: "ガウス過程の事後分布の信用区間を探索に使う"
+    eval: "合成データ（Yahoo! Webscope A3）、実データ（イタリアのローン商品の広告、120日）"
+    note: "サブキャンペーンごとの反応曲線をガウス過程で学びながら、入札額と日予算を同時に決める組合せバンディットを提案する"
+    status: 査読つき
+    star: true
+  - id: nuara-2022
+    title: "Online Joint Bid/Daily Budget Optimization of Internet Advertising Campaigns"
+    short: "Nuara+ 2022"
+    explainer: "nuara-2022"
+    preprint_year: 2020
+    groups: [polimi]
+    authors: "A. Nuara, F. Trovò, N. Gatti, M. Restelli"
+    year: 2022
+    venue: "Artificial Intelligence"
+    url: "https://arxiv.org/abs/2003.01452"
+    code: ""
+    category: online
+    response: "入札額と予算からクリック・価値への関数（ガウス過程で推定）"
+    method: "組合せバンディット（GP-UCB・トンプソン抽出）、regret の上界"
+    uncertainty: "ガウス過程の事後分布"
+    eval: "理論、合成データ、実データ"
+    note: "AAAI 2018 の版を広げ、regret の理論保証と実際のキャンペーンでの評価を加える"
+    status: 査読つき
+  - id: gangopadhyay-2025
+    title: "Adaptive Budget Optimization for Multichannel Advertising Using Combinatorial Bandits"
+    short: "Gangopadhyay+"
+    explainer: "gangopadhyay-2025"
+    authors: "B. Gangopadhyay, Z. Wang, A. S. Chiappa, S. Takamatsu"
+    year: 2025
+    venue: "arXiv"
+    url: "https://arxiv.org/abs/2502.02920"
+    code: "https://github.com/sony/ABA"
+    category: online
+    response: "予算からクリックへのガウス過程（飽和する平均関数）"
+    method: "UCB と多肢選択ナップサック（動的計画法）、変化点の検出"
+    uncertainty: "ガウス過程の事後分布"
+    eval: "実ログから作ったシミュレータ（5つの商品グループ）、Criteo のデータ"
+    note: "平均0のガウス過程では低い予算の探索に偏る問題を飽和する平均関数で補い、効率の変化に変化点の検出で追従する。効率が日々変わるダイレクト施策の配分に関係する"
+    status: プレプリント
+
+  # ---- MMMと反応曲線の推定 ----
+  - id: jin-2017
+    title: "Bayesian Methods for Media Mix Modeling with Carryover and Shape Effects"
+    short: "Jin+ Hill MMM"
+    explainer: "jin-2017"
+    groups: [google]
+    authors: "Y. Jin, Y. Wang, Y. Sun, D. Chan, J. Koehler"
+    year: 2017
+    venue: "Google 技術報告"
+    url: "https://research.google/pubs/pub46001/"
+    code: ""
+    category: mmm
+    response: "Hill（S字にもなる）とアドストック"
+    method: "MCMC によるベイズ推定、事後分布から ROI・限界 ROI・最適な配分を計算する"
+    uncertainty: "ベイズの事後分布。最適な配分のばらつきを評価する"
+    eval: "シミュレーション、実データ（シャンプーの広告主、約2.5年の週次）"
+    note: "Hill 関数による形状効果とアドストックを入れたベイズの MMM を提案する。パラメータの推定誤差のせいで最適なメディアミックスが大きくばらつくことを示しており、推定したカーブを真値とみなす配分の危うさの出発点になる"
+    status: ""
+    star: true
+  - id: chan-perry-2017
+    title: "Challenges and Opportunities in Media Mix Modeling"
+    short: "Chan & Perry"
+    explainer: "chan-perry-2017"
+    groups: [google]
+    authors: "D. Chan, M. Perry"
+    year: 2017
+    venue: "Google 技術報告"
+    url: "https://research.google/pubs/pub45998/"
+    code: ""
+    category: mmm
+    response: "MMM の回帰一般"
+    method: "論考（データの少なさ、入力の相関、選択バイアス、モデル選択の不確かさ）"
+    uncertainty: "推定の信頼性を定性的に論じる"
+    eval: "論考"
+    note: "MMM が予算配分の問いに信頼できる答えを出しにくい理由（データの少なさ、入力の相関、範囲の狭さ、選択バイアス、モデル選択の不確かさ）を整理し、同じくらい当てはまる5つのモデルが配分で食い違う例を示す"
+    status: ""
+    star: true
+  - id: sun-2017
+    title: "Geo-level Bayesian Hierarchical Media Mix Modeling"
+    short: "Sun+ 地域階層"
+    explainer: "sun-2017"
+    groups: [google]
+    authors: "Y. Sun, Y. Wang, Y. Jin et al."
+    year: 2017
+    venue: "Google 技術報告"
+    url: "https://research.google/pubs/pub46000/"
+    code: ""
+    category: mmm
+    response: "Hill とアドストック（地域の階層）"
+    method: "階層ベイズ推定"
+    uncertainty: "ベイズの事後分布（信用区間が狭くなる）"
+    eval: "シミュレーション、実データ（自動車12ブランド、米国18地域、月次2年）"
+    note: "地域別のデータを階層ベイズで使い、全国のデータだけより狭い信用区間と小さい偏りを得て、根拠の弱い配分の変更を避ける"
+    status: ""
+    star: true
+  - id: zhang-rf-2023
+    title: "Bayesian Hierarchical Media Mix Model Incorporating Reach and Frequency Data"
+    short: "Zhang+ R&F"
+    explainer: "zhang-rf-2023"
+    groups: [google]
+    authors: "Y. Zhang, M. Wurm, A. Wakim et al."
+    year: 2023
+    venue: "Google 技術報告"
+    url: "https://research.google/pubs/bayesian-hierarchical-media-mix-model-incorporating-reach-and-frequency-data/"
+    code: ""
+    category: mmm
+    response: "リーチと、フリークエンシーの Hill の反応"
+    method: "地域階層のベイズ推定、最適なフリークエンシーの計算"
+    uncertainty: "ベイズの事後分布"
+    eval: "シミュレーション"
+    note: "インプレッションをリーチとフリークエンシーに分けて地域階層の MMM に入れ、最適なフリークエンシーを推奨する"
+    status: ""
+  - id: robyn-2024
+    title: "Packaging Up Media Mix Modeling: An Introduction to Robyn's Open-Source Approach"
+    short: "Robyn"
+    explainer: "robyn-2024"
+    authors: "J. Runge, I. Skokan, G. Zhou, K. Pauwels"
+    year: 2024
+    venue: "arXiv"
+    url: "https://arxiv.org/abs/2403.14674"
+    code: "https://github.com/facebookexperimental/Robyn"
+    category: mmm
+    response: "Hill（S字にもなる）と幾何・Weibull のアドストック、リッジ回帰"
+    method: "多目的の進化計算でハイパーパラメータを選び、チャネルごとの上下限つきの非線形計画（AUGLAG・SLSQP）で配分する"
+    uncertainty: "パレート最適なモデルの中から人が選ぶ。配分は点推定"
+    eval: "デモ用データでの手順、6つの事例"
+    note: "Meta のオープンソースの MMM、Robyn の推定・モデル選択・予算配分を説明する。配分ではチャネルごとの上下限（手順の例では 0.7 と 1.2〜1.5）を与える設計で、範囲の制約を使う実務の典型"
+    status: プレプリント
+  - id: ravid-2025
+    title: "Marketing Mix Modeling in Lemonade"
+    short: "Lemonade MMM"
+    explainer: "ravid-2025"
+    authors: "R. Ravid"
+    year: 2025
+    venue: "arXiv"
+    url: "https://arxiv.org/abs/2501.01276"
+    code: ""
+    category: mmm
+    response: "飽和とアドストック、時変係数（KTR）"
+    method: "ベイズの MMM（PyMC-Marketing と KTR 型の層の2段階）と、元の予算からの変化に上限（例：20%）を付けた SLSQP による配分"
+    uncertainty: "推定はベイズ。配分には不確実性を入れない"
+    eval: "合成データ（2チャネル、週次約2.5年）"
+    note: "保険会社 Lemonade での MMM の構成の報告。PyMC-Marketing で飽和とキャリーオーバーを、KTR 型の層で時間で変わる係数を推定する2段階のベイズ推定だが、配分は点の予測と元の予算からの変化の上限（例として20%）つきの SLSQP で行っており、実務の経験則の具体例になる。検証は合成データのみ"
+    status: プレプリント
+
+  # ---- 時変の効果 ----
+  - id: hastie-tibshirani-1993
+    title: "Varying-Coefficient Models"
+    short: "可変係数モデル"
+    explainer: "hastie-tibshirani-1993"
+    authors: "T. Hastie, R. Tibshirani"
+    year: 1993
+    venue: "JRSS-B"
+    url: "https://doi.org/10.1111/j.2517-6161.1993.tb01939.x"
+    code: ""
+    category: timevar
+    response: "係数が時間などの滑らかな関数になる線形モデル"
+    method: "係数を滑らかな関数として柔軟に推定する一般的なアルゴリズム"
+    uncertainty: "なし"
+    eval: "理論、実データの例"
+    note: "係数を時間などの関数として推定する枠組みを与える。期間を区切ったり古いデータの重みを下げたりする回帰は、各時点の係数を局所的に平滑化して推定していることにあたる"
+    status: 査読つき
+  - id: naik-1998
+    title: "Planning Media Schedules in the Presence of Dynamic Advertising Quality"
+    short: "Naik+ 広告品質"
+    explainer: "naik-1998"
+    groups: [naik, zs]
+    authors: "P. A. Naik, M. K. Mantrala, A. G. Sawyer"
+    year: 1998
+    venue: "Marketing Science"
+    url: "https://doi.org/10.1287/mksc.17.3.214"
+    code: ""
+    category: timevar
+    response: "繰り返しによるウェアアウトと休止による回復で、広告の効き目が時間で変わる"
+    method: "カルマンフィルタによる推定と、遺伝的アルゴリズムによる出稿計画の最適化"
+    uncertainty: "状態の推定（配分には入れない）"
+    eval: "実データ（シリアル、チョコレートの認知の調査）"
+    note: "広告の効き目が出稿量と休止に応じて変わる状態空間モデルを推定し、凹の反応でもパルシングが連続した出稿より良くなりうることを示す。効率が時間で変わる施策の係数を固定の期間で推定する危うさの古典的な根拠"
+    status: 査読つき
+    star: true
+  - id: bass-2007
+    title: "Wearout Effects of Different Advertising Themes: A Dynamic Bayesian Model of the Advertising-Sales Relationship"
+    short: "Bass+ ウェアアウト"
+    explainer: "bass-2007"
+    authors: "F. M. Bass, N. Bruce, S. Majumdar, B. P. S. Murthi"
+    year: 2007
+    venue: "Marketing Science"
+    url: "https://doi.org/10.1287/mksc.1060.0208"
+    code: ""
+    category: timevar
+    response: "テーマごとに時間で変わるウェアアウトと忘却を含む動的線形モデル"
+    method: "ベイズの動的線形モデルの推定にもとづくテーマ間の配分の変更"
+    uncertainty: "ベイズの事後分布"
+    eval: "実データ（通信会社の5テーマの広告）"
+    note: "広告のテーマごとにウェアアウトの速さが違うことを推定し、それに合わせてテーマ間の支出を配り直すと需要が増えることを示す。同じモデルの中で施策ごとに効果の時間変化を別々に持たせる例"
+    status: 査読つき
+  - id: raman-2012
+    title: "Optimal Resource Allocation with Time-varying Marketing Effectiveness, Margins and Costs"
+    short: "Raman+ 時変配分"
+    explainer: "raman-2012"
+    groups: [naik, zs]
+    authors: "K. Raman, M. K. Mantrala, S. Sridhar, Y. E. Tang"
+    year: 2012
+    venue: "J. Interactive Marketing"
+    url: "https://doi.org/10.1016/j.intmar.2011.05.001"
+    code: ""
+    category: timevar
+    response: "効き目・マージン・費用が時間で変わる動的な反応"
+    method: "有限期間の最適制御"
+    uncertainty: "なし（効き目の時間経路は既知とする）"
+    eval: "理論、数値例"
+    note: "施策の効き目が時間で変わるとき、どの時期にどの施策へ重点を移すべきかを最適制御で導く。時変の係数を推定したあとの配分の問題にあたる"
+    status: 査読つき
+  - id: saboo-2016
+    title: "Using Big Data to Model Time-Varying Effects for Marketing Resource (Re)Allocation"
+    short: "Saboo+ 時変効果"
+    explainer: "saboo-2016"
+    authors: "A. R. Saboo, V. Kumar, I. Park"
+    year: 2016
+    venue: "MIS Quarterly"
+    url: "https://aisel.aisnet.org/misq/vol40/iss4/8"
+    code: ""
+    category: timevar
+    response: "顧客との関係の段階に沿って変わる時変係数"
+    method: "自己選択と内生性を補正した時変効果モデルと、資源の配り直し"
+    uncertainty: "なし（点推定）"
+    eval: "実データ（Fortune 500 の小売企業、25万人超の顧客）"
+    note: "施策の効き目が時間とともに変わることを、自己選択と内生性を補正しながら推定し、時間変化を無視すると配分を誤ることを示す。時変の係数と因果的な識別を同時に扱う例"
+    status: 査読つき
+  - id: ng-2021
+    title: "Bayesian Time Varying Coefficient Model with Applications to Marketing Mix Modeling"
+    short: "Ng+ 時変係数"
+    explainer: "ng-2021"
+    authors: "E. Ng, Z. Wang, A. Dai"
+    year: 2021
+    venue: "arXiv"
+    url: "https://arxiv.org/abs/2106.03322"
+    code: "https://github.com/uber/orbit"
+    category: timevar
+    response: "時間方向の局所的な潜在変数の重みつき和で表す時変係数"
+    method: "階層ベイズ、確率的変分推論"
+    uncertainty: "ベイズの事後分布（変分近似）"
+    eval: "シミュレーション、実データ（Uber）"
+    note: "チャネルの係数を時間方向に置いた節点の潜在変数のカーネル加重和として推定し、リフトテストの結果を事前分布として取り込む。効率が変わる施策を1本の回帰式で扱い、チャネルごとに推定期間を変える代わりに係数の変わり方を滑らかさ（カーネルの幅と階層の事前分布）で決める考えにあたる。配分は扱わない"
+    status: プレプリント
+    star: true
+  - id: dew-2024
+    title: "Your MMM is Broken: Identification of Nonlinear and Time-varying Effects in Marketing Mix Models"
+    short: "Dew+ 識別"
+    explainer: "dew-2024"
+    authors: "R. Dew, N. Padilla, A. Shchetkina"
+    year: 2024
+    venue: "arXiv"
+    url: "https://arxiv.org/abs/2408.07678"
+    code: ""
+    category: timevar
+    response: "飽和（S字を含む）と時変係数（ベイズのノンパラメトリックなモデル）"
+    method: "識別の理論とシミュレーション、識別のための支出の実験計画"
+    uncertainty: "モデルの形の取り違え（構造の不確実性）。推定はガウス過程の事後分布"
+    eval: "理論、合成データ、実データ"
+    note: "支出が時間的に自己相関していると、時変の効き目と非線形（S 字・飽和）の形が観測データでは見分けられず、最適な配分が大きく変わることを示す。形を見分けるために、支出を意図的に振る実験を提案する"
+    status: プレプリント
+
+  # ---- 実験と因果的な較正 ----
+  - id: vaver-koehler-2011
+    title: "Measuring Ad Effectiveness Using Geo Experiments"
+    short: "Vaver & Koehler"
+    explainer: "vaver-koehler-2011"
+    groups: [google]
+    authors: "J. Vaver, J. Koehler"
+    year: 2011
+    venue: "Google 技術報告"
+    url: "https://research.google/pubs/measuring-ad-effectiveness-using-geo-experiments/"
+    code: ""
+    category: causal
+    response: "地域レベルの回帰による増分の ROI"
+    method: "地域を無作為に処置と対照に分ける実験と、地域ベースの回帰"
+    uncertainty: "回帰の信頼区間と、実験前のデータによる区間の幅の事前予測"
+    eval: "事例（実データ）"
+    note: "地域を無作為に処置群と対照群に分けて広告の増分効果を推定する方法を示す。MMM の係数を較正したり検証したりする外部の基準になる"
+    status: ""
+    star: true
+  - id: blake-2015
+    title: "Consumer Heterogeneity and Paid Search Effectiveness: A Large-Scale Field Experiment"
+    short: "Blake+ eBay"
+    explainer: "blake-2015"
+    authors: "T. Blake, C. Nosko, S. Tadelis"
+    year: 2015
+    venue: "Econometrica"
+    url: "https://doi.org/10.3982/ECTA12423"
+    code: ""
+    category: causal
+    response: "検索広告の増分効果（実験による処置効果）"
+    method: "大規模なフィールド実験（ブランド語の停止、地域の無作為化）"
+    uncertainty: "実験の標準誤差"
+    eval: "実データ（eBay）"
+    note: "eBay で検索広告を止める実験を行い、ブランド語の広告ではクリックの99.5%が自然検索で戻り、非ブランド語の広告を地域単位で止めても売上は有意に変わらないことを示す。観測データの回帰の ROI 4,173% に対し、実験による短期の ROI は −63%（95% CI −124%〜−3%）。効果は前年に買っていない利用者に集中する"
+    status: 査読つき
+    star: true
+  - id: kerman-2017
+    title: "Estimating Ad Effectiveness using Geo Experiments in a Time-Based Regression Framework"
+    short: "Kerman+ TBR"
+    explainer: "kerman-2017"
+    groups: [google]
+    authors: "J. Kerman, P. Wang, J. Vaver"
+    year: 2017
+    venue: "Google 技術報告"
+    url: "https://research.google/pubs/estimating-ad-effectiveness-using-geo-experiments-in-a-time-based-regression-framework/"
+    code: "https://github.com/google/GeoexperimentsResearch"
+    category: causal
+    response: "実験前の処置群と対照群の関係から反実仮想の時系列を予測する時間ベースの回帰"
+    method: "時間ベースの回帰（TBR）による累積の因果効果の推定"
+    uncertainty: "ベイズの予測区間"
+    eval: "合成データ"
+    note: "地域が少ない実験でも、実験前の関係から反実仮想を予測して実験期間の累積効果を推定する。特定の期間の効果を推定の対象として明示する"
+    status: ""
+    star: true
+  - id: chen-2018
+    title: "Bias Correction For Paid Search In Media Mix Modeling"
+    short: "Chen+ 検索広告"
+    explainer: "chen-2018"
+    groups: [google]
+    authors: "A. Chen, D. Chan, M. Perry et al."
+    year: 2018
+    venue: "arXiv"
+    url: "https://arxiv.org/abs/1807.03292"
+    code: ""
+    category: causal
+    response: "加法的な MMM の検索広告の係数"
+    method: "因果グラフとバックドア基準（検索クエリの量で調整する）"
+    uncertainty: "選択バイアスの補正"
+    eval: "地域実験との比較（3事例）、実データ（多チャネルの1事例）"
+    note: "検索広告は需要（検索クエリ）に応じて出るため、MMM の係数が上に偏ることを因果グラフで示し、クエリの量を調整変数に入れて補正する。ダイレクト施策の係数を因果効果と読むための識別の条件を示す"
+    status: プレプリント
+  - id: gordon-2023
+    title: "Close Enough? A Large-Scale Exploration of Non-Experimental Approaches to Advertising Measurement"
+    short: "Gordon+ 663実験"
+    explainer: "gordon-2023"
+    preprint_year: 2022
+    authors: "B. R. Gordon, R. Moakler, F. Zettelmeyer"
+    year: 2023
+    venue: "Marketing Science"
+    url: "https://doi.org/10.1287/mksc.2022.1413"
+    code: ""
+    category: causal
+    response: "広告の増分のリフト"
+    method: "Facebook の米国の広告実験（563 実験、処置と対照の組で 663、指標との組み合わせで 1,673 の RCT）を基準に、DML と層別の傾向スコアマッチングを比べる"
+    uncertainty: "実験との差で推定の誤差を評価する"
+    eval: "実データ（Facebook の 1,673 の RCT）"
+    note: "特徴量を豊富に使った非実験の方法でも、広告の効果を系統的に過大評価することを示す。観測データの係数をそのまま配分に使うと収益を過大に見積もる、という実証的な裏づけ"
+    status: 査読つき
+    star: true
+  - id: zhang-roas-2024
+    title: "Media Mix Model Calibration With Bayesian Priors"
+    short: "Zhang+ ROI事前分布"
+    explainer: "zhang-roas-2024"
+    groups: [google]
+    authors: "Y. Zhang, M. Wurm, E. Li et al."
+    year: 2024
+    venue: "Google 技術報告"
+    url: "https://research.google/pubs/media-mix-model-calibration-with-bayesian-priors/"
+    code: "https://github.com/google/meridian"
+    category: causal
+    response: "ROI を直接のパラメータにしたベイズの MMM（Hill とアドストック）"
+    method: "増分の実験の結果を ROI の事前分布に入れるベイズ推定"
+    uncertainty: "ベイズの事後分布（実験で事前分布を較正する）"
+    eval: "シミュレーション"
+    note: "ROI を直接のパラメータにして、リフト実験の結果を事前分布として入れられるようにし、事後の ROI の偏りと不確実性を減らす。Meridian の較正の方式"
+    status: ""
+  - id: heusch-2026
+    title: "Structural Estimation of Marketing Mix Model Parameters from Geo-Experiments"
+    short: "Heusch 構造推定"
+    explainer: "heusch-2026"
+    authors: "N. Heusch"
+    year: 2026
+    venue: "arXiv"
+    url: "https://arxiv.org/abs/2608.21128"
+    code: ""
+    category: causal
+    response: "アドストックと飽和（反応曲線の全体）"
+    method: "地域実験の処置群と対照群の差の時系列から全パラメータを推定し、複数の実験をまとめる"
+    uncertainty: "交絡を除く。曲線は実験で動かした支出の範囲でしか分からない"
+    eval: "合成データ"
+    note: "観測データでは支出が内生的なため MMM の因果効果を回復できないとし、地域実験の処置群と対照群の差の時系列からアドストックの減衰・飽和・効き目を直接推定する。合成データで、実験が試した支出の範囲で真の ROAS と反応曲線を回復した。複数の実験をまとめることもできる"
+    status: プレプリント
+  - id: chen-lim-2026
+    title: "When Predictive Fit Misleads: Selecting Marketing Mix Models Using Experimental RoAS Benchmarks"
+    short: "Chen & Lim"
+    explainer: "chen-lim-2026"
+    authors: "H. Chen, A. Lim"
+    year: 2026
+    venue: "arXiv"
+    url: "https://arxiv.org/abs/2611.06111"
+    code: ""
+    category: causal
+    response: "MMM（アドストックと飽和）"
+    method: "予測精度ではなく、実験の ROI を基準にモデルを選ぶ"
+    uncertainty: "仕様の間での ROI のばらつきを報告することを勧める"
+    eval: "シミュレーション、実データ"
+    note: "真の ROAS が分かるシミュレーションで、予測の当てはまりが最も良い MMM が ROAS を最も不正確にしか回復しないことが多く、このずれは多重共線性・ノイズ・持ち越しの形の取り違えのもとでも残ることを示す。不正確な実験の ROAS でも基準にして選ぶと回復が良くなり、実データの事例でも同じ傾向だった"
+    status: プレプリント
+
+datasets:
+  - name: "AMSS（Aggregate Marketing System Simulator）"
+    provider: "Google（Zhang & Vaver, 2017）"
+    url: "https://research.google/pubs/pub45996/"
+    target: "メディアの支出と売上の時系列を生成するシミュレータ（R パッケージ）"
+    fields: "週ごとのメディア支出、売上、真の反応（飽和・持ち越し）"
+    size: "設定しだい"
+    usage: "真の反応曲線が分かっているので、MMM の推定法や、推定したカーブにもとづく配分を真の反応のもとで比べられる"
+  - name: "Robyn のデモ用データ（dt_simulated_weekly）"
+    provider: "Meta（Robyn に同梱）"
+    url: "https://github.com/facebookexperimental/Robyn"
+    target: "週ごとのメディア支出と売上のシミュレーションデータ"
+    fields: "チャネルごとの支出・インプレッション、売上、休日・競合などの統制変数"
+    size: ""
+    usage: "Robyn のチュートリアルと予算配分のデモに使われる。チャネル別の範囲の制約を変えたときの配分の違いを試せる"
+  - name: "Meridian のサンプルデータ"
+    provider: "Google（Meridian に同梱）"
+    url: "https://github.com/google/meridian"
+    target: "地域別・週次のメディア支出と売上のシミュレーションデータ"
+    fields: "地域・週ごとのメディア支出、インプレッション、リーチとフリークエンシー、売上、統制変数"
+    size: ""
+    usage: "地域階層の MMM の推定と BudgetOptimizer による配分のデモに使われる"
+
+metrics:
+  - name: "ROI・ROAS"
+    what: "そのメディアへの支出1円あたりの増分の売上。支出全体の平均の効率"
+    refs: "Jin et al. (2017), Zhang et al. (2024)"
+  - name: "限界 ROI（mROAS）"
+    what: "支出をわずかに増やしたときの増分の売上（反応曲線の傾き）。配分の最適性は平均ではなく限界の値で決まる。S 字では支出の少ない範囲で小さくなる"
+    refs: "Jin et al. (2017), Dorfman & Steiner (1954)"
+  - name: "真の反応のもとでの収益（最適値との比）"
+    what: "推定したカーブで決めた配分を、シミュレーションの真の反応で評価した収益と、真の反応で最適化した収益との比。推定したモデルの上で計算した収益は楽観的に偏る"
+    refs: "Smith & Winkler (2006), Ito et al. (2018)"
+  - name: "最悪の場合の収益・制約違反率"
+    what: "不確実性集合の中で最も悪い係数のときの収益と、新しいデータで制約（例: 目標の売上）を破る割合。頑健な配分と較正の評価に使う"
+    refs: "Bertsimas et al. (2018), Hong et al. (2021)"
+  - name: "配分の安定性"
+    what: "事後分布のサンプルやブートストラップで推定し直したときの最適な配分のばらつき。推定誤差に弱い配分ほど大きくぶれる"
+    refs: "Jin et al. (2017), Pathak et al. (2026)"
+  - name: "regret（累積後悔）"
+    what: "反応曲線を学びながら配分する方策と、真の曲線を知っている場合との収益の差の累計"
+    refs: "Nuara et al. (2022)"
+  - name: "実験との一致（ROI の回復）"
+    what: "MMM が推定した ROI と、無作為化実験や地域実験で測った ROI との差。当てはまりの良さとは別に見る"
+    refs: "Chen & Lim (2026), Gordon et al. (2023)"
+
+resources:
+  - name: "Meridian"
+    kind: "ライブラリ"
+    year: 2024
+    url: "https://github.com/google/meridian"
+    note: "Google の地域階層ベイズ MMM（Python）。予算配分の BudgetOptimizer は、総額を固定するときチャネルごとの支出を既定で過去の実績の±30%（spend_constraint_lower/upper = 0.3）に制限する"
+  - name: "Robyn"
+    kind: "ライブラリ"
+    year: 2021
+    url: "https://github.com/facebookexperimental/Robyn"
+    note: "Meta の MMM（R・Python）。リッジ回帰と進化計算でモデルを選び、予算配分ではチャネルごとに現状に対する倍率で上下限（channel_constr_low/up）を与える"
+  - name: "PyMC-Marketing"
+    kind: "ライブラリ"
+    year: 2023
+    url: "https://github.com/pymc-labs/pymc-marketing"
+    note: "PyMC によるベイズの MMM（Python）。アドストック・飽和の関数と予算配分の機能がある"
+  - name: "LightweightMMM"
+    kind: "ライブラリ"
+    year: 2022
+    url: "https://github.com/google/lightweight_mmm"
+    note: "NumPyro によるベイズの MMM と予算配分（Python）。後継は Meridian"
+  - name: "Orbit"
+    kind: "ライブラリ"
+    year: 2020
+    url: "https://github.com/uber/orbit"
+    note: "Uber のベイズ時系列のライブラリ。時変係数の回帰（KTR）を含み、Ng et al. (2021) の実装"
+  - name: "SCIP-SDP"
+    kind: "ライブラリ"
+    year: 2018
+    url: "https://www.opt.tu-darmstadt.de/scipsdp"
+    note: "混合整数 SDP のソルバー。実務の制約つきの頑健な配分を混合整数 SDP として解くときに使える"
+  - name: "YALMIP（ロバスト最適化・SOS）"
+    kind: "ライブラリ"
+    year: ""
+    url: "https://yalmip.github.io/tutorial/robustoptimization/"
+    note: "ロバスト対応問題と SOS 制約を自動で SDP に書き換えるモデリング言語（MATLAB）"
+  - name: "Market Response Models（2nd ed.）"
+    kind: "書籍"
+    year: 2001
+    url: "https://link.springer.com/book/10.1007/b109775"
+    note: "Hanssens, Parsons, Schultz。市場反応モデルの標準的な教科書。反応関数の形（S 字を含む）、推定、配分を扱う"
+  - name: "Robust Optimization"
+    kind: "書籍"
+    year: 2009
+    url: "https://www.degruyterbrill.com/document/doi/10.1515/9781400831050/html"
+    note: "Ben-Tal, El Ghaoui, Nemirovski。ロバスト最適化の標準的な教科書。楕円体の不確実性、S 補題、ロバスト SDP を扱う"
+  - name: "A Practical Guide to Robust Optimization"
+    kind: "サーベイ"
+    year: 2015
+    url: "https://arxiv.org/abs/1501.02634"
+    note: "Gorissen, Yanıkoğlu, den Hertog（Omega）。ロバスト対応問題の作り方を実務向けにまとめる"
