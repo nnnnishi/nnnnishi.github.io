@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bertsimas ら（2015）：標本が小さいときは、ランダム化より最適化で群を分ける（論文解説）</title>
+<meta name="description" content="The Power of Optimization Over Randomization in Designing Experiments Involving Small Samples（Operations Research, 2015）の非公式の解説。群間の共変量の平均と2次モーメントの差を混合整数計画で最小化し、群へのラベルだけをランダムに付ける設計と、差が指数的に小さくなる理由、ブートストラップによる検定、シミュレーションの結果を紹介する。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = randomisation (groups differ by chance when samples are small); --b (blue) = optimised grouping by mixed-integer programming
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+@media (max-width: 760px) { .notice a { white-space: normal; } }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+html[data-lang="en"] .lead { line-height: 1.45; letter-spacing: -0.005em; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-en); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+html[data-lang="ja"] .tb { font-family: var(--font-ja); }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.5rem/1.15 var(--font-en); letter-spacing: -0.02em; }
+html[data-lang="ja"] .points .k { font-family: var(--font-ja); font-size: 1.3rem; letter-spacing: 0; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+html[data-lang="ja"] .kicker { letter-spacing: 0.08em; }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 30ch; }
+html[data-lang="en"] h2 { line-height: 1.2; letter-spacing: -0.018em; }
+html[data-lang="ja"] h2 { max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.75rem; }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- interactive figure (optional; markup in the example page) ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: minmax(14rem, 18rem) 1fr; gap: 1.6rem; background: var(--paper); }
+.ctrl { display: flex; flex-direction: column; gap: 1.1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl .mix { height: 10px; border-radius: 999px; overflow: hidden; display: flex; background: var(--a); }
+.ctrl .mix i { display: block; background: var(--b); height: 100%; }
+.ctrl .legend { display: flex; justify-content: space-between; font-size: 0.82rem; color: var(--muted); }
+.grid { display: grid; grid-template-columns: auto 1fr 1fr; gap: 0.5rem 0.75rem; align-items: stretch; font-size: 0.92rem; }
+.grid .h { font-weight: 600; color: var(--muted); font-size: 0.82rem; align-self: end; }
+.cell { border: 1px solid var(--hair); border-radius: 10px; padding: 0.65rem 0.75rem; display: flex; flex-direction: column; gap: 0.4rem; }
+.cell .bar { height: 8px; background: var(--panel); border-radius: 999px; overflow: hidden; display: flex; }
+.cell .bar i { display: block; height: 100%; }
+.cell .bar i.fa { background: var(--a); } .cell .bar i.fb { background: var(--b); }
+.cell .nums { display: flex; justify-content: space-between; font: 500 0.85rem var(--font-mono); gap: 0.5rem; }
+.cell.bad { border-color: var(--a); background: var(--a-soft); }
+.rowlab { display: flex; flex-direction: column; justify-content: center; font-weight: 600; font-size: 0.88rem; line-height: 1.35; }
+.rowlab small { font-weight: 400; color: var(--muted); }
+.note { font-size: 0.88rem; color: var(--muted); grid-column: 1 / -1; line-height: 1.6; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+.points .k .katex { font-size: 1.1em; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  .lab { grid-template-columns: 1fr; padding: 1rem; }
+  .cell .nums { flex-direction: column; gap: 0; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.4rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { max-width: var(--prose); overflow-x: auto; }
+</style>
+
+
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。読んだのは MIT DSpace で公開されている著者版で、掲載版と細部が違うかもしれません。正確な内容は論文本文を確認してください。<a href="../../">← エリアA/Bテスト（地域単位の実験）の設計と分析 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">Operations Research · 2015</div>
+  <h1>The Power of Optimization Over Randomization in Designing Experiments Involving Small Samples</h1>
+  <p class="subtitle">小さな標本の実験の設計では、ランダム化より最適化が強い</p>
+
+  <ul class="authors">
+    <li><b>Dimitris Bertsimas</b><span>MIT Sloan School of Management</span></li>
+    <li><b>Mac Johnson</b></li>
+    <li><b>Nathan Kallus</b><span>MIT Operations Research Center</span></li>
+  </ul>
+
+  <p class="lead">1群が10匹ほどのマウスの実験のように標本が小さいと、<span class="A">ランダムに分けた群は処置の前から偶然に違ってしまう</span>。論文は、<span class="B">群間の共変量の平均と2次モーメントの差を混合整数計画で最小化して群を作り、どの群にどの処置を当てるかだけをランダムにする</span>設計を提案する。差はランダム化では \(1/\sqrt{k}\) でしか縮まないが、最適化では \(2^{-k}\) の速さで縮む。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://doi.org/10.1287/opre.2015.1361">論文（INFORMS）</a>
+    <a class="btn" href="https://dspace.mit.edu/handle/1721.1/98509">著者版（MIT DSpace）</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。ランダムに分けた小さな群の偏り、混合整数計画で差を最小にする群分け、差の縮み方の比較、必要な群の大きさの比較、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">平均と2次モーメントの差を最小化</span><span class="d">すべての群の組について、平均の差と 2次モーメントの差（重み \(\rho\)）の和の最大値を最小にする混合整数計画で群を決める。</span></li>
+    <li><span class="k">\(1/\sqrt{k}\) 対 \(2^{-k}\)</span><span class="d">群の大きさ \(k\) に対し、群間の差はランダム化では \(1/\sqrt{k}\)、最適化では \(2^{-k}\) の程度で小さくなる（数の分割問題の結果による）。</span></li>
+    <li><span class="k">差 0.01 に 5 対 12,833</span><span class="d">平均の差を標準偏差の 0.01 倍に抑えるのに必要な1群の大きさは、最適化で 5、ランダム化で 12,833（2群の場合）。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>標本が小さく、ばらつきが大きく、群が多いと、ランダム化はうまくいかない</h2>
+    <p>ランダム化は処置の前の群を統計的に似せる標準の方法である。論文の出発点はがん研究のマウスの実験で、1群は 8〜10 匹、化合物と用量を比べるために群が多く、処置の前の腫瘍の大きさは変動係数が 50% を超えるほどばらつく。この条件では、ランダムに分けた群の平均が処置の前から大きく違うことが多く、推論が損なわれる。</p>
+    <p>群を大きくすれば差は縮むが、費用がかかる。ランダム化で平均の差の期待値を標準偏差の 0.1 倍にするには1群 400 を超える個体が、0.01 倍にするには 4 万を超える個体が要る。実務では、いくつかのランダム化を試して見た目の良いものを選ぶことも行われてきた（その形式化が <a href="../morgan-rubin-2012/">Morgan と Rubin（2012）</a>の再ランダム化である）。</p>
+  </section>
+
+  <section id="method">
+    <div class="kicker">手法</div>
+    <h2>群分けを混合整数計画で最適化し、群への処置のラベルだけをランダムに付ける</h2>
+    <p>\(n = mk\) 個の個体を大きさ \(k\) の \(m\) 群に分ける。共変量 \(w_i\) は平均 0、分散 1 に標準化しておく。個体 \(i\) を群 \(p\) に入れるかを 0-1 変数 \(x_{ip}\) で表し、群 \(p\) の平均と 2次モーメントを</p>
+    <div class="eq">\[ \hat\mu_p = \frac{1}{k}\sum_{i} w_i x_{ip}, \qquad \hat M_p = \frac{1}{k}\sum_{i} w_i^2 x_{ip} \]</div>
+    <p>とすると、群分けは次の問題になる。</p>
+    <div class="eq">\[ \min_{x}\ \max_{p &lt; q}\ \Bigl( \bigl|\hat\mu_p - \hat\mu_q\bigr| + \rho\,\bigl|\hat M_p - \hat M_q\bigr| \Bigr) \quad \text{s.t.}\ \sum_p x_{ip} = 1,\ \ \sum_i x_{ip} = k,\ \ x_{ip} \in \{0,1\} \]</div>
+    <ul class="def">
+      <li>絶対値と最大値は補助変数 \(d\) と線形の制約で書き直し、\(d\) を最小化する。群の番号を入れ替えただけの解を除く制約と orbitopal fixing で対称性を減らす。\(\rho\) は平均と 2次モーメントのどちらを重く見るかで、論文の例の多くは \(\rho = 0.5\) である。</li>
+      <li>共変量が複数のときは白色化した共変量について、各共変量の平均の差と、共変量の組ごとの 2次モーメントの差を同じように入れる。より高次のモーメントにも広げられる。</li>
+      <li>CPLEX 12.5 で、\(n = 40\)、\(m = 4\) の問題は8コアの PC で20秒以内に最適解が求まる。大きな問題でも数分で最適に近い解が得られる。</li>
+      <li>群が決まったら、どの群にどの処置を当てるかをランダムに決める。これで推定量の不偏性が保たれる。</li>
+    </ul>
+    <svg class="fig" viewBox="0 0 640 230" role="img" aria-label="模式図。8個体の共変量を数直線に並べ、ランダムな分け方では2群の平均が離れ、最適化した分け方では2群の平均がほぼ一致する。">
+      <text x="20" y="40" font-size="15" fill="#C2410C" font-weight="600">ランダム</text>
+      <line x1="120" y1="60" x2="620" y2="60" stroke="#D9DEE6" stroke-width="2"/>
+      <g fill="#C2410C"><circle cx="150" cy="60" r="9"/><circle cx="210" cy="60" r="9"/><circle cx="260" cy="60" r="9"/><circle cx="420" cy="60" r="9"/></g>
+      <g fill="#fff" stroke="#16202E" stroke-width="2"><circle cx="330" cy="60" r="9"/><circle cx="480" cy="60" r="9"/><circle cx="540" cy="60" r="9"/><circle cx="600" cy="60" r="9"/></g>
+      <line x1="260" y1="78" x2="260" y2="96" stroke="#C2410C" stroke-width="3"/><line x1="487" y1="78" x2="487" y2="96" stroke="#16202E" stroke-width="3"/>
+      <text x="374" y="98" font-size="13" fill="#C2410C" text-anchor="middle">平均の差が大きい</text>
+      <text x="20" y="150" font-size="15" fill="#1D4ED8" font-weight="600">最適化</text>
+      <line x1="120" y1="170" x2="620" y2="170" stroke="#D9DEE6" stroke-width="2"/>
+      <g fill="#1D4ED8"><circle cx="150" cy="170" r="9"/><circle cx="330" cy="170" r="9"/><circle cx="420" cy="170" r="9"/><circle cx="600" cy="170" r="9"/></g>
+      <g fill="#fff" stroke="#16202E" stroke-width="2"><circle cx="210" cy="170" r="9"/><circle cx="260" cy="170" r="9"/><circle cx="480" cy="170" r="9"/><circle cx="540" cy="170" r="9"/></g>
+      <line x1="375" y1="188" x2="375" y2="206" stroke="#1D4ED8" stroke-width="3"/><line x1="372" y1="188" x2="372" y2="206" stroke="#16202E" stroke-width="3"/>
+      <text x="374" y="224" font-size="13" fill="#1D4ED8" text-anchor="middle">平均がほぼ一致</text>
+    </svg>
+    <p class="src">模式図（解説者による）。塗りと白抜きが2つの群、縦線が各群の平均。</p>
+    <p><strong>なぜ指数的に良くなるか</strong>：\(m = 2\)、\(\rho = 0\) なら、問題は数を和の等しい2組に分ける釣り合いのとれた数の分割問題になる。ランダムな重みについて最適な差の中央値が定数 \(\times 2^{-2k}\) で抑えられるという Karmarkar らの結果と、期待値が \(2^{-k}\) の程度で縮むという統計物理の議論（Mertens）を引き、実験でも大きな \(k\) で後者に合うとする。ランダム化では差は \(\sigma/\sqrt{k}\) の程度でしか縮まないので、両者の差は指数的である。最近傍の対にする方法（pairwise matching）は一様分布の共変量で \(k^{-3/2}\) 程度で、その中間になる。</p>
+    <p><strong>推論</strong>：最適化した割当はランダムではないので、通常の並べ替え検定は使えない。論文はブートストラップ検定を提案する。共変量を復元抽出して最適な群分けを解き直し、その群分けで同じ応答から差 \(\hat\delta_b\) を計算する。これを \(B\) 回くり返し、\(|\hat\delta_b| \ge |\hat\delta|\) となる割合（1 を加えた補正つき）を p 値にする。最適化した推定値は t 検定の想定よりずっと集中しているので、この検定の方が検出力が高い。</p>
+  </section>
+
+  <section id="experiments">
+    <div class="kicker">数値実験</div>
+    <h2>同じ精度に必要な群の大きさが、桁違いに小さくなる</h2>
+    <p>次の表は、2群（\(\rho = 0\)）で平均の差を標準偏差の \(\varepsilon\) 倍に抑えるのに必要な1群の大きさ \(k\) である（論文の表1）。ランダム化の値は \(4/(\pi\varepsilon^2)\) に従う。</p>
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead><tr><th>\(\varepsilon\)</th><th class="B">最適化</th><th>対にする</th><th>再ランダム化</th><th class="A">ランダム化</th></tr></thead>
+        <tbody>
+          <tr><td>0.1</td><td class="B">3</td><td>9</td><td>4</td><td class="A">128</td></tr>
+          <tr><td>0.01</td><td class="B">5</td><td>65</td><td>83</td><td class="A">12,833</td></tr>
+          <tr><td>0.001</td><td class="B">7</td><td>514</td><td>8,130</td><td class="A">1,273,240</td></tr>
+          <tr><td>0.0001</td><td class="B">8</td><td>4,354</td><td>820,143</td><td class="A">127,323,955</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <ul class="def">
+      <li>10個体ずつ4群の場合、平均の差の最大値の平均はランダム化で標準偏差の約 0.66 倍（20個体ずつでも約 0.47 倍）、最適化（\(\rho = 0.5\)）で約 0.0005 倍だった。</li>
+      <li>標準正規の共変量で2群（\(k = 10\)）に分けると、平均の差は最適化 0.00174、ランダム化 0.352、対にする方法 0.0839、再ランダム化 0.0298 で、分散の差も最適化が最も小さい。3次以上のモーメントでは各方法がほぼ同じ程度になる（表2）。3次元の共変量でも、1次と2次のモーメントで最適化の差が最も小さい（表3）。</li>
+      <li>腫瘍の成長を Gompertz 型のモデルで表したマウスの実験のシミュレーション（初期の腫瘍は平均 200 mg、標準偏差 300 mg）では、処置効果の推定値の分布がランダム化では効果 0 と重なるのに対し、最適化でははっきり分かれ、\(k = 5\)〜20 のどこでも検定の棄却率（検出力）が大きく上がった。</li>
+      <li>実際の動物や臨床のデータは使っていない。マウスの例はシミュレーションである。</li>
+    </ul>
+    <p>論文は、最適化の手続きは機械的で検証できるので、実験者による偏りへの備えはランダム化と同等以上だとする。測った共変量となめらかに関係する測っていない要因もそろうが、測った共変量と独立な要因はそろわない点も明記している。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">エリアA/Bテスト（地域単位の実験）の研究の中での位置づけ</div>
+    <h2>少数の地域を処置と対照に分ける割当を、最適化で行う根拠になる</h2>
+    <ul class="def">
+      <li><strong>小さな標本</strong>：ジオ実験では割り当てる地域が数十しかないことが多く、ランダムに分けると処置の前から売上などが偏る。論文が扱うのはまさにこの状況で、混合整数計画で地域を分け、どちらを処置にするかだけをランダムにする設計の理論的な裏づけになる。</li>
+      <li><strong>再ランダム化との関係</strong>：<a href="../morgan-rubin-2012/">Morgan と Rubin（2012）</a>は基準を満たすまでランダム化をくり返す。論文はこれを引き、分散の減り方を加法的な処置効果のモデルでしか調べていないと指摘し、くり返す代わりに直接最適化する。必要な標本の比較では再ランダム化も最適化に大きく劣る。</li>
+      <li><strong>その後の議論</strong>：同じ著者の <a href="../kallus-2018/">Kallus（2018）</a>は最適なバランスをより一般の枠組みで扱い、<a href="../kasy-2016/">Kasy（2016）</a>は決定的な割当を勧める。これに対し <a href="../kallus-2021/">Kallus（2021）</a>や <a href="../harshaw-2024/">Harshaw ら（2024）</a>はランダム化による頑健さとバランスの両立を扱い、<a href="../bai-2022/">Bai（2022）</a>は対にする設計の最適性を示す。</li>
+      <li><strong>推論</strong>：割当がほぼ決定的になるため、設計に合わせた推論が要る。論文はブートストラップで対処する。合成コントロールで処置地域を選ぶ設計（<a href="../abadie-zhao-2021/">Abadie と Zhao（2021）</a>、<a href="../doudchenko-2019/">Doudchenko ら（2019）</a>）も、少数の単位を最適化で選ぶ同じ流れにある。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@article{bertsimas2015power,
+  title   = {The Power of Optimization Over Randomization in Designing Experiments Involving Small Samples},
+  author  = {Bertsimas, Dimitris and Johnson, Mac and Kallus, Nathan},
+  journal = {Operations Research},
+  volume  = {63},
+  number  = {4},
+  pages   = {868--876},
+  year    = {2015},
+  doi     = {10.1287/opre.2015.1361}
+}</pre>
+    </div>
+    <p class="src">ページの記述は MIT DSpace（CORE 経由）で公開されている著者版の本文による。表の数値は論文の表1と表2の値で、図に示された結果（検出力の曲線など）は定性的にだけ書いた。著者版では \(k\) の最適化の式が読み取りにくかったため、表の値を使った。論文の図は使っていない。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

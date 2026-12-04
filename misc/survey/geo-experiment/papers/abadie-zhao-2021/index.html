@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Abadie と Zhao（2021）：合成コントロールで実験の処置単位と対照を選ぶ（論文解説）</title>
+<meta name="description" content="Synthetic Controls for Experimental Design（Abadie, Zhao, arXiv 2021）の非公式の解説。処置できる単位が少ない市場単位の実験で、合成処置と合成コントロールがどちらも全体の平均に合うように処置単位と重みを選ぶ設計、その偏りの上界、ブランク期間を使う並べ替え検定、シミュレーションの結果を紹介する。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = treated unit chosen at random / too few treated units; --b (blue) = synthetic treated unit chosen by the design (synthetic control drawn in ink)
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+@media (max-width: 760px) { .notice a { white-space: normal; } }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+html[data-lang="en"] .lead { line-height: 1.45; letter-spacing: -0.005em; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-en); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+html[data-lang="ja"] .tb { font-family: var(--font-ja); }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.5rem/1.15 var(--font-en); letter-spacing: -0.02em; }
+html[data-lang="ja"] .points .k { font-family: var(--font-ja); font-size: 1.3rem; letter-spacing: 0; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+html[data-lang="ja"] .kicker { letter-spacing: 0.08em; }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 30ch; }
+html[data-lang="en"] h2 { line-height: 1.2; letter-spacing: -0.018em; }
+html[data-lang="ja"] h2 { max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.75rem; }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- interactive figure (optional; markup in the example page) ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: minmax(14rem, 18rem) 1fr; gap: 1.6rem; background: var(--paper); }
+.ctrl { display: flex; flex-direction: column; gap: 1.1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl .mix { height: 10px; border-radius: 999px; overflow: hidden; display: flex; background: var(--a); }
+.ctrl .mix i { display: block; background: var(--b); height: 100%; }
+.ctrl .legend { display: flex; justify-content: space-between; font-size: 0.82rem; color: var(--muted); }
+.grid { display: grid; grid-template-columns: auto 1fr 1fr; gap: 0.5rem 0.75rem; align-items: stretch; font-size: 0.92rem; }
+.grid .h { font-weight: 600; color: var(--muted); font-size: 0.82rem; align-self: end; }
+.cell { border: 1px solid var(--hair); border-radius: 10px; padding: 0.65rem 0.75rem; display: flex; flex-direction: column; gap: 0.4rem; }
+.cell .bar { height: 8px; background: var(--panel); border-radius: 999px; overflow: hidden; display: flex; }
+.cell .bar i { display: block; height: 100%; }
+.cell .bar i.fa { background: var(--a); } .cell .bar i.fb { background: var(--b); }
+.cell .nums { display: flex; justify-content: space-between; font: 500 0.85rem var(--font-mono); gap: 0.5rem; }
+.cell.bad { border-color: var(--a); background: var(--a-soft); }
+.rowlab { display: flex; flex-direction: column; justify-content: center; font-weight: 600; font-size: 0.88rem; line-height: 1.35; }
+.rowlab small { font-weight: 400; color: var(--muted); }
+.note { font-size: 0.88rem; color: var(--muted); grid-column: 1 / -1; line-height: 1.6; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+.points .k .katex { font-size: 1.1em; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  .lab { grid-template-columns: 1fr; padding: 1rem; }
+  .cell .nums { flex-direction: column; gap: 0; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.4rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { max-width: min(100%, var(--prose)); min-width: 0; overflow-x: auto; }
+</style>
+
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。読んだのは arXiv の PDF（2022年12月付の版）で、取得できた本文は4.3節（シミュレーション）の途中までです。非線形のシミュレーションの結果、付録、参考文献の一覧は読めていません。最新版（arXiv v5、2025年4月）とは細部が違うかもしれません。正確な内容は論文本文を確認してください。<a href="../../">← エリアA/Bテスト（地域単位の実験）の設計と分析 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">arXiv · 2021</div>
+  <h1>Synthetic Controls for Experimental Design</h1>
+  <p class="subtitle">合成コントロールで実験の処置単位と対照を選ぶ</p>
+
+  <ul class="authors">
+    <li><b>Alberto Abadie</b><span>MIT</span></li>
+    <li><b>Jinglong Zhao</b><span>Boston University</span></li>
+  </ul>
+
+  <p class="lead">市場のような大きな単位で実験すると、処置できるのは1つか少数の単位だけになる。そのとき処置単位をランダムに選ぶと、<span class="A">処置群が全体を代表せず、対照群とも違って推定が偏る</span>。この論文は、<span class="B">処置する単位の加重平均（合成処置）と処置しない単位の加重平均（合成コントロール）がどちらも全体の平均に合うように、処置単位と重みを最適化で選ぶ</span>設計を提案する。偏りの上界と、処置前の「ブランク期間」を使う正確な検定も示す。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://arxiv.org/abs/2108.02196">論文（arXiv）</a>
+    <a class="btn" href="https://arxiv.org/pdf/2108.02196">PDF</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。ランダムに選んだ処置市場が全体の平均から外れる様子、合成処置と合成コントロールがどちらも全体の平均に合う設計、当てはめ期間・ブランク期間・実験期間による並べ替え検定、シミュレーションの MSE、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">処置側も対照側も合成する</span><span class="d">合成処置と合成コントロールの両方が、全体の予測変数の平均 \(\overline{\mathbf X}\) に合うように重み \(\mathbf w\) と \(\mathbf v\) を選ぶ。重みが正の単位を処置にする。</span></li>
+    <li><span class="k">偏りの上界</span><span class="d">線形の因子モデルのもとで、偏りは当てはめ期間が長いほど小さく、因子の数・単位の数・ノイズの大きさとともに大きくなる。</span></li>
+    <li><span class="k">期間を並べ替える検定</span><span class="d">当てはめに使わなかった処置前のブランク期間と処置後の期間を並べ替えて p 値を出す。15単位のシミュレーションで、効果がないときの棄却率は 0.049 だった。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>市場全体を処置にする実験では、処置できる単位が少なく、ランダム化では偏る</h2>
+    <p>論文の導入の例は、ライドシェアの会社が新しい運転手の報酬体系を試す場面である。1つの市場の中で運転手を2群に分けると、公平性の問題が生じ、処置群の運転手が対照群の仕事を奪う波及も起きる。市場全体を処置にすればこれを避けられるが、処置できる市場は1つか少数になる。少数の市場をランダムに選ぶと、選ばれた市場が処置前の段階で全体とも対照群とも違い、効果の推定が偏る。</p>
+    <p>合成コントロール法（<a href="../abadie-gardeazabal-2003/">Abadie と Gardeazabal 2003</a>、<a href="../abadie-2010/">Abadie ら 2010</a>）は、観察データで処置された単位を所与として、対照の単位の加重平均で反実仮想を作る。実験では処置単位も設計者が選べる。この論文は、合成コントロールの考え方を処置単位の選択にも使う。</p>
+  </section>
+
+  <section id="method">
+    <div class="kicker">手法</div>
+    <h2>合成処置と合成コントロールが、どちらも全体の平均に合うように選ぶ</h2>
+    <p>\(J\) 個の単位を \(T\) 期観察し、処置は \(T_0\) 期の後に始まる。処置したとき・しないときの潜在的な結果を \(Y^I_{jt}\)・\(Y^N_{jt}\) とし、和が1の正の重み \(f_j\)（等しい重みや市場の規模）で、目標の平均処置効果を次のように定める。</p>
+    <div class="eq">\[ \tau_t=\sum_{j=1}^{J} f_j\bigl(Y^I_{jt}-Y^N_{jt}\bigr),\qquad t&gt;T_0 \]</div>
+    <p>処置単位の重み \(\mathbf w\) と対照の重み \(\mathbf v\)（どちらも非負で和が1、同じ単位に両方の重みは置かない）について、\(\sum_j w_jY^I_{jt}=\sum_j f_jY^I_{jt}\) と \(\sum_j v_jY^N_{jt}=\sum_j f_jY^N_{jt}\) が成り立てば、推定量 \(\hat\tau_t=\sum_j w_jY_{jt}-\sum_j v_jY_{jt}\) は \(\tau_t\) に一致する。結果は観察できないので、代わりに予測変数 \(\mathbf X_j\)（当てはめ期間 \(\mathcal E\) の処置前の結果と共変量 \(\mathbf Z_j\)）の平均 \(\overline{\mathbf X}=\sum_j f_j\mathbf X_j\) に合わせる。基本の設計は次の問題である（論文の式 (4)）。</p>
+    <div class="eq">\[ \min_{\mathbf w,\mathbf v}\ \Bigl\|\overline{\mathbf X}-\sum_j w_j\mathbf X_j\Bigr\|^2+\Bigl\|\overline{\mathbf X}-\sum_j v_j\mathbf X_j\Bigr\|^2 \]</div>
+    <div class="eq">\[ \text{s.t.}\ \ \sum_j w_j=\sum_j v_j=1,\ \ w_j,v_j\ge 0,\ \ w_jv_j=0,\ \ \underline m\le\|\mathbf w\|_0\le\overline m \]</div>
+    <p>\(w_j&gt;0\) の単位を処置にし、\(v_j&gt;0\) の単位を対照に使う。\(\|\mathbf w\|_0\) は処置単位の数で、その上限・下限（予算の制約でもよい）を置いたものを「制約つきの設計」、\(\underline m=1,\ \overline m=J-1\) を「制約なしの設計」と呼ぶ。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 640 300" role="img" aria-label="予測変数の空間の模式図。中央の星が全体の平均。青の3点（処置単位）を結ぶ線と、黒の3点（対照単位）を結ぶ破線が、どちらも星に集まる。">
+        <rect x="10" y="10" width="400" height="280" rx="10" fill="#fff" stroke="#D9DEE6"/>
+        <g stroke="#1D4ED8" stroke-width="2.5"><line x1="150" y1="80" x2="210" y2="150"/><line x1="300" y1="110" x2="210" y2="150"/><line x1="180" y1="250" x2="210" y2="150"/></g>
+        <g stroke="#16202E" stroke-width="1.8" stroke-dasharray="6 4"><line x1="80" y1="190" x2="210" y2="150"/><line x1="340" y1="200" x2="210" y2="150"/><line x1="210" y1="50" x2="210" y2="150"/></g>
+        <g fill="#1D4ED8"><circle cx="150" cy="80" r="8"/><circle cx="300" cy="110" r="8"/><circle cx="180" cy="250" r="8"/></g>
+        <g fill="#fff" stroke="#16202E" stroke-width="1.6"><circle cx="80" cy="190" r="8"/><circle cx="340" cy="200" r="8"/><circle cx="210" cy="50" r="8"/><circle cx="360" cy="60" r="8" stroke="#CBD2DC"/><circle cx="60" cy="70" r="8" stroke="#CBD2DC"/><circle cx="330" cy="260" r="8" stroke="#CBD2DC"/></g>
+        <circle cx="210" cy="150" r="9" fill="#16202E"/>
+        <text x="224" y="146" font-size="13" fill="#16202E" font-weight="600">X̄</text>
+        <text x="430" y="70" font-size="14" fill="#1D4ED8" font-weight="600">合成処置（重み w）</text>
+        <text x="430" y="92" font-size="13" fill="#16202E">処置する単位の加重平均</text>
+        <text x="430" y="150" font-size="14" fill="#16202E" font-weight="600">合成コントロール（重み v）</text>
+        <text x="430" y="172" font-size="13" fill="#16202E">処置しない単位の加重平均</text>
+        <text x="430" y="230" font-size="13" fill="#5B6676">灰色の単位は使わない</text>
+      </svg>
+      <figcaption>模式図（解説者による）。予測変数を2次元に描き、2つの加重平均がどちらも全体の平均 \(\overline{\mathbf X}\) に重なるように単位と重みを選ぶ様子を示した。</figcaption>
+    </figure>
+    <p>論文は基本の設計からいくつかの変種を作る。</p>
+    <ul class="def">
+      <li><strong>弱く目標を定めた設計</strong>（式 (6)）：第2項を \(\beta\,\|\sum_j w_j\mathbf X_j-\sum_j v_j\mathbf X_j\|^2\) に置き換え、合成コントロールを合成処置に合わせる。\(\beta\) が大きいほど処置単位の重みつき平均の効果 \(\tau^T_t\) を、小さいほど全体の効果 \(\tau_t\) を目標にする。目安は \(\beta=1\)。</li>
+      <li><strong>単位ごとの設計</strong>（式 (7)）：処置単位それぞれに専用の合成コントロール \(v_{ij}\) を作り、その当てはまりを \(\xi\) の重みで加える。</li>
+      <li><strong>クラスタに分けた設計</strong>：単位を \(K\) 個のクラスタに分け、クラスタごとに設計して、離れた単位どうしの内挿による偏りを減らす。</li>
+      <li><strong>罰則つきの設計</strong>（式 (9)）：<a href="../abadie-lhour-2021/">Abadie と L'Hour（2021）</a>の罰則 \(\lambda_1\sum_j w_j\|\overline{\mathbf X}-\mathbf X_j\|^2+\lambda_2\sum_j v_j\|\overline{\mathbf X}-\mathbf X_j\|^2\) を加え、解を一意にし、\(\overline{\mathbf X}\) に近い単位を選びやすくする。</li>
+    </ul>
+
+    <p>理論では、処置しないときの結果に線形の因子モデル \(Y^N_{jt}=\delta_t+\boldsymbol\theta_t'\mathbf Z_j+\boldsymbol\lambda_t'\boldsymbol\mu_j+\epsilon_{jt}\) を置き（処置したときの結果にも同じ形を置く）、合成処置と合成コントロールが \(\overline{\mathbf X}\) にちょうど合うと仮定する（論文も強い仮定だと認めている）。このとき偏りは次のように抑えられる（定理1、\(q\) は任意の正の整数）。</p>
+    <div class="eq">\[ \bigl|\mathrm E[\hat\tau_t-\tau_t]\bigr|\le\frac{\bar\lambda(\bar\eta+\bar\lambda)F}{\zeta}\,J^{1/q}\sqrt2\,\bigl(q\,\Gamma(q/2)\bigr)^{1/q}\,\frac{\bar\sigma}{\sqrt{T_{\mathcal E}}} \]</div>
+    <p>\(F\) は観察できない因子の数、\(\bar\sigma\) はノイズの大きさ、\(T_{\mathcal E}\) は当てはめ期間の長さである。当てはめ期間が長ければ、処置前の当てはまりが一時的なノイズではなく因子をとらえるので偏りは小さい。観察できる共変量 \(\mathbf Z_j\) を入れると、観察できない因子の数を減らせる。</p>
+
+    <p>推論では、処置前の期間を当てはめ期間 \(\mathcal E\) と、設計に使わない<strong>ブランク期間</strong> \(\mathcal B\) に分ける。ブランク期間と処置後の期間のそれぞれで差 \(\hat u_t=\sum_j w^*_jY_{jt}-\sum_j v^*_jY_{jt}\) を計算し、統計量 \(S(\mathbf e)=\frac{1}{T-T_0}\sum_t|e_t|\) を、ブランク期間と処置後の期間から \(T-T_0\) 期を選ぶすべての組合せで計算する。処置後の値以上になる組合せの割合が p 値である。\(\boldsymbol\lambda_t\) がブランク期間と処置後の期間で交換可能なら、検定の大きさは \(\alpha-1/|\Pi|\) と \(\alpha\) の間に入る（定理2）。単位を入れ替える通常の placebo 検定（<a href="../abadie-2010/">Abadie ら 2010</a>）は、処置単位を最適性の基準で選んでいるので使えない、と論文は述べる。期間を並べ替える点は <a href="../chernozhukov-2021/">Chernozhukov ら（2021）</a>に近い。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 640 110" role="img" aria-label="期間の分け方の模式図。1期から20期が当てはめ期間、21期から25期がブランク期間、26期から30期が実験期間。">
+        <rect x="20" y="40" width="380" height="34" rx="6" fill="#E7EEFC" stroke="#1D4ED8"/>
+        <rect x="404" y="40" width="96" height="34" rx="6" fill="#EEF0F3" stroke="#5B6676"/>
+        <rect x="504" y="40" width="116" height="34" rx="6" fill="#FCEBDF" stroke="#C2410C"/>
+        <text x="210" y="62" font-size="14" text-anchor="middle" fill="#1D4ED8" font-weight="600">当てはめ期間：w と v を選ぶ</text>
+        <text x="452" y="62" font-size="14" text-anchor="middle" fill="#5B6676" font-weight="600">ブランク</text>
+        <text x="562" y="62" font-size="14" text-anchor="middle" fill="#C2410C" font-weight="600">実験</text>
+        <text x="20" y="28" font-size="12" fill="#5B6676">1</text><text x="404" y="28" font-size="12" fill="#5B6676">21</text><text x="504" y="28" font-size="12" fill="#5B6676">26（処置開始）</text>
+        <text x="320" y="100" font-size="13" text-anchor="middle" fill="#16202E">ブランクと実験の10期を並べ替えて、実験期間の差が大きいかを調べる</text>
+      </svg>
+      <figcaption>模式図（解説者による）。期間の数は論文のシミュレーションの設定（30期、うち当てはめ20期・ブランク5期・実験5期）に合わせた。</figcaption>
+    </figure>
+  </section>
+
+  <section id="experiments">
+    <div class="kicker">実験</div>
+    <h2>15単位のシミュレーションで、設計の種類と設定による誤差と検出力を比べる</h2>
+    <p>シミュレーションは \(J=15\) 単位、観察できる共変量 7個、観察できない因子 11個、30期（当てはめ20期、ブランク5期、実験5期）、誤差の分散1の線形因子モデルで行う。1回の例（論文の表1）を示したうえで、1000回の平均を比べる。</p>
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead><tr><th>設計</th><th>MAE</th><th>MSE</th><th>p 値の平均</th><th>棄却率（5%）</th></tr></thead>
+        <tbody>
+          <tr><td class="B">制約なし</td><td>0.96</td><td>1.45</td><td>0.016</td><td>0.920</td></tr>
+          <tr><td>制約つき（処置 7 単位まで）</td><td>0.94</td><td>1.41</td><td>0.016</td><td>0.926</td></tr>
+          <tr><td class="A">制約つき（処置 1 単位だけ）</td><td>2.93</td><td>13.29</td><td>0.065</td><td>0.642</td></tr>
+          <tr><td>弱い目標（\(\beta=1\)）</td><td>1.02</td><td>1.64</td><td>0.014</td><td>0.940</td></tr>
+          <tr><td>弱い目標（\(\beta=100\)）</td><td>1.21</td><td>2.30</td><td>0.013</td><td>0.948</td></tr>
+          <tr><td>単位ごと（\(\xi=0.1\)）</td><td>1.07</td><td>1.85</td><td>0.016</td><td>0.920</td></tr>
+          <tr><td>単位ごと（\(\xi=100\)）</td><td>2.86</td><td>12.90</td><td>0.039</td><td>0.775</td></tr>
+          <tr><td>罰則つき（\(\lambda=0.01\)）</td><td>1.00</td><td>1.56</td><td>0.016</td><td>0.929</td></tr>
+          <tr><td>罰則つき（\(\lambda=100\)）</td><td>4.16</td><td>26.95</td><td>0.114</td><td>0.470</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">論文の表4（1000回の平均、全体の効果 \(\tau_t\) の推定）から一部を抜き出した。棄却率は効果があるときに帰無仮説を棄却した割合（検出力）。</p>
+    <p>制約なしの設計は誤差が小さく、検出力も高い。処置単位の数の上限を上げるほど制約つきの設計は良くなり、1単位だけに限ると誤差が大きく悪化する。弱い目標と単位ごとの設計は中くらいのパラメータで良く、罰則つきの設計は \(\lambda\) が小さければ制約なしに近い。処置単位の重みつき平均の効果 \(\tau^T_t\) を目標にすると、\(\beta\) が中くらいから大きい弱い目標の設計が最も良い（表5）。効果がないときには、制約なしの設計の p 値の平均は 0.498、棄却率は 0.049 で、検定の大きさはほぼ正しい（表6）。</p>
+    <p>要旨はランダムに処置を選ぶ設計に比べて偏りを大きく減らせると述べるが、読めた範囲の本文にはランダム化との数値の比較はなかった。処置後の結果が予測変数の非線形な関数になる場合のシミュレーション（4.3.4節）も、読めた範囲には結果がなかった。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">エリアA/Bテスト（地域単位の実験）の研究の中での位置づけ</div>
+    <h2>ランダム化の代わりに合成コントロールで処置地域と対照を選ぶ、設計の中心的な論文</h2>
+    <ul class="def">
+      <li><strong>検出力で選ぶ方法との比較</strong>：<a href="../doudchenko-2019/">Doudchenko ら</a>は placebo の検定の検出力が高くなる単位を選ぶ。論文は、その方法が目標にするのは placebo の分布でよく追跡できる単位の効果であり、全体の効果ではないと整理する。</li>
+      <li><strong>同時期の最適化による設計</strong>：<a href="../doudchenko-2021/">Doudchenko ら（2021）</a>は処置単位の重みつき平均の効果 \(\tau^T_t\) を目標に、処置単位と重みを混合整数計画で選ぶ。この論文の弱い目標の設計は、\(\beta\) によって全体の効果と処置単位の効果のあいだを動く。</li>
+      <li><strong>ランダム化した実験での合成コントロール</strong>：<a href="../bottmer-2024/">Bottmer ら</a>はランダム化した実験で合成コントロール型の推定量を使うが、実験の設計は扱わない、と論文は位置づける。</li>
+      <li><strong>使っている部品</strong>：合成コントロール（<a href="../abadie-2010/">Abadie ら 2010</a>、<a href="../abadie-2021/">Abadie 2021</a>）、罰則つき推定量（<a href="../abadie-lhour-2021/">Abadie と L'Hour 2021</a>）、重みの正則化（<a href="../doudchenko-imbens-2016/">Doudchenko と Imbens 2016</a>）、偏りの補正（<a href="../arkhangelsky-2021/">Arkhangelsky ら 2021</a>、<a href="../ben-michael-2021/">Ben-Michael ら 2021</a>）、並べ替えによる推論（<a href="../chernozhukov-2021/">Chernozhukov ら 2021</a>、<a href="../firpo-possebom-2018/">Firpo と Possebom 2018</a>、<a href="../lei-candes-2021/">Lei と Candès</a>）。</li>
+      <li><strong>後続</strong>：同じリストの <a href="../vives-i-bastida-2022/">Vives-i-Bastida（2022）</a>は、この種の設計をベーシックインカムの試験の地域選びに使う。共著者の <a href="../zhao-2024/">Zhao（2024）</a>は最適化による実験設計を概説する。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@misc{abadie2021synthetic,
+  title         = {Synthetic Controls for Experimental Design},
+  author        = {Abadie, Alberto and Zhao, Jinglong},
+  year          = {2021},
+  eprint        = {2108.02196},
+  archivePrefix = {arXiv},
+  primaryClass  = {stat.ME}
+}</pre>
+    </div>
+    <p class="src">ページの記述は arXiv の PDF（2022年12月付の版）による。取得できたのは本文の4.3節の途中までで、非線形のシミュレーションの結果、付録（定理の証明、偏りの補正、定理 A.1）、参考文献の一覧は読めていない。参考文献の扱いは本文中の言及から判断した。表の数値は論文の表4と表6の値である。論文の図は使っていない。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>
