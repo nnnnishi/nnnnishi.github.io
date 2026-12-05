@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Athey ら（2021）：処置後の反実仮想を低ランク行列補完で埋める MC-NNM（論文解説）</title>
+<meta name="description" content="Matrix Completion Methods for Causal Panel Data Models（Journal of the American Statistical Association, 2021）の非公式の解説。処置された単位・時点の対照潜在結果を欠測値とみなし、単位と時点の固定効果を除いた残差を核ノルム正則化で低ランク近似する MC-NNM、横の回帰・縦の回帰・合成コントロール・差の差との統一的な関係、段階的導入を含む誤差の上界、たばこ規制データと株式データでのプラセボ比較を紹介する。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = existing single-direction / hard-restriction methods (DID, horizontal regression HR-EN, vertical regression VT-EN, synthetic control SC-ADH) and missing treated entries; --b (blue) = nuclear norm matrix completion (MC-NNM) with unregularized two-way fixed effects
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+@media (max-width: 760px) { .notice a { white-space: normal; } }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+html[data-lang="en"] .lead { line-height: 1.45; letter-spacing: -0.005em; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-en); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+html[data-lang="ja"] .tb { font-family: var(--font-ja); }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.5rem/1.15 var(--font-en); letter-spacing: -0.02em; }
+html[data-lang="ja"] .points .k { font-family: var(--font-ja); font-size: 1.3rem; letter-spacing: 0; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+html[data-lang="ja"] .kicker { letter-spacing: 0.08em; }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 30ch; }
+html[data-lang="en"] h2 { line-height: 1.2; letter-spacing: -0.018em; }
+html[data-lang="ja"] h2 { max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.75rem; }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- interactive figure (optional; markup in the example page) ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: minmax(14rem, 18rem) 1fr; gap: 1.6rem; background: var(--paper); }
+.ctrl { display: flex; flex-direction: column; gap: 1.1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl .mix { height: 10px; border-radius: 999px; overflow: hidden; display: flex; background: var(--a); }
+.ctrl .mix i { display: block; background: var(--b); height: 100%; }
+.ctrl .legend { display: flex; justify-content: space-between; font-size: 0.82rem; color: var(--muted); }
+.grid { display: grid; grid-template-columns: auto 1fr 1fr; gap: 0.5rem 0.75rem; align-items: stretch; font-size: 0.92rem; }
+.grid .h { font-weight: 600; color: var(--muted); font-size: 0.82rem; align-self: end; }
+.cell { border: 1px solid var(--hair); border-radius: 10px; padding: 0.65rem 0.75rem; display: flex; flex-direction: column; gap: 0.4rem; }
+.cell .bar { height: 8px; background: var(--panel); border-radius: 999px; overflow: hidden; display: flex; }
+.cell .bar i { display: block; height: 100%; }
+.cell .bar i.fa { background: var(--a); } .cell .bar i.fb { background: var(--b); }
+.cell .nums { display: flex; justify-content: space-between; font: 500 0.85rem var(--font-mono); gap: 0.5rem; }
+.cell.bad { border-color: var(--a); background: var(--a-soft); }
+.rowlab { display: flex; flex-direction: column; justify-content: center; font-weight: 600; font-size: 0.88rem; line-height: 1.35; }
+.rowlab small { font-weight: 400; color: var(--muted); }
+.note { font-size: 0.88rem; color: var(--muted); grid-column: 1 / -1; line-height: 1.6; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); overflow-wrap: anywhere; }
+p.src code { overflow-wrap: anywhere; }
+.points .k .katex { font-size: 1.1em; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  .lab { grid-template-columns: 1fr; padding: 1rem; }
+  .cell .nums { flex-direction: column; gap: 0; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.4rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { max-width: var(--prose); overflow-x: auto; }
+table.tbl.txt th, table.tbl.txt td { text-align: left; }
+</style>
+
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。読んだのは arXiv の第5版（2022年4月改訂）で、掲載版（JASA, 2021）と細部が違うかもしれません。正確な内容は論文本文を確認してください。<a href="../../">← エリアA/Bテスト（地域単位の実験）の設計と分析 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">Journal of the American Statistical Association · 2021</div>
+  <h1>Matrix Completion Methods for Causal Panel Data Models</h1>
+  <p class="subtitle">因果パネルデータモデルのための行列補完法</p>
+
+  <ul class="authors">
+    <li><b>Susan Athey</b><span>Stanford University, SIEPR, and NBER</span></li>
+    <li><b>Mohsen Bayati</b><span>Stanford University</span></li>
+    <li><b>Nikolay Doudchenko</b><span>Google Research</span></li>
+    <li><b>Guido Imbens</b><span>Stanford University, SIEPR, and NBER</span></li>
+    <li><b>Khashayar Khosravi</b><span>Stanford University</span></li>
+  </ul>
+
+  <p class="lead">パネルデータで処置効果を測るには、処置された単位・時点の「処置がなかった場合の結果」を補う必要がある。<span class="A">無交絡の横の回帰や合成コントロールの縦の回帰</span>は片方向の相関だけを使うため、単位数と時点数の比率や欠測の形が合わないと崩れやすい。論文は処置セルを欠測とみなし、<span class="B">二方向固定効果と核ノルム正則化による低ランク行列補完（MC-NNM）</span>で両者を統一し、段階的導入を含む誤差の上界を示した。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://doi.org/10.1080/01621459.2021.1891924">論文（JASA）</a>
+    <a class="btn" href="https://arxiv.org/abs/1710.10251">arXiv</a>
+    <a class="btn" href="https://github.com/susanathey/MCPanel">コード（R パッケージ MCPanel）</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。処置後の反実仮想を欠測値とみるパネル行列、横の回帰と縦の回帰が行列の形で崩れる様子、固定効果と核ノルム罰則で欠測を埋める MC-NNM、たばこデータと株式データでの比較、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">反実仮想の推定 ＝ 行列補完</span><span class="d">処置を受けた単位・時点の対照潜在結果 \(Y_{it}(0)\) を欠測セルとみなし、未処置セルから固定効果と低ランク行列を推定して欠測を埋める。</span></li>
+    <li><span class="k">縦・横・差の差を同じ式で統一</span><span class="d">1セル欠測の場合、無交絡の横の回帰・合成コントロールの縦の回帰・差の差・MC-NNM は同じ二乗誤差の目的関数を最小化しており、制約と正則化だけが違う（定理 1）。</span></li>
+    <li><span class="k">段階的導入と行列の形を問わず安定</span><span class="d">欠測が時間方向に相関する段階的導入でも誤差の上界を示す（定理 2）。たばこデータと株式データのプラセボ比較で、縦長・横長・正方形のいずれでも安定した精度を示した。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>横の回帰と縦の回帰は行列の片方向の相関だけを使い、行列の形が合わないと崩れる</h2>
+    <p>\(N\) 個の単位を \(T\) 期間観測するパネルデータで、処置指標 \(W_{it} \in \{0,1\}\) に対し処置群の平均処置効果 \(\tau = \sum_{(i,t):W_{it}=1}[Y_{it}(1) - Y_{it}(0)] / \sum_{i,t} W_{it}\) を推定したい。処置セルの \(Y_{it}(1)\) は観測されるので、問題は未観測の対照潜在結果 \(Y_{it}(0)\) を補完することになる。論文は動的効果（過去の処置の繰越）と単位間の干渉を除外した枠組みを置く。</p>
+    <p>従来の因果推論には大きく2つの流派がある。<span class="A">無交絡の文献</span>は、単位数が多い縦長の行列（\(N \gg T\)）で最終期だけ処置される状況を想定し、最終期の結果を過去の結果で回帰する<strong>横の回帰</strong>を使う。時間方向のパターンが単位間で安定しているという仮定に頼る。一方、<span class="A">合成コントロールの文献</span>（<a href="../abadie-2010/">Abadie ら 2010</a>、<a href="../doudchenko-imbens-2016/">Doudchenko と Imbens 2016</a>）は、時点数が多い横長か正方形に近い行列（\(T \gg N\) または \(T \approx N\)）で少数の単位が処置される状況を想定し、処置単位を対照単位で回帰する<strong>縦の回帰</strong>を使う。こちらは単位間のパターンが時間を通じて安定しているという仮定に頼る。</p>
+    <p>行列補完の先行研究（Candès と Recht 2009、Mazumder ら 2010 など）は欠測が完全にランダムと仮定するが、社会科学の処置割当は一斉導入（ブロック型）や段階的導入（staggered adoption）のように時間方向に強く相関する。また固定ランクの交互作用固定効果モデル（Bai 2009、<a href="../xu-2017/">Xu 2017</a>）はブロック型では扱いやすいものの、複雑な欠測パターンでは計算が重くなりやすい。論文はこれらを橋渡しする推定法と理論を与える。</p>
+
+    <svg class="fig" viewBox="0 0 640 235" role="img" aria-label="パネル行列の欠測パターンの模式図。左は同時導入のブロック型、右は単位ごとに処置開始時点が異なる段階的導入を示す。">
+      <text x="20" y="24" font-size="14" font-weight="600" fill="#16202E">ブロック型（同時導入）</text>
+      <text x="340" y="24" font-size="14" font-weight="600" fill="#16202E">段階的導入（staggered adoption）</text>
+      <g font-size="12" fill="#5B6676"><text x="20" y="46">時点 t →</text><text x="340" y="46">時点 t →</text></g>
+      <!-- Left matrix: block structure (6x6) -->
+      <g transform="translate(20,56)">
+        <rect x="0" y="0" width="260" height="144" rx="6" fill="#F2F4F7" stroke="#D9DEE6"/>
+        <g fill="#E7EEFC" stroke="#FFFFFF" stroke-width="2">
+          <rect x="4" y="4" width="40" height="21"/><rect x="46" y="4" width="40" height="21"/><rect x="88" y="4" width="40" height="21"/><rect x="130" y="4" width="40" height="21"/><rect x="172" y="4" width="40" height="21"/><rect x="214" y="4" width="40" height="21"/>
+          <rect x="4" y="27" width="40" height="21"/><rect x="46" y="27" width="40" height="21"/><rect x="88" y="27" width="40" height="21"/><rect x="130" y="27" width="40" height="21"/><rect x="172" y="27" width="40" height="21"/><rect x="214" y="27" width="40" height="21"/>
+          <rect x="4" y="50" width="40" height="21"/><rect x="46" y="50" width="40" height="21"/><rect x="88" y="50" width="40" height="21"/><rect x="130" y="50" width="40" height="21"/><rect x="172" y="50" width="40" height="21"/><rect x="214" y="50" width="40" height="21"/>
+          <rect x="4" y="73" width="40" height="21"/><rect x="46" y="73" width="40" height="21"/><rect x="88" y="73" width="40" height="21"/>
+          <rect x="4" y="96" width="40" height="21"/><rect x="46" y="96" width="40" height="21"/><rect x="88" y="96" width="40" height="21"/>
+          <rect x="4" y="119" width="40" height="21"/><rect x="46" y="119" width="40" height="21"/><rect x="88" y="119" width="40" height="21"/>
+        </g>
+        <g fill="#FCEBDF" stroke="#C2410C" stroke-width="1.2">
+          <rect x="130" y="73" width="40" height="21"/><rect x="172" y="73" width="40" height="21"/><rect x="214" y="73" width="40" height="21"/>
+          <rect x="130" y="96" width="40" height="21"/><rect x="172" y="96" width="40" height="21"/><rect x="214" y="96" width="40" height="21"/>
+          <rect x="130" y="119" width="40" height="21"/><rect x="172" y="119" width="40" height="21"/><rect x="214" y="119" width="40" height="21"/>
+        </g>
+        <g font-size="13" font-weight="600" fill="#C2410C" text-anchor="middle">
+          <text x="150" y="88">?</text><text x="192" y="88">?</text><text x="234" y="88">?</text>
+          <text x="150" y="111">?</text><text x="192" y="111">?</text><text x="234" y="111">?</text>
+          <text x="150" y="134">?</text><text x="192" y="134">?</text><text x="234" y="134">?</text>
+        </g>
+      </g>
+      <!-- Right matrix: staggered adoption (6x6) -->
+      <g transform="translate(340,56)">
+        <rect x="0" y="0" width="260" height="144" rx="6" fill="#F2F4F7" stroke="#D9DEE6"/>
+        <g fill="#E7EEFC" stroke="#FFFFFF" stroke-width="2">
+          <rect x="4" y="4" width="40" height="21"/><rect x="46" y="4" width="40" height="21"/><rect x="88" y="4" width="40" height="21"/><rect x="130" y="4" width="40" height="21"/><rect x="172" y="4" width="40" height="21"/><rect x="214" y="4" width="40" height="21"/>
+          <rect x="4" y="27" width="40" height="21"/><rect x="46" y="27" width="40" height="21"/><rect x="88" y="27" width="40" height="21"/><rect x="130" y="27" width="40" height="21"/><rect x="172" y="27" width="40" height="21"/>
+          <rect x="4" y="50" width="40" height="21"/><rect x="46" y="50" width="40" height="21"/><rect x="88" y="50" width="40" height="21"/><rect x="130" y="50" width="40" height="21"/>
+          <rect x="4" y="73" width="40" height="21"/><rect x="46" y="73" width="40" height="21"/><rect x="88" y="73" width="40" height="21"/>
+          <rect x="4" y="96" width="40" height="21"/><rect x="46" y="96" width="40" height="21"/>
+          <rect x="4" y="119" width="40" height="21"/>
+        </g>
+        <g fill="#FCEBDF" stroke="#C2410C" stroke-width="1.2">
+          <rect x="214" y="27" width="40" height="21"/>
+          <rect x="172" y="50" width="40" height="21"/><rect x="214" y="50" width="40" height="21"/>
+          <rect x="130" y="73" width="40" height="21"/><rect x="172" y="73" width="40" height="21"/><rect x="214" y="73" width="40" height="21"/>
+          <rect x="88" y="96" width="40" height="21"/><rect x="130" y="96" width="40" height="21"/><rect x="172" y="96" width="40" height="21"/><rect x="214" y="96" width="40" height="21"/>
+          <rect x="46" y="119" width="40" height="21"/><rect x="88" y="119" width="40" height="21"/><rect x="130" y="119" width="40" height="21"/><rect x="172" y="119" width="40" height="21"/><rect x="214" y="119" width="40" height="21"/>
+        </g>
+        <g font-size="13" font-weight="600" fill="#C2410C" text-anchor="middle">
+          <text x="234" y="42">?</text>
+          <text x="192" y="65">?</text><text x="234" y="65">?</text>
+          <text x="150" y="88">?</text><text x="192" y="88">?</text><text x="234" y="88">?</text>
+          <text x="108" y="111">?</text><text x="150" y="111">?</text><text x="192" y="111">?</text><text x="234" y="111">?</text>
+          <text x="66" y="134">?</text><text x="108" y="134">?</text><text x="150" y="134">?</text><text x="192" y="134">?</text><text x="234" y="134">?</text>
+        </g>
+      </g>
+      <rect x="20" y="212" width="14" height="14" fill="#E7EEFC" stroke="#D9DEE6"/><text x="40" y="224" font-size="13" fill="#16202E">未処置（観測集合 O）</text>
+      <rect x="210" y="212" width="14" height="14" fill="#FCEBDF" stroke="#C2410C"/><text x="230" y="224" font-size="13" fill="#C2410C">処置後の Y(0)（欠測集合 M）</text>
+      <text x="620" y="224" font-size="12" fill="#5B6676" text-anchor="end">模式図</text>
+    </svg>
+    <p class="src">模式図（解説者による）。行が単位、列が時点を表す。未処置セルから構造を学び、オレンジ色の「?」で示した処置後の対照潜在結果を埋める。</p>
+  </section>
+
+  <section id="method">
+    <div class="kicker">手法</div>
+    <h2>単位と時点の固定効果は罰則せず、残りの低ランク成分に核ノルム罰則をかける</h2>
+    <p>未処置セルの添字集合を \(\mathcal{O} = \{(i,t): W_{it}=0\}\)、処置（欠測）セルを \(\mathcal{M} = \{(i,t): W_{it}=1\}\) とする。対照潜在結果の行列 \(\mathbf{Y}\) が低ランク行列 \(\mathbf{L}^*\) とノイズ \(\boldsymbol{\varepsilon}\)（\(\mathbb{E}[\boldsymbol{\varepsilon}\mid \mathbf{L}^*] = \mathbf{0}\)）の和で書けるとする。単位固定効果 \(\Gamma\mathbf{1}_T^\top\) と時点固定効果 \(\mathbf{1}_N\Delta^\top\) はそれぞれランク 1 の行列なので形式的には \(\mathbf{L}^*\) に含められるが、正則化による偏りを減らすため明示的に切り出して罰則をかけない。</p>
+    <p>論文が提案する核ノルム最小化による行列補完推定量（MC-NNM）は、\(\mathcal{O}\) 上の残差を取り出す射影 \(P_{\mathcal{O}}\) を用いて次を解く（論文の式 (4.3)）。</p>
+    <div class="eq">\[ (\hat{\mathbf{L}}, \hat{\Gamma}, \hat{\Delta}) = \arg\min_{\mathbf{L},\,\Gamma,\,\Delta} \left\{ \frac{1}{|\mathcal{O}|}\big\|P_{\mathcal{O}}(\mathbf{Y} - \mathbf{L} - \Gamma\mathbf{1}_T^\top - \mathbf{1}_N\Delta^\top)\big\|_F^2 + \lambda\|\mathbf{L}\|_* \right\} \]</div>
+    <ul class="def">
+      <li><strong>核ノルムを使う理由</strong>：\(\|\mathbf{L}\|_* = \sum_i \sigma_i(\mathbf{L})\) は特異値の和である。フロベニウスノルム \(\|\mathbf{L}\|_F^2\) を罰則にすると欠測セルの推定値がすべて 0 になり使えない。一方、ランク制約（\(\ell_0\)）は一般の欠測パターンで NP 困難になる。核ノルムは凸最適化になるため、大きな \(N, T\) でも高速に解ける。</li>
+      <li><strong>計算法（soft-impute）</strong>：Mazumder ら（2010）のアルゴリズムを用いる。欠測セルを前回の推定値で埋めた行列に特異値分解を施し、特異値 \(\sigma_i\) を \(\max(\sigma_i - \lambda|\mathcal{O}|/2,\, 0)\) へ縮める更新と、一階条件による \(\Gamma, \Delta\) の更新を収束するまで繰り返す。</li>
+      <li><strong>罰則 \(\lambda\) の選択</strong>：\(\mathcal{O}\) から大きさ \(\lfloor |\mathcal{O}|^2 / (NT) \rfloor\) の部分集合 \(\mathcal{O}_k\) を \(K\) 個（例：\(K=5\)）ランダムに抽出し（元の標本と同じ観測割合を保つ）、残りの \(\mathcal{O}\setminus\mathcal{O}_k\) の平均二乗誤差が最小となる \(\lambda\) を選ぶ。大きい \(\lambda\) から順に前の解を初期値に使う（warm-start）と速い。</li>
+      <li><strong>不確実性の扱い</strong>：\(\mathbf{L}^* - \hat{\mathbf{L}}\) の漸近分布と信頼区間の理論は論文の範囲外と明記している。実務的な目安として、同様に \(\mathcal{O}\) の部分集合 \(\mathcal{O}_k\) を複数回抽出して得た \(\hat{L}_{it}^{(k)}\) のばらつきを見る再標本化の方法を挙げる。</li>
+    </ul>
+  </section>
+
+  <section id="unification">
+    <div class="kicker">既存手法との統一</div>
+    <h2>横の回帰・縦の回帰・合成コントロール・差の差は同じ目的関数の制約と正則化の違いである</h2>
+    <p>欠測が単位 \(N\) の最終期 \((N, T)\) の1セルだけ（\(\mathcal{M} = \{(N, T)\}\)）の場合を考えると、横の回帰も縦の回帰もそのまま適用できる。論文はランク \(R\) の行列積 \(\mathbf{A}\mathbf{B}^\top\) と固定効果 \(\gamma, \delta\) を含む共通の目的関数</p>
+    <div class="eq">\[ Q(\mathbf{Y}; R, \mathbf{A}, \mathbf{B}, \gamma, \delta) = \frac{1}{|\mathcal{O}|}\big\|P_{\mathcal{O}}(\mathbf{Y} - \mathbf{A}\mathbf{B}^\top - \gamma\mathbf{1}_T^\top - \mathbf{1}_N\delta^\top)\big\|_F^2 \]</div>
+    <p>を導入し、6つの推定量がすべてこの \(Q\) の最小化として書けることを示した（定理 1）。核ノルムが \(\|\mathbf{L}\|_* = \min_{\mathbf{L}=\mathbf{A}\mathbf{B}^\top}\frac{1}{2}(\|\mathbf{A}\|_F^2 + \|\mathbf{B}\|_F^2)\) と等価なため、MC-NNM は因子行列 \(\mathbf{A}, \mathbf{B}\) のフロベニウスノルム罰則に対応する。</p>
+
+    <div class="tblwrap">
+      <table class="tbl txt">
+        <thead><tr><th>推定量</th><th>ランク \(R\)</th><th>因子行列 \(\mathbf{A}, \mathbf{B}\) と固定効果の制約</th><th>正則化</th></tr></thead>
+        <tbody>
+          <tr><td class="A">差の差（DID）</td><td>\(R = 0\)</td><td>\(\gamma, \delta\) のみ（相互作用なし）</td><td>なし</td></tr>
+          <tr><td class="A">横の回帰（無交絡）</td><td>\(T - 1\)（要 \(N > T\)）</td><td>\(\mathbf{A}\) を過去結果で固定、\(\gamma = 0\)、\(\delta_{1\dots T-1} = 0\)</td><td>なし</td></tr>
+          <tr><td class="A">縦の回帰</td><td>\(N - 1\)（要 \(T > N\)）</td><td>\(\mathbf{B}\) を対照単位で固定、\(\gamma_{1\dots N-1} = 0\)、\(\delta = 0\)</td><td>なし</td></tr>
+          <tr><td class="A">合成コントロール（SC-ADH）</td><td>\(N - 1\)</td><td>縦の回帰に加え \(\gamma = 0\)、重み非負かつ和が 1</td><td>なし</td></tr>
+          <tr><td class="A">Elastic Net 縦の回帰（VT-EN）</td><td>\(N - 1\)</td><td>縦の回帰と同じ制約</td><td>最終行に \(\ell_1 + \ell_2\) 罰則</td></tr>
+          <tr><td class="B">行列補完（MC-NNM）</td><td>固定しない</td><td>\(\mathbf{A}, \mathbf{B}, \gamma, \delta\) に制約なし</td><td>\(\frac{\lambda}{2}(\|\mathbf{A}\|_F^2 + \|\mathbf{B}\|_F^2)\)</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">論文の定理 1（1セル欠測 \(\mathcal{M}=\{(N,T)\}\)）を整理した表。既存手法はランクと行列の片側を硬い制約で固定するのに対し、MC-NNM は正則化だけで識別する。</p>
+  </section>
+
+  <section id="theory">
+    <div class="kicker">理論と拡張</div>
+    <h2>段階的導入のように欠測が時間で相関しても、対照単位が十分にあれば誤差はゼロに近づく</h2>
+    <p>理論解析（6節、固定効果・共変量なしで \(\|\mathbf{L}\|_{\max} \le L_{\max}\) の制約つき版）では、各単位 \(i\) が確率変数 \(t_i \in [T]\) の時点まで未処置でその後ずっと処置される段階的導入の観測過程 \(\mathcal{O} = \bigcup_{i=1}^N \{(i,1),\dots,(i,t_i)\}\) を扱う。誤差 \(\varepsilon_{it}\) が独立な \(\sigma\)-sub-Gaussian であり（仮定 1）、\(\mathbf{L}^*\) のもとで導入時点 \(t_i\) が互いに独立かつ \(\boldsymbol{\varepsilon}\) と独立である（仮定 2）とする。各単位が最後まで未処置にとどまる確率の最小値を \(p_c = \min_{1\le i\le N} \mathbb{P}(t_i = T)\) とおく。</p>
+    <p>真の行列 \(\mathbf{L}^*\) のランクが \(R\)、\(T \ge C_0\log(N+T)\) で、\(\lambda\) を \(\sigma[\sqrt{N\log(N+T)} \vee \sqrt{T\log^3(N+T)}]/|\mathcal{O}|\) の定数倍に選ぶと、確率 \(1 - 2(N+T)^{-2}\) 以上で次の上界が成り立つ（定理 2）。</p>
+    <div class="eq">\[ \frac{\|\mathbf{L}^* - \hat{\mathbf{L}}\|_F}{\sqrt{NT}} \le C \sqrt{\frac{L_{\max}^2\log(N+T)}{N p_c} \vee \left[\left(\frac{\sigma^2 R\log(N+T)}{T p_c^2} \vee \frac{\sigma^2 R\log^3(N+T)}{N p_c^2}\right) + \frac{L_{\max}^2}{\sqrt{N} p_c}\right]} \]</div>
+    <ul class="def">
+      <li><strong>一致性の条件</strong>：ランク \(R\) が定数のとき、\(p_c \gg (\sqrt{1/T} \vee \sqrt{1/N})\log^{3/2}(N+T)\) なら RMSE は 0 に収束する。\(N\) と \(T\) が同程度なら、対照単位の期待数の下界 \(N p_c\) が \(\sqrt{N}\log^{3/2}(N)\) より速く増えれば十分である。</li>
+      <li><strong>ランダム欠測との違い</strong>：セルごとに独立な欠測を仮定する従来の行列補完理論と比べ、同じ行の中で欠測が時間方向に相関するため上界は悪化する。\(N = T\) のとき、一致性に必要な列あたりの観測数は対数因子を除いて \(\sqrt{N}\) 倍ほど増える。</li>
+      <li><strong>主な拡張（8節）</strong>：(1) 単位共変量 \(\mathbf{X}\)・時点共変量 \(\mathbf{Z}\)・単位×時点共変量 \(V_{it}\) を加え、\(\mathbf{X}\mathbf{H}\mathbf{Z}^\top\) に要素ごとの \(\ell_1\) 罰則をかける形、(2) 処置効果が一定または低ランクのとき処置後の観測 \(\mathbf{Y}(1)\) も使う形、(3) AR(1) などの自己相関誤差に対する \(\boldsymbol{\Omega}^{-1}\) 重みつき損失、(4) 処置割当確率（傾向スコア \(\hat{e}_{it}\)）を行列補完で推定し \(\hat{e}_{it}/(1-\hat{e}_{it})\) で重みづける損失関数を示す。</li>
+    </ul>
+  </section>
+
+  <section id="experiment">
+    <div class="kicker">実データによる検証</div>
+    <h2>たばこデータと株式データのプラセボ比較で欠測の形と行列の縦横比を問わず安定した精度を示した</h2>
+    <p>完全なパネルデータの一部を人工的に処置（欠測）とみなし、補完値の二乗平均平方根誤差（RMSE）を5手法（DID、VT-EN、HR-EN、SC-ADH、MC-NNM）で比べる。</p>
+    <p><strong>カリフォルニア州のたばこデータ</strong>：<a href="../abadie-2010/">Abadie ら（2010）</a>の39州から処置州のカリフォルニアを除いた対照38州のデータ（\(N=38, T=31\)）を使う。ランダムに選んだ \(N_t=8\) 州が時点 \(T_0+1\) で一斉に処置される同時導入と、\(N_t=35\) 州がランダムな時点から順に処置される段階的導入の2設定を調べた。</p>
+    <p><strong>株式市場の日次リターンデータ</strong>：2,453銘柄・10年間（3,082日）のパネルから、積 \(N \times T = 4900\) を保ったまま \((N,T) = (490, 10)\) の極端な縦長から \((70, 70)\) の正方形、\((10, 490)\) の極端な横長まで形を変え、各設定で50個の標本を抽出した。毎回ランダムに半数の銘柄の後半を欠測にするブロック型（全体の25%が欠測）で、HR-EN・VT-EN・MC-NNM を比べた。</p>
+
+    <div class="tblwrap">
+      <table class="tbl txt">
+        <thead><tr><th>データと設定</th><th class="A">既存手法の振る舞い</th><th class="B">MC-NNM の振る舞い</th></tr></thead>
+        <tbody>
+          <tr><td>たばこ・同時導入（\(N_t=8\)）</td><td class="A">DID は全般に不調。\(T_0/T\) が小さいと SC-ADH・HR-EN が不調で VT-EN が優れる。\(T_0/T\) が 1 に近づくと DID 以外は良好</td><td class="B">\(T_0/T\) が大きくなると他手法と並び良好</td></tr>
+          <tr><td>たばこ・段階的導入（\(N_t=35\)）</td><td class="A">VT-EN が DID と同様に不調</td><td class="B">最も低い誤差（処置単位の処置前データも活用）</td></tr>
+          <tr><td>株式・縦長（\(T \ll N\)、例 490×10）</td><td class="A">VT-EN が時点不足で崩れる。HR-EN は良好</td><td class="B">HR-EN と同等の精度</td></tr>
+          <tr><td>株式・正方形付近（例 70×70）</td><td class="A">HR-EN・VT-EN のいずれも MC-NNM に劣る</td><td class="B">両者を上回る精度</td></tr>
+          <tr><td>株式・横長（\(N \ll T\)、例 10×490）</td><td class="A">HR-EN が単位不足で崩れる。VT-EN は良好</td><td class="B">VT-EN と同等の精度</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">論文 7 節の本文の記述をまとめた表。各設定の RMSE の値は論文では図で示されており本文に数値表がないため、定性的な比較のみを載せている。</p>
+    <p>株式データで MC-NNM が選んだ推定行列のランクは 4〜12 であり、時点数 \(T\) に比べて銘柄数 \(N\) が大きいほど小さいランクが選ばれた。これは、同じ銘柄の時間方向の相関より、異なる銘柄間の同時相関のほうが強いことを反映していると論文は述べる。横の回帰か縦の回帰かを事前に決めずに済む点が MC-NNM の強みになる。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">エリアA/Bテスト（地域単位の実験）の研究の中での位置づけ</div>
+    <h2>縦長・横長や段階的導入を1つの枠組みで扱うジオ実験の汎用的な反実仮想推定法</h2>
+    <ul class="def">
+      <li><strong>出発点</strong>：<a href="../abadie-2010/">Abadie ら（2010）</a>の合成コントロールを制約のない回帰と正則化で見直した同じグループの <a href="../doudchenko-imbens-2016/">Doudchenko と Imbens（2016）</a>（および <a href="../ferman-pinto-2021/">Ferman と Pinto 2021</a>）から発展し、縦の回帰と横の回帰を行列補完で統合した。</li>
+      <li><strong>因子モデルとの関係</strong>：対照群から固定ランクの因子を推定する <a href="../xu-2017/">Xu（2017）</a>や <a href="../hsiao-2012/">Hsiao ら（2012）</a>と同じ低ランク構造に立つが、核ノルム正則化を使うことで、段階的導入や欠けのある複雑な割当でも凸最適化で扱える。</li>
+      <li><strong>後続と周辺</strong>：同じグループが提案した <a href="../arkhangelsky-2021/">Synthetic DiD</a> では MC-NNM が Proposition 99 とシミュレーションの主要な比較相手になっている。<a href="../ben-michael-2021/">Augmented SCM</a> でも結果モデルの候補として比べられ、<a href="../bottmer-2024/">Bottmer ら（2024）</a>でも関連推定法として引かれる。段階的導入の拡張には <a href="../ben-michael-2022/">Ben-Michael ら（2022）</a>や <a href="../shaikh-toulis-2021/">Shaikh と Toulis（2021）</a>がある。</li>
+      <li><strong>ジオ実験への意味</strong>：地域数 \(N\) と期間数 \(T\) のどちらが多いかや、地域ごとに施策の開始時期がずれる展開でも、手法を切り替えずに適用できる。ただし論文の主眼は点推定の誤差上界であり、信頼区間や検定には再標本化や <a href="../chernozhukov-2021/">Chernozhukov ら（2021）</a>のような推論の枠組みを補う必要がある。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@article{athey2021matrix,
+  title   = {Matrix Completion Methods for Causal Panel Data Models},
+  author  = {Athey, Susan and Bayati, Mohsen and Doudchenko, Nikolay and Imbens, Guido and Khosravi, Khashayar},
+  journal = {Journal of the American Statistical Association},
+  volume  = {116},
+  number  = {536},
+  pages   = {1716--1730},
+  year    = {2021},
+  doi     = {10.1080/01621459.2021.1891924}
+}</pre>
+    </div>
+    <p class="src">ページの記述は arXiv の第5版（arXiv:1710.10251v5、2022年4月改訂）の本文による。掲載版（JASA, 2021）は直接読めておらず、細部が違うかもしれない。7 節の実データ検証の RMSE は論文の図で示されており数値表がないため、図からの読み取りは行わず本文に記載された設定と結果（ランク 4〜12 など）のみを載せた。論文の図は使っていない。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

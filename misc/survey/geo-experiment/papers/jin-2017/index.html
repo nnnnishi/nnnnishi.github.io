@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jin ら（2017）：持ち越し効果と飽和形状を組み込んだベイズ・メディアミックス・モデリング（論文解説）</title>
+<meta name="description" content="Bayesian Methods for Media Mix Modeling with Carryover and Shape Effects（Google Research 技術報告, 2017）の非公式の解説。広告の持ち越し効果（adstock）と飽和（Hill 関数）を組み込んだベイズ MMM の定式化、ROAS・mROAS と最適予算配分の事後分布、標本サイズと事前分布による偏りのシミュレーション、シャンプー広告主の実データでの BIC によるモデル選択を紹介する。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = small-sample bias, prior-dominated uncertainty, and zero-spend counterfactual baseline; --b (blue) = proposed Bayesian carryover + shape MMM, posterior ROAS/mROAS, and large-sample / parsimonious model estimates
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+@media (max-width: 760px) { .notice a { white-space: normal; } }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+html[data-lang="en"] .lead { line-height: 1.45; letter-spacing: -0.005em; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-en); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+html[data-lang="ja"] .tb { font-family: var(--font-ja); }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.5rem/1.15 var(--font-en); letter-spacing: -0.02em; }
+html[data-lang="ja"] .points .k { font-family: var(--font-ja); font-size: 1.3rem; letter-spacing: 0; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+html[data-lang="ja"] .kicker { letter-spacing: 0.08em; }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 30ch; }
+html[data-lang="en"] h2 { line-height: 1.2; letter-spacing: -0.018em; }
+html[data-lang="ja"] h2 { max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.75rem; }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+.points .k .katex { font-size: 1.1em; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.4rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { max-width: var(--prose); overflow-x: auto; }
+table.tbl.txt th, table.tbl.txt td { text-align: left; }
+</style>
+
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← エリアA/Bテスト（地域単位の実験）の設計と分析 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">Google Technical Report · 2017</div>
+  <h1>Bayesian Methods for Media Mix Modeling with Carryover and Shape Effects</h1>
+  <p class="subtitle">持ち越し効果と飽和形状を組み込んだベイズ・メディアミックス・モデリング</p>
+
+  <ul class="authors">
+    <li><b>Yuxue Jin</b><span>Google Inc.</span></li>
+    <li><b>Yueqing Wang</b><span>Google Inc.</span></li>
+    <li><b>Yunting Sun</b><span>Google Inc.</span></li>
+    <li><b>David Chan</b><span>Google Inc.</span></li>
+    <li><b>Jim Koehler</b><span>Google Inc.</span></li>
+  </ul>
+
+  <p class="lead">広告の効果には時間遅れ（持ち越し）と出稿増に伴う収穫逓減（飽和）があり、通常の線形回帰では捉えにくい。Jin らは<span class="B">adstock 変換と Hill 関数を組み合わせたベイズ MMM</span>を定式化し、事後サンプルから ROAS・mROAS と最適予算配分の不確実性を求める手順を示した。一方、500回のシミュレーションと実データの分析から、<span class="A">全国2年程度の週次データでは事前分布が事後推定を大きく左右し、最適配分の分散も大きい</span>ことを明らかにした。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://research.google/pubs/pub46001/">論文（Google Research）</a>
+    <a class="btn" href="https://storage.googleapis.com/gweb-research2023-media/pubtools/3806.pdf">PDF</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。線形モデルが捉えられない持ち越しと飽和、adstock と Hill 関数の2段階変換、変更期間と事後期間を合わせた ROAS の算出、2年データと60年データの相対バイアスの比較、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">持ち越しと飽和の2段階変換</span><span class="d">出稿額の系列に幾何減衰または遅延 adstock を掛けて累積効果を作り、続けて Hill 関数で収穫逓減や S 字型の飽和を表す。</span></li>
+    <li><span class="k">2年データでは 18〜40% の過小推定</span><span class="d">500回のシミュレーションで、60年データなら反応曲線の偏りは小さく抑えられる一方、全国2年分の週次データでは事前分布の影響で曲線が大きく過小推定された。</span></li>
+    <li><span class="k">実データでは最も簡潔な型を選択</span><span class="d">シャンプー広告主の2.5年データでは4モデルの対数尤度がほぼ等しく、BIC は幾何減衰と reach 変換の最小構成を選んだ。最適配分の事後分布は両端に割れた。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>線形回帰の MMM は持ち越しと飽和を捉えられず、少ない標本にはベイズ推定が要る</h2>
+    <p>メディアミックス・モデル（MMM）は、週次や月次の全国・地域別の集計データから、各媒体の出稿が売上に与える影響と最適な予算配分を探る回帰モデルである。ランダム化実験は複数媒体にまたがると費用と実務の負担が大きく、傾向スコアのような手法もデータ量が限られて適用しにくいため、観察データの回帰が実務で広く使われてきた。</p>
+    <p>しかし、広告出稿と売上の関係を線形と仮定する従来のモデルでは、高出稿時の飽和や収穫逓減（shape effect）と、出稿後の週に遅れて現れる持ち越し効果（carryover effect）を捉えられない。これらをモデルに入れるとパラメータに関して非線形になり、しかも1つの MMM データセットの情報量は推定すべきパラメータ数に対して少ない（<a href="../chan-perry-2017/">Chan と Perry, 2017</a>）。論文は過去の MMM や業界知識を事前分布として組み込み、推定の不確実性も事後分布で評価するベイズ手法を提案する。なお、<a href="../chan-perry-2017/">Chan と Perry（2017）</a>や <a href="../chen-2018/">Chen ら（2017）</a>が扱う観察データ特有の因果推論上の偏り自体は直接扱わず、ベイズモデルの定式化と統計的性質に焦点を絞っている。</p>
+  </section>
+
+  <section id="model">
+    <div class="kicker">モデル</div>
+    <h2>週次出稿に adstock 変換と Hill 関数を順に掛け、媒体効果を加法的に足し合わせる</h2>
+    <p>週 \(t = 1, \dots, T\) における媒体 \(m\) の出稿額を \(x_{t,m}\)、価格・配荷・販促などの統制変数を \(z_{t,c}\) とする。まず持ち越し効果を表すため、当週と過去 \(L-1\) 週の出稿額の重みつき平均をとる adstock 変換を定義する（論文の式 (1)）。</p>
+    <div class="eq">\[ x^*_{t,m} = \mathrm{adstock}(x_{t-L+1,m}, \dots, x_{t,m}; w_m, L) = \frac{\sum_{l=0}^{L-1} w_m(l)\, x_{t-l,m}}{\sum_{l=0}^{L-1} w_m(l)} \]</div>
+    <p>重み関数 \(w_m(l)\) には2種類を用意する。最大持続期間 \(L\) はシミュレーション・実データとも 13 週に置いた。</p>
+    <ul class="def">
+      <li><strong>幾何減衰（geometric decay）</strong>：\(w_m^g(l; \alpha_m) = \alpha_m^l\)（\(0 &lt; \alpha_m &lt; 1\)）。出稿当週（\(l = 0\)）に効果が最大になり、毎週 \(\alpha_m\) の比率で減衰する。</li>
+      <li><strong>遅延 adstock（delayed adstock）</strong>：\(w_m^d(l; \alpha_m, \theta_m) = \alpha_m^{(l - \theta_m)^2}\)（\(0 \le \theta_m \le L-1\)）。効果のピークが \(\theta_m\) 週だけ遅れる媒体にも対応できる。</li>
+    </ul>
+    <p>次に飽和形状を表すため、累積出稿 \(x^*_{t,m}\) に Hill 関数と係数 \(\beta_m\) を掛ける（式 (4), (5)）。</p>
+    <div class="eq">\[ \beta_m \mathrm{Hill}(x^*_{t,m}; \mathcal{K}_m, \mathcal{S}_m) = \frac{\beta_m}{1 + (x^*_{t,m}/\mathcal{K}_m)^{-\mathcal{S}_m}} \]</div>
+    <p>\(\mathcal{S}_m &gt; 0\) は曲線の傾き（\(\mathcal{S}_m &gt; 1\) で S 字型、\(\mathcal{S}_m &lt; 1\) で原点付近から強く凹）、\(\mathcal{K}_m &gt; 0\) は効果の半分に達する半飽和点である。論文は \(\beta\mathrm{Hill}\) の重要な注意点として、限られた出稿範囲では全く異なる \((\mathcal{K}, \mathcal{S}, \beta)\) の組がほぼ同じ曲線を作るため、個別パラメータの識別性が弱いことを示す（例：\(x \le 1\) で \((0.5, 1, 0.3)\) と \((0.95, 0.748, 0.393)\) がほぼ重なる）。より簡潔な代替として \(\mathcal{S}_m = 1\) に固定した <strong>reach 変換</strong>（Jin ら, 2012 と同型）も比較する。</p>
+
+    <svg class="fig" viewBox="0 0 640 230" role="img" aria-label="模式図。左に幾何減衰と遅延 adstock の重み曲線、右に傾き S が異なる Hill 曲線の形を並べて示す。">
+      <text x="20" y="24" font-size="14" font-weight="600" fill="#16202E">持ち越し（adstock）と飽和（Hill 関数）の2段階変換（模式図）</text>
+      <!-- Left: Adstock weights -->
+      <line x1="48" y1="186" x2="290" y2="186" stroke="#16202E" stroke-width="1.4"/>
+      <line x1="48" y1="186" x2="48" y2="50" stroke="#16202E" stroke-width="1.4"/>
+      <text x="169" y="212" font-size="13" fill="#5B6676" text-anchor="middle">経過週数 l（ラグ）</text>
+      <text x="54" y="54" font-size="13" fill="#5B6676">重み w(l)</text>
+      <path d="M52,66 Q110,128 175,162 T284,183" fill="none" stroke="#C2410C" stroke-width="2.6" stroke-dasharray="6 4"/>
+      <path d="M52,182 Q96,178 122,102 Q138,58 154,102 Q180,178 284,185" fill="none" stroke="#1D4ED8" stroke-width="2.8"/>
+      <text x="195" y="138" font-size="13" fill="#C2410C" font-weight="600">幾何減衰</text>
+      <text x="162" y="76" font-size="13" fill="#1D4ED8" font-weight="600">遅延 adstock（ピーク θ）</text>
+      <!-- Arrow -->
+      <line x1="304" y1="120" x2="342" y2="120" stroke="#5B6676" stroke-width="2"/>
+      <polygon points="342,114 354,120 342,126" fill="#5B6676"/>
+      <!-- Right: Hill curves -->
+      <line x1="372" y1="186" x2="614" y2="186" stroke="#16202E" stroke-width="1.4"/>
+      <line x1="372" y1="186" x2="372" y2="50" stroke="#16202E" stroke-width="1.4"/>
+      <text x="493" y="212" font-size="13" fill="#5B6676" text-anchor="middle">累積出稿 x*</text>
+      <text x="378" y="54" font-size="13" fill="#5B6676">β·Hill(x*)</text>
+      <path d="M372,186 C400,104 468,78 608,68" fill="none" stroke="#C2410C" stroke-width="2.4" stroke-dasharray="6 4"/>
+      <path d="M372,186 C418,184 446,120 492,88 C532,64 574,60 608,58" fill="none" stroke="#1D4ED8" stroke-width="2.8"/>
+      <text x="486" y="114" font-size="13" fill="#C2410C" font-weight="600">S = 1（reach）</text>
+      <text x="494" y="54" font-size="13" fill="#1D4ED8" font-weight="600">S &gt; 1（S 字型）</text>
+    </svg>
+    <p class="src">模式図（解説者による）。論文はまず adstock で累積出稿を作り、その後に Hill 変換を適用する順序を採用している（単週に集中出稿する媒体では逆順が適する場合もあると注記する）。</p>
+
+    <p>媒体間の相乗効果はないと仮定し、売上（または対数売上）\(y_t\) を次のようにモデル化する（式 (7)）。</p>
+    <div class="eq">\[ y_t = \tau + \sum_{m=1}^{M} \beta_m \mathrm{Hill}(x^*_{t,m}; \mathcal{K}_m, \mathcal{S}_m) + \sum_{c=1}^{C} \gamma_c z_{t,c} + \varepsilon_t \]</div>
+    <p>パラメータ全体 \(\Phi\) の事後分布 \(p(\Phi \mid \mathbf{y}, \mathbf{X}) \propto \mathcal{L}(\mathbf{y} \mid \mathbf{X}, \mathbf{Z}, \Phi)\pi(\Phi)\) から MCMC で標本を抽出する。論文は C++（BOOM ライブラリとスライスサンプリングによる独自 Gibbs サンプラー）と Stan（HMC）の2実装を比べ、シミュレーションデータでは Gibbs の10,000反復が 52 秒だったのに対し、Stan の1,000反復は 1,149 秒を要した（変換パラメータ間の強い相関が HMC に負担をかけるため）。</p>
+  </section>
+
+  <section id="attribution">
+    <div class="kicker">帰属指標と最適化</div>
+    <h2>持ち越し期間まで含めて ROAS と mROAS を求め、事後サンプルごとに最適配分のばらつきを見る</h2>
+    <p>対象とする変更期間 \((t_0, t_1)\) における媒体 \(m\) の ROAS は、期間中の出稿を 0 に変えた反実仮想の出稿系列 \(\tilde{x}_{t,m}\) と実績出稿 \(x_{t,m}\) の予測売上の差を、期間中の総出稿額で割って定義する（式 (10)）。持ち越し効果があるため、分子の和は変更期間だけでなく事後期間 \(t_1 + L - 1\) まで含める。</p>
+    <div class="eq">\[ \mathrm{ROAS}_m = \frac{\sum_{t_0 \le t \le t_1 + L - 1} \left\{\hat{Y}_t^m(x_{t-L+1,m}, \dots, x_{t,m}; \Phi) - \hat{Y}_t^m(\tilde{x}_{t-L+1,m}, \dots, \tilde{x}_{t,m}; \Phi)\right\}}{\sum_{t_0 \le t \le t_1} x_{t,m}} \]</div>
+    <p>同様に、限界投資対効果（mROAS）は変更期間の出稿を 1% 増やした系列 \(\tilde{\tilde{x}}_{t,m}\) との予測売上差を \(0.01 \sum_{t_0 \le t \le t_1} x_{t,m}\) で割って数値的に求める（式 (11)）。論文は個別パラメータの事後平均や中央値を式に代入するのではなく<strong>各事後サンプル \(\Phi_j\) をそのまま式に代入して ROAS・mROAS の事後分布を得る</strong>よう注意する。パラメータ間の相関を無視すると誤った値を出しうるためである。</p>
+    <p>総予算制約 \(\sum_{m=1}^{M} c_m = \mathcal{C}\) のもとでの最適メディアミックスにも2通りの定式化を示す（式 (15), (16)）。</p>
+    <ul class="def">
+      <li><strong>事後平均売上の最大化</strong>：全事後サンプル \(\Phi_1, \dots, \Phi_J\) にわたる予測売上の平均を最大化する配分を求める。安定した点推定が得られる。</li>
+      <li><strong>事後サンプルごとの最適化</strong>：各 \(\Phi_j\) に対して最適配分 \(\mathbf{X}_j^o\) を求め、最適配分そのものの事後分布を得る。推定された最適配分をどこまで信頼できるかが分かる。</li>
+    </ul>
+  </section>
+
+  <section id="simulation">
+    <div class="kicker">シミュレーション</div>
+    <h2>2年分の週次データでは事前分布が事後推定を支配し、反応曲線が大きく過小推定される</h2>
+    <p>論文は3媒体（出稿は \([0,1]\) に尺度化、媒体間相関 0.09）と価格の1統制変数、\(L = 13\)、\(\varepsilon_t \sim \mathcal{N}(0, 0.05^2)\) のデータ生成過程で 500 個のシミュレーションデータセットを作り、標本サイズを2年分と60年分で比べた（表 1・表 2・表 4）。売上分散に占める各変数の割合は媒体 1 が 18.1%、媒体 2 が 19.4%、媒体 3 が 5.8%、価格が 22.5%、誤差が 12.9% であり、実務の MMM データと同等かそれ以上に信号が強い設定である。</p>
+
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead>
+          <tr><th>媒体（真の \(\mathcal{S}, \beta\)）</th><th class="A">2年（\(x=0.5\)）</th><th class="B">60年（\(x=0.5\)）</th><th class="A">2年（\(x=1\)）</th><th class="B">60年（\(x=1\)）</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>媒体 1（\(\mathcal{S}=1,\ \beta=0.8\)）</td><td class="A">-39.7%</td><td class="B">-0.2%</td><td class="A">-32.5%</td><td class="B">-0.2%</td></tr>
+          <tr><td>媒体 2（\(\mathcal{S}=2,\ \beta=0.6\)）</td><td class="A">-25.6%</td><td class="B">3.4%</td><td class="A">-18.1%</td><td class="B">3.3%</td></tr>
+          <tr><td>媒体 3（\(\mathcal{S}=2,\ \beta=0.3\)）</td><td class="A">-39.0%</td><td class="B">10.4%</td><td class="A">-25.3%</td><td class="B">10.4%</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">論文の表 4（500 データセットの \(\beta\mathrm{Hill}\) 曲線の事後中央値の平均と真値との相対バイアス）。事前分布は \(\alpha \sim \mathrm{Beta}(3,3)\)、\(\theta \sim \mathrm{Uniform}(0,12)\)、\(\mathcal{K} \sim \mathrm{Beta}(2,2)\)、\(\mathcal{S} \sim \mathrm{Gamma}(3,1)\)、\(\beta \sim \mathrm{HalfNormal}(0,1)\)（表 3）。</p>
+
+    <ul class="def">
+      <li><strong>標本サイズの影響</strong>：60年分あれば反応曲線 \(\beta\mathrm{Hill}\) 自体は小さい偏りと分散で推定できるが、個別パラメータ \((\mathcal{K}, \mathcal{S}, \beta)\) は識別性の弱さから依然として大きくばらつく。2年分では全媒体で曲線が 18〜40% 過小推定され、特に真の \(\mathcal{S} = 1\) である媒体 1 で偏りが最も大きかった。</li>
+      <li><strong>事前分布への敏感さ（7節）</strong>：2年データで \(\beta\) の事前分布を \(\mathrm{HalfNormal}(0,1)\)、\(\mathrm{Normal}(0,1)\)、\(\mathrm{Uniform}(0,3)\) の3通りで比べると、媒体 2（\(x=0.5\)）の相対バイアスはそれぞれ -25.5%、-25.6%、-4.5% と大きく動いた（表 5）。これは \(\mathrm{Uniform}(0,3)\) が大きい \(\beta\) に厚い確率を置くためであり、別の状況では逆に過大推定を招きうる。一方、\(\mathcal{K}\) の事前分布（\(\mathrm{Beta}(2,2)\)、\(\mathrm{Uniform}(0,1)\)、\(\mathrm{Uniform}(0,10)\)）を変えても、観測範囲内の \(\beta\mathrm{Hill}\) 曲線への影響は比較的小さかった（表 6）。真の \(\mathcal{K}=2\) が観測範囲 \((0,1)\) の外にある場合、\(\mathcal{K}\) 自体は推定できなくても観測範囲内の曲線はよく近似できた。</li>
+      <li><strong>最適予算配分の不確実性（5.2節）</strong>：媒体 1 と 2 の合計週次予算を履歴平均に近い 1 に固定すると、最適配分の事後分布は真値付近に単峰で集まった。予算を半分の 0.5 に下げてデータの疎な領域で予測すると、事後分布が3つの峰に分かれ、パラメータ推定の分散による売上予測のばらつきが配分変更による差と同等以上になった。</li>
+    </ul>
+  </section>
+
+  <section id="realdata">
+    <div class="kicker">実データ適用</div>
+    <h2>実データでは最も簡潔なモデルが BIC で選ばれ、最適配分の推定は両端に割れた</h2>
+    <p>Neustar MarketShare が統合したシャンプー広告主の 2.5 年間の週次データ（分析標本 \(n = 106\)）にモデルを適用した。目的変数は対数変換した販売数量（オンス）、媒体は TV・雑誌・ディスプレイ・YouTube・検索の5チャネル、統制変数は価格・配荷（ACV 加重）・販促（ACV 加重）の3変数である。統制変数同士が強く相関していたため（価格と配荷の相関 -0.98）、配荷と販促を価格に回帰した残差で直交化したところ、TV と雑誌の2媒体モデルで Stan の実行時間が <strong>3,040 秒から 75 秒</strong>へ縮んだ（表 8）。</p>
+
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead>
+          <tr><th>モデル</th><th>持ち越し</th><th>飽和形状</th><th>負の対数尤度</th><th>自由度差</th><th class="B">BIC</th><th>Stan 実行時間</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Model I</td><td>遅延 adstock</td><td>\(\beta\mathrm{Hill}\)</td><td>98.12</td><td>0</td><td>98.12</td><td>471 秒</td></tr>
+          <tr><td>Model II</td><td>遅延 adstock</td><td>reach</td><td>98.11</td><td>-5</td><td>74.81</td><td>181 秒</td></tr>
+          <tr><td>Model III</td><td>幾何減衰</td><td>\(\beta\mathrm{Hill}\)</td><td>98.06</td><td>-5</td><td>74.76</td><td>112 秒</td></tr>
+          <tr><td class="B">Model IV</td><td class="B">幾何減衰</td><td class="B">reach</td><td class="B">98.09</td><td class="B">-10</td><td class="B">51.49</td><td class="B">91 秒</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">論文の表 7・表 8（5媒体・直交化統制変数、Stan 3チェーン各 1,000 反復）・表 9（\(n = 106\)。BIC は全モデル共通の定数だけ式 (18) とずらした値）。</p>
+
+    <ul class="def">
+      <li><strong>簡潔なモデルの優位</strong>：4モデルの負の対数尤度は 98.06〜98.12 とほぼ変わらず、BIC はパラメータ数が最も少ない Model IV を選んだ。なお論文は、BIC などの情報量基準は回帰の当てはまりを選ぶものであり、因果推論の正確さを保証するものではないと明記する。</li>
+      <li><strong>情報量の不足</strong>：\(\beta\mathrm{Hill}\) を使う Model I・III では TV の反応曲線の信用区間の縦軸尺度が Model II・IV（reach 変換）の <strong>20 倍</strong>に広がった。TV の減衰率 \(\alpha\) の事後分布は事前分布とほぼ重なっており、2.5 年の全国データでは事前信念を更新できる情報が足りなかった。</li>
+      <li><strong>最適配分と残差診断</strong>：Model IV で TV と雑誌の最適予算配分を事後サンプルごとに求めると、配分比率の事後分布は 0 と 1 の両端に峰を持つ二峰になり、モデル推定の不確実性が配分変更による売上差を大きく上回った。また残差には 15 週のラグまで有意な自己相関が残り、モデルの定式化不足が示唆された。</li>
+    </ul>
+  </section>
+
+  <section id="position">
+    <div class="kicker">エリアA/Bテスト（地域単位の実験）の研究の中での位置づけ</div>
+    <h2>全国 MMM の情報不足を数値で示し、地域階層モデルと実験による較正へつなぐ起点</h2>
+    <ul class="def">
+      <li><strong>地域データへの拡張</strong>：論文は標本を増やすために過去の全国データを何十年も遡るのは市場構造の変化ゆえに現実的でないと述べ、同じ Google のチームによる地域レベルの階層ベイズ MMM（<a href="../sun-2017/">Sun ら, 2017</a>）およびカテゴリ内ブランド統合モデル（Wang ら, 2017）を直接の解決策として挙げている。<a href="../sun-2017/">Sun ら（2017）</a>はさらにリーチ・フリークエンシーを組み込んだ <a href="../zhang-2023/">Zhang ら（2023）</a>へ発展する。</li>
+      <li><strong>ジオ実験による事前分布の較正</strong>：2年程度の全国データでは事後分布が事前分布に強く依存し、最適配分も不安定になるという本論文の結論は、地域実験（<a href="../vaver-koehler-2011/">Vaver と Koehler, 2011</a> や <a href="../kerman-2017/">Kerman ら, 2017</a>）の因果推定値をベイズ MMM の情報的事前分布として組み込む較正手法（<a href="../zhang-2024/">Zhang ら, 2024</a>）の直接の動機になっている。</li>
+      <li><strong>観察データ MMM の課題との関係</strong>：本論文は <a href="../chan-perry-2017/">Chan と Perry（2017）</a>や <a href="../chen-2018/">Chen ら（2018）</a>（本文中では 2017 年の近刊として引用）が指摘する交絡や検索広告の選択バイアスは直接扱わず、モデル自体が正しくても全国データだけでは識別と推定が難しいという統計的限界を示した点に独自の意義がある。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@techreport{jin2017bayesian,
+  title       = {Bayesian Methods for Media Mix Modeling with Carryover and Shape Effects},
+  author      = {Jin, Yuxue and Wang, Yueqing and Sun, Yunting and Chan, David and Koehler, Jim},
+  institution = {Google Inc.},
+  year        = {2017},
+  month       = {April}
+}</pre>
+    </div>
+    <p class="src">ページの記述と数値は Google Research が公開している技術報告 PDF（<a href="https://storage.googleapis.com/gweb-research2023-media/pubtools/3806.pdf">3806.pdf</a>、2017年4月14日付、全34頁）の本文と表による。実データ事例（8節）の ROAS・mROAS の具体的な数値は本文や表になく尺度化された図でのみ示されているため、このページでは扱っていない。論文の図は使わず、自作の模式図と本文・表の数値で説明している。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

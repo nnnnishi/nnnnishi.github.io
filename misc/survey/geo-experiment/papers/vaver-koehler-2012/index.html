@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vaver・Koehler（2012）：地域の処置割当を期間ごとに回し、継続測定の精度を上げる複数試験期間の地域実験（論文解説）</title>
+<meta name="description" content="Periodic Measurement of Advertising Effectiveness Using Multiple-Test-Period Geo Experiments（Google 技術報告, 2012）の非公式の解説。地域の処置割当を複数の試験期間で順に回し、前の試験期間を次のテスト前期間に兼ねることで広告費の差のレバレッジを2倍にし、継続測定でも単発測定でも ROAS の信頼区間を縮める設計と回帰モデルを紹介する。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = single-test-period geo experiments (isolated pretest periods, wider confidence intervals); --b (blue) = multiple-test-period geo experiments (rotated assignments, doubled ad-spend leverage, narrower confidence intervals)
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+@media (max-width: 760px) { .notice a { white-space: normal; } }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+html[data-lang="en"] .lead { line-height: 1.45; letter-spacing: -0.005em; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-en); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+html[data-lang="ja"] .tb { font-family: var(--font-ja); }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.5rem/1.15 var(--font-en); letter-spacing: -0.02em; }
+html[data-lang="ja"] .points .k { font-family: var(--font-ja); font-size: 1.3rem; letter-spacing: 0; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+html[data-lang="ja"] .kicker { letter-spacing: 0.08em; }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 30ch; }
+html[data-lang="en"] h2 { line-height: 1.2; letter-spacing: -0.018em; }
+html[data-lang="ja"] h2 { max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.75rem; }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+.points .k .katex { font-size: 1.1em; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.4rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { max-width: var(--prose); overflow-x: auto; }
+</style>
+
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← エリアA/Bテスト（地域単位の実験）の設計と分析 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">Google Technical Report · 2012</div>
+  <h1>Periodic Measurement of Advertising Effectiveness Using Multiple-Test-Period Geo Experiments</h1>
+  <p class="subtitle">複数試験期間の地域実験による広告効果の定期的な測定</p>
+
+  <ul class="authors">
+    <li><b>Jon Vaver</b><span>Google Inc.</span></li>
+    <li><b>Jim Koehler</b><span>Google Inc.</span></li>
+  </ul>
+
+  <p class="lead"><a href="../vaver-koehler-2011/">Vaver と Koehler（2011）</a>の<span class="A">単発の地域実験</span>を繰り返して継続的に効果を測ると、毎回独立したテスト前期間が要り、測定の頻度と予算効率が落ちる。本報告は地域を \(M\) 群に分けて処置を順に回し、<span class="B">前の試験期間を次のテスト前期間に兼ねる複数試験期間の地域実験</span>を提案した。期間の境目で1群が減額し別の1群が元に戻るため、回帰に効く広告費の差（論文ではレバレッジと呼ぶ）が実質2倍になり、継続測定でも単発測定でも ROAS の信頼区間が縮む。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://research.google/pubs/pub38356/">論文（Google Research）</a>
+    <a class="btn" href="https://static.googleusercontent.com/media/research.google.com/en//pubs/archive/38356.pdf">PDF</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。単発の地域実験を繰り返すと毎回テスト前期間が挟まる問題、地域を3群に分けて処置を順に回す設計、期間の境目で正負の広告費の差が同時に生まれレバレッジが2倍になる仕組み、18日間の単発測定で切替を増やすと信頼区間の半幅が1.10から0.64へ縮む結果、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">広告費の差が実質2倍に効く</span><span class="d">連続する試験期間の境目で、1群の広告費を減らし別の1群を基準へ戻す。正と負の変化が同時に起きるため、同じ予算でも回帰のてこ比（レバレッジ）が2倍になる。</span></li>
+    <li><span class="k">同じ条件で区間を \(1/\sqrt{3}\) に縮小</span><span class="d">処置割合 \(p = q = 1/3\) の解析比較では、単発実験の信頼区間は複数試験期間の \(\sqrt{3} \approx 1.73\) 倍。単発測定（18日間）でも切替を増やすと半幅が 1.10 から 0.64 へ縮んだ。</span></li>
+    <li><span class="k">12週間・11期間の検索広告事例</span><span class="d">6群の1群（1/6）を約1週間ずつ順に出稿停止。各期間の ROAS は 1.3〜2.9 クリック/ドルで、全11期間をまとめると 1.9（CPIC $0.53）に収束した。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>単発の地域実験を繰り返すと毎回テスト前期間が要り継続測定の頻度と効率が落ちる</h2>
+    <p>競合や商品構成、消費者行動は変わり続けるため、広告効果の測定は一度きりでは終わらない。Vaver と Koehler（2011）は単一の試験期間で ROAS を測る地域実験を示したが、これを連続して行うと測定ごとに独立したテスト前期間が必要になり、測定できる頻度が大きく下がる。</p>
+    <p>継続的に測る地域実験には、時系列で一連の推定値を出せること、すべての地域が処置と対照を順に経験して条件が釣り合うこと、実験期間・処置割合・広告費の差が精度に与える影響を事前に評価できることが求められる。本報告は前の試験期間を次のテスト前期間と兼ねることで、待機期間の無駄を省きつつ広告費の使い方の効率も高める。</p>
+  </section>
+
+  <section id="design">
+    <div class="kicker">設計</div>
+    <h2>地域を \(M\) 群に分けて処置を順に回し期間の境目で正負の広告費の差を同時に作る</h2>
+    <ul class="def">
+      <li><strong>地域分割と割当</strong>：国などを配信と集計ができる重ならない地域（米国なら Nielsen の 210 DMA など）に分け、\(N\) 地域を無作為に \(M\) 個の地域群に割り当てる。処置割合は \(q = 1/M\) である。規模でまとめてから割り当てると ROAS の信頼区間が 10% 以上縮む点は 2011 年の報告と同じである。</li>
+      <li><strong>期間のつなぎ方</strong>：最初に全地域を同じ基準で運用するテスト前期間（期間 0）を置き、続く各試験期間では1つの地域群だけ広告費を変える。オフライン売上のように反応に遅れ \(\nu\) がある場合は、広告費を元に戻したあとも \(\nu\) だけ各試験期間を延ばす（総クリックでは \(\nu = 0\) が見込まれる）。</li>
+      <li><strong>広告費の差の倍増</strong>：試験期間 1 から 2 へ移るとき、第2群の広告費を減らす変化と、第1群を基準へ戻す（増やす）変化が同時に観測できる。最初と最後の試験期間を除き、広告費の差の絶対値の合計が実質2倍になり、線形回帰の推定精度が上がる。</li>
+    </ul>
+    <svg class="fig" viewBox="0 0 640 240" role="img" aria-label="模式図。3つの地域群で処置を順に回す4つの試験期間のスケジュール。試験期間2と3の境目では、前の群が基準へ戻る正の変化と次の群が減額する負の変化が同時に起きる。">
+      <text x="16" y="24" font-size="14" fill="#5B6676">3つの地域群で処置を順に回す複数試験期間の設計（模式図）</text>
+      <g font-size="13" fill="#5B6676" text-anchor="middle">
+        <text x="155" y="52">テスト前 0</text>
+        <text x="260" y="52">試験期間 1</text>
+        <text x="365" y="52">試験期間 2</text>
+        <text x="470" y="52">試験期間 3</text>
+        <text x="575" y="52">試験期間 4</text>
+      </g>
+      <g stroke="#D9DEE6" stroke-width="1">
+        <line x1="208" y1="58" x2="208" y2="196"/>
+        <line x1="312" y1="58" x2="312" y2="196"/>
+        <line x1="418" y1="58" x2="418" y2="196"/>
+        <line x1="522" y1="58" x2="522" y2="196"/>
+      </g>
+      <g font-size="14" fill="#16202E" font-weight="600">
+        <text x="20" y="88">地域群 1</text>
+        <text x="20" y="136">地域群 2</text>
+        <text x="20" y="184">地域群 3</text>
+      </g>
+      <g stroke="#8C96A6" stroke-width="1.5">
+        <line x1="104" y1="84" x2="624" y2="84"/>
+        <line x1="104" y1="132" x2="624" y2="132"/>
+        <line x1="104" y1="180" x2="624" y2="180"/>
+      </g>
+      <rect x="210" y="84" width="100" height="22" rx="3" fill="#1D4ED8"/>
+      <rect x="314" y="132" width="102" height="22" rx="3" fill="#1D4ED8"/>
+      <rect x="420" y="180" width="100" height="22" rx="3" fill="#1D4ED8"/>
+      <g font-size="12" fill="#1D4ED8" font-weight="600" text-anchor="middle">
+        <text x="260" y="100" fill="#fff">減額（δ &lt; 0）</text>
+        <text x="365" y="76">基準へ復帰（δ &gt; 0）</text>
+        <text x="365" y="148" fill="#fff">減額（δ &lt; 0）</text>
+        <text x="470" y="124">基準へ復帰（δ &gt; 0）</text>
+        <text x="470" y="196" fill="#fff">減額（δ &lt; 0）</text>
+        <text x="575" y="172">基準へ復帰（δ &gt; 0）</text>
+      </g>
+      <text x="16" y="228" font-size="13" fill="#5B6676">試験期間 2・3 では1群が減額・別群が復帰するため、広告費の差 δ が正負の両方に生まれる。</text>
+    </svg>
+  </section>
+
+  <section id="model">
+    <div class="kicker">モデルと事前評価</div>
+    <h2>期間ごとの回帰で推移を追い複数期間をまとめた回帰で長期の ROAS を推定する</h2>
+    <p>試験期間 \(j\) のみの ROAS（\(\beta_{2j}\)）は、地域 \(i\) の反応の合計 \(y_{i,j}\) を直前期間の反応 \(y_{i,j-1}\) と期間移行にともなう広告費の差 \(\delta_{i,j}\) で回帰して求める（論文の式 (1)）。</p>
+    <div class="eq">\[ y_{i,j} = \beta_{0j} + \beta_{1j}\, y_{i,j-1} + \beta_{2j}\, \delta_{i,j} + \epsilon_{i,j} \]</div>
+    <p>複数期間の集合 \(J\) をまとめて単一の ROAS（\(\beta_{2J}\)）を推定する場合は、\(N|J|\) 個の観測値を同じ形で当てはめる（式 (2)）。どちらも地域規模のばらつきを抑えるため重み \(w_i = 1/y_{i,0}\) の重みつき最小二乗法を使う。</p>
+    <div class="eq">\[ y_{i,j} = \beta_{0j} + \beta_{1j}\, y_{i,j-1} + \beta_{2J}\, \delta_{i,j} + \epsilon_{i,j}, \qquad j \in J \]</div>
+    <ul class="def">
+      <li><strong>広告費の差 \(\delta_{i,j}\)</strong>：直前期間の広告費が 0 なら、当期の広告費をそのまま使う。直前期間にも出稿がある場合は、対照地域 \(C\) だけで \(s_{i,j} = \gamma_{0j} + \gamma_{1j} s_{i,j-1} + \mu_{i,j}\)（重み \(1/s_{i,0}\)）を当てはめ、処置地域 \(T\) で \(\delta_{i,j} = s_{i,j} - (\gamma_{0j} + \gamma_{1j} s_{i,j-1})\)、対照地域で \(0\) とする（式 (3)〜(4)）。最初と最後の期間以外は \(\delta_{i,j}\) に正と負の両方が混じる。</li>
+      <li><strong>期間ごとの独立性</strong>：隣り合う期間の推定値は、一方の試験期間が次のテスト前期間を兼ねるため完全には独立でない。ただし隣接しない期間同士にはデータの重なりがない。</li>
+      <li><strong>事前の信頼区間予測</strong>：式 (2) を行列形式 \(\mathbf{Y} = \mathbf{X}\boldsymbol\beta + \boldsymbol\epsilon\) で書くと、係数の共分散行列は \(\sigma_\epsilon^2 (\mathbf{X}^\top \mathbf{W} \mathbf{X})^{-1}\) となり、右下成分が \(\mathrm{var}(\hat\beta_2)\) を与える（式 (5)〜(7)）。計画と同じ長さの疑似期間を過去データから循環的にずらして切り出し、\(\delta\) を除いた回帰の残差分散で \(\sigma_\epsilon^2\) を近似し、多数の無作為割当で平均して半幅 \(2\sqrt{\overline{\mathrm{var}(\hat\beta_2)}}\) を予測する。</li>
+    </ul>
+  </section>
+
+  <section id="results">
+    <div class="kicker">事例</div>
+    <h2>12週間・11期間の検索広告の事例で全期間をまとめると CPIC は 0.53 ドルに収束した</h2>
+    <p>既存の全国検索広告キャンペーンの効果を約 12 週間・11 試験期間にわたって監視した事例を示す。地域を 6 群に分け、最初の 10 試験期間で毎回 1/6 の地域群が順に広告を停止した。どの地域も停止期間は一度に約 1 週間以内に収まり、第 11 期間から全地域で再開した。</p>
+    <ul class="def">
+      <li><strong>期間ごとの推定（式 (1)）</strong>：ROAS は 1.3〜2.9 クリック/ドル（増分クリック単価 CPIC は 0.34〜0.77 ドル）の範囲で推移した。信頼区間の幅は第 2〜10 期間でおおむね一定だったが、広告費の差の倍増が起きない第 1 期間と第 11 期間では広くなった。</li>
+      <li><strong>累積でまとめた推定（式 (2)）</strong>：期間が進むごとに過去の試験期間をすべてまとめる（\(J = \{1\}, \{1,2\}, \dots, \{1,\dots,11\}\)）と、信頼区間は単調に縮み、最終的な ROAS は 1.9 クリック/ドル（CPIC = 0.53 ドル）となった。天候や競合販促など1週間単位の変動を四半期全体でならす効果がある。連続2期間の移動集計や、急変と緩慢な変化を監視する Shewhart-CUSUM 管理図への応用も挙げている。</li>
+      <li><strong>区間の事前予測</strong>：実際の広告費の差 \(\delta_{i,j}\) を入力した予測半幅は、実測の半幅と全期間を通じてよく一致した。実務ではオークションの変動により広告費の差の事前予測が不確かになるため、入札シミュレータ等の活用や実験初期の監視・調整が重要と述べる。</li>
+    </ul>
+  </section>
+
+  <section id="comparison">
+    <div class="kicker">単発実験との比較と設計の目安</div>
+    <h2>継続測定でも単発測定でも複数試験期間が有利だが効果に遅れがあると頻繁な切替は不利になる</h2>
+    <p>付録 A では、各地域の広告費の差が反応規模に比例する（\(|\delta_{i,j}| = \alpha y_{i,0} \approx \alpha y_{i,j-1}\)）仮定のもとで、単発実験（処置割合 \(p\)）と複数試験期間（処置割合 \(q\)）の分散比を導いている。複数試験期間では正負の \(\delta\) が打ち消し合って \(\mathbf{X}^\top \mathbf{W} \mathbf{X}\) の非対角成分が 0 に近づき、分散比は次の式で表される（式 (15)）。</p>
+    <div class="eq">\[ \frac{\mathrm{var}(\hat\beta_2)}{\mathrm{var}(\hat\beta_{2j})} \approx \frac{2q}{p(1-p)} \]</div>
+    <p>\(p = q = 1/3\) なら単発実験の信頼区間は \(\sqrt{3} \approx 1.73\) 倍広い。逆に同じ信頼区間を得るなら、単発で \(p = 1/2\) のところ複数試験期間では \(q \approx 1/8\)（処置割合 1/4）で済む。</p>
+    <p>さらに事例の地域データを使い、18 日間の測定区間・処置割合 \(q = 1/3\)（シナリオ 3 のみ 2 倍）で数値比較を行っている（論文の表 1〜4）。</p>
+
+    <div class="pair">
+      <div class="tblwrap">
+        <table class="tbl">
+          <thead><tr><th>定期測定（18日間）</th><th>期間数×日数</th><th>予算 / レバレッジ</th><th>半幅（\(\nu=0\)）</th><th>半幅（\(\nu=3\)日）</th></tr></thead>
+          <tbody>
+            <tr><td class="A">1. 単発・間欠</td><td>1 × 9日</td><td>\(B\) / \(B\)</td><td class="A">1.59</td><td class="A">2.37</td></tr>
+            <tr><td class="B">2. 複数・間欠</td><td>2 × 9日</td><td>\(B\) / \(2B\)</td><td class="B">1.18</td><td class="B">1.77</td></tr>
+            <tr><td class="A">3. 単発・2倍割合</td><td>1 × 9日</td><td>\(2B\) / \(2B\)</td><td class="A">0.79</td><td class="A">1.17</td></tr>
+            <tr><td class="B">4. 複数・連続（18日）</td><td>1 × 18日</td><td>\(2B\) / \(4B\)</td><td class="B">0.64</td><td class="B">0.77</td></tr>
+            <tr><td class="B">5. 複数・連続（9日）</td><td>2 × 9日</td><td>\(2B\) / \(4B\)</td><td class="B">0.68</td><td class="B">1.02</td></tr>
+            <tr><td class="B">6. 複数・連続（6日）</td><td>3 × 6日</td><td>\(2B\) / \(4B\)</td><td class="B">0.66</td><td class="B">1.32</td></tr>
+            <tr><td class="B">9. 複数・連続（1日）</td><td>18 × 1日</td><td>\(2B\) / \(4B\)</td><td class="B">0.64</td><td>—</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="tblwrap">
+        <table class="tbl">
+          <thead><tr><th>単発測定（18日間・\(\nu=0\)）</th><th>期間数×日数</th><th>レバレッジ</th><th>95% 半幅</th></tr></thead>
+          <tbody>
+            <tr><td class="A">1. 切替なし</td><td>1 × 18日</td><td>\(2.00 B\)</td><td class="A">1.10</td></tr>
+            <tr><td class="B">2. 2期間に分割</td><td>2 × 9日</td><td>\(3.00 B\)</td><td class="B">0.84</td></tr>
+            <tr><td class="B">3. 3期間に分割</td><td>3 × 6日</td><td>\(3.33 B\)</td><td class="B">0.75</td></tr>
+            <tr><td class="B">4. 6期間に分割</td><td>6 × 3日</td><td>\(3.67 B\)</td><td class="B">0.70</td></tr>
+            <tr><td class="B">5. 9期間に分割</td><td>9 × 2日</td><td>\(3.78 B\)</td><td class="B">0.68</td></tr>
+            <tr><td class="B">6. 18期間に分割</td><td>18 × 1日</td><td>\(3.89 B\)</td><td class="B">0.64</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <p class="src">左：定期測定の比較（論文の表 1・表 2・表 4 から抜粋。予算とレバレッジは \(\nu = 0\) の値）。右：単発測定の比較（表 3、予算はいずれも \(2B\)）。</p>
+
+    <ul class="def">
+      <li><strong>定期測定（\(\nu = 0\)）</strong>：同じ間欠予算 \(B\) でも復帰期間を推定に使うだけで半幅が 1.59 から 1.18 へ縮む（理論比 \(1/\sqrt{2}\)）。連続予算 \(2B\) のシナリオ 4〜9 では切替頻度を変えてもレバレッジが \(4B\) で変わらず、半幅は 0.64〜0.68 とほぼ一定だった。</li>
+      <li><strong>単発測定（\(\nu = 0\)）</strong>：1回だけ測る場合でも、18 日間を分割して処置群を切り替えるとレバレッジが \(2B\) から \(4B\) に近づき、半幅は 1.10 から 0.64 まで下がる（極限比 \((1/\sqrt{2})\sqrt{1-q}\)）。</li>
+      <li><strong>効果の遅れ（\(\nu = 3\) 日）</strong>：各試験期間の末尾 3 日間は広告費変更を打ち切る必要があり、長さ \(L\) の測定区間を \(m\) 回区切ると実質的な広告費の差は \((L - m\nu)/L\) 倍に減る。そのためシナリオ 4（0.77）より切替を増やしたシナリオ 5（1.02）・6（1.32）はかえって区間が広がり、測定頻度と精度のトレードオフが生じる。</li>
+      <li><strong>設計パラメータの尺度則（7 節）</strong>：処置割合を \(f_t\) 倍（地域あたりの変更強度は一定）にすると区間は \(\sqrt{1/f_t}\) 倍、変更強度を \(f_\delta\) 倍にすると \(1/f_\delta\) 倍になる。処置割合を半分にして精度を保つには測定期間を \((1/2)^{-2/3} \approx 1.6\) 倍に延ばす必要がある。地域数を \(f_g\) 倍にすると（拡大でも再分割でも）区間は \(\sqrt{1/f_g}\) 倍になるが、同じ領域を細かく割るほど境界をまたぐ移動や位置特定誤差による混入が増える。</li>
+    </ul>
+  </section>
+
+  <section id="position">
+    <div class="kicker">エリアA/Bテスト（地域単位の実験）の研究の中での位置づけ</div>
+    <h2>地域ベースの回帰を継続的なローテーション実験へ拡張し測定コストを下げる設計を示した</h2>
+    <ul class="def">
+      <li><strong>直接の系譜</strong>：<a href="../vaver-koehler-2011/">Vaver と Koehler（2011）</a>の GBR を複数試験期間へ広げた同じ著者の続編である。Google の後続研究では、<a href="../brodersen-2015/">Brodersen ら（2015）</a>、<a href="../kerman-2017/">Kerman ら（2017）</a>、<a href="../au-2018/">Au（2018）</a>が地域実験・GBR の基盤文献として 2011 年の報告と並べて引用している。</li>
+      <li><strong>地域分割の最適化への布石</strong>：2 節と 7.3 節で、地域を細かく割ると境界を越える消費者の混入が増えるため最適化で地域を構成する手法が今後の課題と述べている。この方向は、移動データから地域クラスタを作り直す <a href="../rolnick-2019/">Rolnick ら（2019）</a>（本報告を引用）へとつながる。</li>
+      <li><strong>時間方向の切替と実験コスト</strong>：処置割当を時間で入れ替える発想は、市場実験の switchback 設計（<a href="../bojinov-2023/">Bojinov ら, 2023</a>、<a href="../basse-2023/">Basse ら, 2023</a>）と共通する面がある。また、処置割合や変更強度を小さく抑えて既存キャンペーンへの影響（実験コスト）を減らす視点は、精度とコストのバランスを扱う研究群へつながる。</li>
+      <li><strong>限界</strong>：地域を観測単位とする GBR の枠組みのままなので、地域数が少ない市場では精度が出にくい（この点は <a href="../kerman-2017/">Kerman ら, 2017</a> の TBR が補う）。また、広告費の差を大きくすると収穫逓減で ROAS 自体が変わりうる点にも注意を促している。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@techreport{vaver2012periodic,
+  title       = {Periodic Measurement of Advertising Effectiveness Using Multiple-Test-Period Geo Experiments},
+  author      = {Vaver, Jon and Koehler, Jim},
+  institution = {Google Inc.},
+  year        = {2012}
+}</pre>
+    </div>
+    <p class="src">ページの記述と数値は Google Research アーカイブで公開されている PDF（<code>38356.pdf</code>、<a href="https://static.googleusercontent.com/media/research.google.com/en//pubs/archive/38356.pdf">static.googleusercontent.com</a>）の本文および表 1〜4 による。PDF 本文には発行年の記載がなく、年は Google Research の公開ページ（pub38356）および後続論文の引用に従った。なお、論文の表 4（\(\nu = 3\) 日）のシナリオ 4〜6 の列見出し「# Test Periods / Test Period Length」にはそれぞれ 2×9日・3×6日・6×3日と印刷されているが、本文（11 頁）の式 \(L/(L-m\nu)\) の説明（\(L=18, \nu=3, m=1,2,3\)）と広告費の差（\(1.67B, 1.33B, 1.00B\)）は表 2 のシナリオ 4〜6（1×18日・2×9日・3×6日）に対応するため、本ページの表では本文の対応に合わせて表記した。4 節の事例の総地域数は本文に明記されていない。論文の図は使わず、模式図と本文・表の値で説明している。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Brodersen ら（2015）：ベイズ構造時系列モデルで反実仮想を予測する CausalImpact（論文解説）</title>
+<meta name="description" content="Inferring causal impact using Bayesian structural time-series models（The Annals of Applied Statistics, 2015）の非公式の解説。局所トレンド・季節性・対照系列の回帰を状態空間モデルに組み込み、spike-and-slab 事前分布と MCMC で反実仮想の同時事後予測分布から時点ごと・累積の因果効果を推定する CausalImpact を紹介する。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = static difference-in-differences / counterfactual baseline without intervention; --b (blue) = Bayesian structural time-series (CausalImpact) posterior inference and estimated causal impact
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+@media (max-width: 760px) { .notice a { white-space: normal; } }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+html[data-lang="en"] .lead { line-height: 1.45; letter-spacing: -0.005em; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-en); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+html[data-lang="ja"] .tb { font-family: var(--font-ja); }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.5rem/1.15 var(--font-en); letter-spacing: -0.02em; }
+html[data-lang="ja"] .points .k { font-family: var(--font-ja); font-size: 1.3rem; letter-spacing: 0; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+html[data-lang="ja"] .kicker { letter-spacing: 0.08em; }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 30ch; }
+html[data-lang="en"] h2 { line-height: 1.2; letter-spacing: -0.018em; }
+html[data-lang="ja"] h2 { max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.75rem; }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+.points .k .katex { font-size: 1.1em; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.4rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { max-width: var(--prose); overflow-x: auto; }
+</style>
+
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。読んだのは arXiv に登録された電子別刷り版（arXiv:1506.00356v1、IMS 掲載論文とページ番号・組版細部のみ異なる）です。正確な内容は論文本文を確認してください。<a href="../../">← エリアA/Bテスト（地域単位の実験）の設計と分析 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">The Annals of Applied Statistics · 2015</div>
+  <h1>Inferring Causal Impact Using Bayesian Structural Time-Series Models</h1>
+  <p class="subtitle">ベイズ構造時系列モデルによる因果効果の推論（CausalImpact）</p>
+
+  <ul class="authors">
+    <li><b>Kay H. Brodersen</b><span>Google, Inc.</span></li>
+    <li><b>Fabian Gallusser</b><span>Google, Inc.</span></li>
+    <li><b>Jim Koehler</b><span>Google, Inc.</span></li>
+    <li><b>Nicolas Remy</b><span>Google, Inc.</span></li>
+    <li><b>Steven L. Scott</b><span>Google, Inc.</span></li>
+  </ul>
+
+  <p class="lead">全国一斉の広告出稿や新製品投入のように無作為化実験ができない場面では、<span class="A">静的な差の差の手法</span>は時系列の自己相関や効果の時間変化を捉えられない。論文は局所トレンド・季節性・対照系列の回帰を組み合わせた<span class="B">ベイズ構造時系列モデル（BSTS）</span>で介入後の反実仮想を予測し、spike-and-slab 事前分布によるモデル平均と MCMC で時点ごと・累積の因果効果の事後分布を求める手法を提案した（R パッケージ <code>CausalImpact</code>）。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://doi.org/10.1214/14-AOAS788">論文（AOAS）</a>
+    <a class="btn" href="https://arxiv.org/abs/1506.00356">電子別刷り（arXiv）</a>
+    <a class="btn" href="https://github.com/google/CausalImpact">コード（R パッケージ）</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。静的な差の差が時系列の揺らぎや変化を捉えにくい問題、トレンド・季節性・spike-and-slab による対照系列の選択を組み合わせる状態空間モデル、MCMC による反実仮想の予測と時間とともに広がる 95% 信用区間、検索広告の地域実験データで無作為化基準と一致した推定結果、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">対照系列をモデル平均で選ぶ</span><span class="d">多数の候補系列に spike-and-slab 事前分布を置き、どの系列を使うかの不確かさまで積分消去して反実仮想を作る。</span></li>
+    <li><span class="k">時点ごと・累積の事後分布</span><span class="d">介入後の反実仮想の同時事後予測分布から MCMC で標本を引き、自己相関を保ったまま時点ごとの推移と累積効果の 95% 信用区間を得る。</span></li>
+    <li><span class="k">無作為化基準との差 1〜4%</span><span class="d">米国 190 DMA の検索広告実験（基準 +84,700 クリック）で、対照地域を使うと +88,400（+22%）、検索トレンドのみでも +85,900（+21%）を得た。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>無作為化できない市場の施策では静的な差の差は自己相関や効果の推移を扱えない</h2>
+    <p>複数の媒体にまたがる広告や国全体を対象とする施策では、個人単位の出し分けも地域単位の無作為化実験（<a href="../vaver-koehler-2011/">Vaver と Koehler, 2011</a>、<a href="../vaver-koehler-2012/">2012</a>）も実施できないことが多い。このような場面で広く使われる差の差（DD）には、論文が挙げる3つの限界がある。</p>
+    <ul class="def">
+      <li><strong>静的な独立誤差の仮定</strong>：時系列の自己相関を無視して独立同分布を仮定するため、推定の不確かさを過小評価し区間が狭くなりすぎる。</li>
+      <li><strong>2時点への集約</strong>：介入前と介入後の2時点しか見ないことが多く、効果がいつ立ち上がりどう減衰するかという時間推移が分からない。</li>
+      <li><strong>合成コントロールの制約</strong>：<a href="../abadie-gardeazabal-2003/">Abadie と Gardeazabal（2003）</a>や <a href="../abadie-2010/">Abadie ら（2010）</a>は対照単位の非負・和1の凸結合で事前の特徴量に合わせるため、外部の特徴量が必要で、非凸な組合せを許さない。Lasso などの古典的な変数選択も、どの系列を選び係数をいくらとするかの事後不確かさを無視する。</li>
+    </ul>
+    <p>論文は、対象系列の介入前の動き、介入を受けない同時期の対照系列、パラメータの事前知識という3つの情報源を、状態空間モデルで統合する。</p>
+  </section>
+
+  <section id="model">
+    <div class="kicker">モデル</div>
+    <h2>局所トレンド・季節性・対照系列の回帰を状態空間モデルにまとめ過適合を防ぐ</h2>
+    <p>ベイズ構造時系列（BSTS）モデルは、観測値 \(y_t\) を潜在状態 \(\alpha_t\) に結びつける観測方程式と、状態の遷移を表す状態方程式の組で書く（論文の式 (2.1)〜(2.2)）。</p>
+    <div class="eq">\[ y_t = Z_t^\top \alpha_t + \varepsilon_t, \qquad \alpha_{t+1} = T_t \alpha_t + R_t \eta_t \]</div>
+    <p>ここで \(\varepsilon_t \sim \mathcal{N}(0, \sigma_t^2)\)、\(\eta_t \sim \mathcal{N}(0, Q_t)\) は互いに独立な誤差である。状態ベクトル \(\alpha_t\) は次の部品を必要に応じて組み合わせて構成できる。</p>
+    <ul class="def">
+      <li><strong>局所線形トレンド（式 (2.3)〜(2.4)）</strong>：水準 \(\mu_{t+1} = \mu_t + \delta_t + \eta_{\mu,t}\) と傾き \(\delta_{t+1} = \delta_t + \eta_{\delta,t}\)。長期予測で区間が広がりすぎるのを抑えるため、傾きが長期平均 \(D\) の周りで AR(1) に従う半局所型 \(\delta_{t+1} = D + \rho(\delta_t - D) + \eta_{\delta,t}\)（\(|\rho| &lt; 1\)）も選べる。</li>
+      <li><strong>季節性（式 (2.5)）</strong>：\(S\) 期の和の期待値が 0 になる状態成分 \(\gamma_{t+1} = -\sum_{s=0}^{S-2} \gamma_{t-s} + \eta_{\gamma,t}\)。日次データの曜日（\(S=7\)）と年次週周期（\(S=52\)）のように複数周期を同時に組み込める。</li>
+      <li><strong>同時期の対照系列（静的・動的回帰）</strong>：介入の影響を受けない対照系列 \(\mathbf{x}_t\) を線形回帰で入れる。関係が安定している場合は静的係数 \(Z_t = \beta^\top \mathbf{x}_t\) を用い、時間変化が見込まれる場合は係数がランダムウォークする動的回帰 \(\beta_{j,t+1} = \beta_{j,t} + \eta_{\beta,j,t}\)（式 (2.6)）を用いる。</li>
+    </ul>
+    <p>静的回帰で多数の候補系列（数十〜数百本）から過適合せずに選ぶため、係数の非ゼロ集合を示す指示ベクトル \(\varrho \in \{0,1\}^J\) にベルヌーイ分布（事前採択確率 \(\pi_j = M/J\)、\(M\) は期待モデル規模）、非ゼロ係数 \(\beta_\varrho\) に共役正規・逆ガンマ事前分布を置く <strong>spike-and-slab 事前分布</strong>を使う（式 (2.8)〜(2.12)）。精度行列には \(\Sigma^{-1} = \frac{g}{n}\{w X^\top X + (1-w)\mathrm{diag}(X^\top X)\}\)（既定値 \(g=1, w=1/2\)）を用い、\(X^\top X\) が正定値でない場合でも適切な事前分布を保つ。</p>
+
+    <svg class="fig" viewBox="0 0 640 245" role="img" aria-label="模式図。局所水準・トレンド、季節性、spike-and-slab 事前分布で選んだ対照系列の回帰、観測誤差を足し合わせて観測系列 y を説明し、介入後の反実仮想を予測する状態空間モデルの構成。">
+      <text x="16" y="24" font-size="14" fill="#5B6676">ベイズ構造時系列モデル（BSTS）の部品と反実仮想の予測（模式図）</text>
+      <g>
+        <rect x="20" y="46" width="168" height="44" rx="8" fill="#F2F4F7" stroke="#D9DEE6" stroke-width="1.5"/>
+        <text x="104" y="73" font-size="14" font-weight="600" fill="#16202E" text-anchor="middle">局所水準・トレンド μ, δ</text>
+        <rect x="20" y="102" width="168" height="44" rx="8" fill="#F2F4F7" stroke="#D9DEE6" stroke-width="1.5"/>
+        <text x="104" y="129" font-size="14" font-weight="600" fill="#16202E" text-anchor="middle">季節性 γ（曜日・年周期）</text>
+        <rect x="20" y="158" width="168" height="58" rx="8" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.8"/>
+        <text x="104" y="182" font-size="14" font-weight="600" fill="#1D4ED8" text-anchor="middle">対照系列の回帰 βᵀx</text>
+        <text x="104" y="203" font-size="12" fill="#1D4ED8" text-anchor="middle">spike-and-slab で自動選択</text>
+      </g>
+      <g stroke="#5B6676" stroke-width="1.6" fill="none">
+        <path d="M188 68 L238 124"/>
+        <path d="M188 124 L238 124"/>
+        <path d="M188 187 L238 124"/>
+        <path d="M402 124 L446 124"/>
+      </g>
+      <rect x="238" y="88" width="164" height="72" rx="10" fill="#FFFFFF" stroke="#16202E" stroke-width="1.8"/>
+      <text x="320" y="118" font-size="15" font-weight="650" fill="#16202E" text-anchor="middle">状態空間モデル</text>
+      <text x="320" y="142" font-size="13" fill="#5B6676" text-anchor="middle">介入前データで MCMC</text>
+
+      <rect x="446" y="60" width="174" height="58" rx="10" fill="#FCEBDF" stroke="#C2410C" stroke-width="1.6"/>
+      <text x="533" y="84" font-size="14" font-weight="650" fill="#C2410C" text-anchor="middle">反実仮想の事後予測</text>
+      <text x="533" y="105" font-size="13" fill="#C2410C" text-anchor="middle">p(ỹₙ₊₁:ₘ | y₁:ₙ, x₁:ₘ)</text>
+
+      <rect x="446" y="138" width="174" height="68" rx="10" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.8"/>
+      <text x="533" y="164" font-size="14" font-weight="650" fill="#1D4ED8" text-anchor="middle">因果効果の事後分布</text>
+      <text x="533" y="185" font-size="13" fill="#1D4ED8" text-anchor="middle">時点ごと φₜ = yₜ − ỹₜ</text>
+      <text x="533" y="201" font-size="12" fill="#5B6676" text-anchor="middle">累積和・移動平均も算出</text>
+      <line x1="533" y1="118" x2="533" y2="138" stroke="#1D4ED8" stroke-width="1.8"/>
+    </svg>
+    <p class="src">重要な前提として、対照系列 \(\mathbf{x}_t\) 自体は介入の影響を受けないことが求められる。処置の波及を受ける地域を対照に含めると効果は過小推定される。</p>
+  </section>
+
+  <section id="inference">
+    <div class="kicker">推論</div>
+    <h2>MCMC で反実仮想の同時事後予測分布から引き時点ごとと累積の効果を算出する</h2>
+    <p>事後推論は3段階で進む。第1に、介入前の観測 \(\mathbf{y}_{1:n}\) からギブスサンプラーで状態列 \(\alpha\) とパラメータ \(\theta\) を引く。状態の抽出には Durbin と Koopman（2002）のシミュレーション平滑化を用い（時点数 \(m\) に線形、状態次元 \(d\) に二次の計算量）、静的回帰では \(\beta\) と \(1/\sigma_\varepsilon^2\) を解析的に積分消去した周辺分布（式 (2.13)）から各 \(\varrho_j\) を更新する。</p>
+    <p>第2に、得られた事後標本を使って、介入後の反実仮想の同時事後予測分布 \(p(\tilde{\mathbf{y}}_{n+1:m} \mid \mathbf{y}_{1:n}, \mathbf{x}_{1:m})\) から軌跡を引く（式 (2.14)）。特定の対照系列の組や点推定値に固定しないベイズモデル平均となるため過適合を防げ、各時点をばらばらに予測せず同時分布から引くため、介入前の自己相関構造がそのまま保たれる。</p>
+    <p>第3に、各標本 \(\tau\) ごとに観測値との差をとることで、時点ごとの効果（式 (2.15)）、累積効果（式 (2.16)）、移動平均効果（式 (2.17)）の事後分布を得る。</p>
+    <div class="eq">\[ \phi_t^{(\tau)} := y_t - \tilde{y}_t^{(\tau)}, \qquad \sum_{t'=n+1}^{t} \phi_{t'}^{(\tau)}, \qquad \frac{1}{t-n}\sum_{t'=n+1}^{t} \phi_{t'}^{(\tau)} \]</div>
+    <ul class="def">
+      <li><strong>フロー指標とストック指標の使い分け</strong>：累積和は日次の売上・検索数・新規登録のようなフロー量に意味がある。総会員数のようなストック量には移動平均を使う。</li>
+      <li><strong>計算速度と事前検出力分析</strong>：C++ と R の実装（<code>CausalImpact</code>）は、\(m = 500\) 時点・\(J = 10\) 共変量・10,000 回反復で 30 秒未満で終わる。過去データに仮想の介入時点を置いて適用すれば、95% 区間の外に出るのに必要な増分を調べる事前の検出力分析にも使える。</li>
+    </ul>
+  </section>
+
+  <section id="simulation">
+    <div class="kicker">シミュレーション</div>
+    <h2>合成データで 95% 信用区間の被覆率は保たれるが予測が長期化したり構造変化が起きると精度が落ちる</h2>
+    <p>2013 年 1 月 1 日から 2014 年 6 月 30 日までの日次データを生成し、2014 年 1 月 1 日（後半 6 か月）に一様な相対リフト \((1 + e)\) を加えた。生成モデルは周期 90 日と 360 日の正弦波2本を共変量とする動的回帰（係数は \(\beta_t \sim \mathcal{N}(\beta_{t-1}, 0.01^2)\)）、局所水準（\(\mu_t \sim \mathcal{N}(\mu_{t-1}, 0.1^2)\)）、観測誤差（\(\varepsilon_t \sim \mathcal{N}(0, 0.1^2)\)）の和である。各効果量で \(2^8 = 256\) 回反復し、累積効果の中央 95% 事後区間が 0 を含まないときに効果ありと判定した。</p>
+    <ul class="def">
+      <li><strong>検出力と特異度</strong>：このデータ設定では 1% 以下の小さなリフトは約 90% のケースで見逃される一方、25% のリフトは大半のケースで正しく検出された。</li>
+      <li><strong>区間の被覆率</strong>：リフト 10% の条件でキャンペーン期間を延ばしても、事後予測区間が時間とともに適切に広がるため、中央 95% 信用区間は期間の長さによらずおおむね 95% の反復で真の値を含んだ。</li>
+      <li><strong>長期予測と構造変化の限界</strong>：絶対パーセント誤差 \(|\hat\phi_{i,t} - \phi_t|/\phi_t\) は予測期間が長くなるほど増大する。さらに介入 90 日後にランダムウォークの標準偏差を3倍へ急変させる構造変化を入れると、推定精度は急速に悪化した。モデル構造自体が介入前後で維持されることが前提である。</li>
+    </ul>
+  </section>
+
+  <section id="empirical">
+    <div class="kicker">実データ</div>
+    <h2>検索広告の地域実験データで対照地域を捨てても無作為化基準とほぼ一致した</h2>
+    <p>Google 広告主による米国の検索広告の地域実験データ（<a href="../vaver-koehler-2011/">Vaver と Koehler, 2011</a>）で手法を検証した。190 の DMA をオフライン売上の順に並べてペア化し、95 地域を処置群・95 地域を対照群へ無作為に割り当てて 6 週間出稿したデータである。有料クリックによる自然検索クリックの共食いを含めた純増を測るため、目的変数には自然検索と広告の合計クリック数を使い、全処置地域を1本の時系列に合計した。</p>
+    <p>モデルには局所水準（逆ガンマ事前分布 \(s/\nu = 0.1\sigma_y, \nu = 32\)）と静的回帰（spike-and-slab 事前分布 \(M = 3, R^2 = 0.8\)、事前自由度 50）を用い、10,000 回の MCMC 標本で3通りの分析を行った。</p>
+
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead><tr><th>分析と使った対照データ</th><th>累積増分クリック</th><th>相対リフト</th><th>95% 区間</th></tr></thead>
+        <tbody>
+          <tr><td class="A">基準：無作為化実験の2段階線形モデル</td><td class="A">+84,700</td><td>—</td><td class="A">[19%, 22%]</td></tr>
+          <tr><td class="B">分析 1：CausalImpact（無作為化した対照地域）</td><td class="B">+88,400</td><td class="B">+22%</td><td class="B">[13%, 30%]</td></tr>
+          <tr><td class="B">分析 2：CausalImpact（業界の Google 検索トレンドのみ）</td><td class="B">+85,900</td><td class="B">+21%</td><td class="B">[12%, 30%]</td></tr>
+          <tr><td>分析 3：プラセボ検証（非処置地域・業界検索トレンド）</td><td>—</td><td>+2%</td><td>[−6%, 10%]</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">論文 4 節の本文に記された数値（クリック数は有効数字3桁）。基準の区間は相対期待リフトの 95% 信頼区間、分析 1〜3 は中央 95% 事後信用（予測）区間。</p>
+
+    <ul class="def">
+      <li><strong>無作為化実験との一致（分析 1）</strong>：処置地域への効果は約 3 週目でピークを迎え、キャンペーン終了の約 1 週間後に消滅した。累積 +88,400 クリックは基準（+84,700）との差が 5% 未満（約 4%）だった。区間が基準より広いのは、信頼区間ではなく反実仮想の軌跡に対する予測区間だからである。</li>
+      <li><strong>純粋な観察共変量のみでの再現（分析 2）</strong>：対照地域のデータをすべて捨て、代わりに Google Trends で取得できる広告主の業界関連キーワードの検索推移だけを共変量にしても +85,900 クリック（+21%、基準との差約 1%）を得た。ただし広告主固有の介入前スパイク（第 −2 週）は拾えず、日次効果の推移は分析 1 よりやや変動が大きかった。</li>
+      <li><strong>非処置地域でのプラセボ（分析 3）</strong>：広告を出していない対照地域を業界検索トレンドで分析すると +2%（[−6%, 10%]）となり、期待どおり有意な効果は出なかった。</li>
+    </ul>
+  </section>
+
+  <section id="position">
+    <div class="kicker">エリアA/Bテスト（地域単位の実験）の研究の中での位置づけ</div>
+    <h2>対照系列の自動選択とベイズ時系列予測を組み合わせた実務の標準的な反実仮想推定法</h2>
+    <ul class="def">
+      <li><strong>合成コントロール法との関係</strong>：<a href="../abadie-gardeazabal-2003/">Abadie と Gardeazabal（2003）</a>や <a href="../abadie-2010/">Abadie ら（2010）</a>の合成コントロール法を、トレンド・季節性を含まず重みを凸結合に絞る特殊ケースとして位置づける。非負・和1の制約を外すことで、尺度の異なる系列や負の相関をもつ系列も共変量に使えるようにした。のちに <a href="../ben-michael-2021/">Ben-Michael ら（2021）</a>は Augmented SCM の結果モデルの1つとして CausalImpact を比較対象に挙げている。</li>
+      <li><strong>Google の地域実験手法との対比</strong>：<a href="../vaver-koehler-2011/">Vaver と Koehler（2011）</a>の実データで検証し、<a href="../vaver-koehler-2012/">Vaver と Koehler（2012）</a>や「activity bias」を示した <a href="../lewis-2011/">Lewis ら（2011）</a>を背景に引く。一方、同じグループの <a href="../kerman-2017/">Kerman ら（2017）</a>は、地域実験の分析には CausalImpact は必要以上に柔軟で複雑だとして単純な線形回帰の TBR を提案した。<a href="../au-2018/">Au（2018）</a>と <a href="../chen-au-2022/">Chen と Au（2022）</a>も TBR がその制約版にあたる手法として本論文を引用している。</li>
+      <li><strong>普及と注意点</strong>：R パッケージ <code>CausalImpact</code> により、無作為化できないマーケティング施策や単一地域の準実験の分析に広く使われるようになった。反面、対照系列への波及がないこと、介入前後でモデル構造が変わらないことが識別と予測精度の前提となる。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@article{brodersen2015inferring,
+  title   = {Inferring Causal Impact Using {Bayesian} Structural Time-Series Models},
+  author  = {Brodersen, Kay H. and Gallusser, Fabian and Koehler, Jim and Remy, Nicolas and Scott, Steven L.},
+  journal = {The Annals of Applied Statistics},
+  volume  = {9},
+  number  = {1},
+  pages   = {247--274},
+  year    = {2015},
+  doi     = {10.1214/14-AOAS788}
+}</pre>
+    </div>
+    <p class="src">ページの記述と数値は arXiv で公開されている電子別刷り版（<code>arXiv:1506.00356v1</code>、<a href="https://arxiv.org/abs/1506.00356">arxiv.org/abs/1506.00356</a>、<em>The Annals of Applied Statistics</em> 2015 年掲載論文の IMS 公式電子別刷り）の本文による。なお、3 節の構造変化シミュレーション（介入 90 日後にランダムウォークの標準偏差を3倍にする設定）について、本文（19 頁）は回帰係数の標準偏差を 0.01 から 0.03 へ3倍にしたと記す一方、Figure 4 のキャプション（18 頁）は局所水準のランダムウォークの標準偏差を3倍にしたと記している。論文の図は使わず、模式図と本文の値で説明している。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>
