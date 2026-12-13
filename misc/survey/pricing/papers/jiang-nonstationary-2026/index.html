@@ -1,0 +1,466 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>非定常な動的価格の適応性と最適性（論文解説）</title>
+<meta name="description" content="On Non-Stationary Dynamic Pricing: Adaptivity and Optimality（F. Jiang, Z. Zhao, arXiv:2607.24115, 2026）の非公式の解説。需要モデルが急に変わる場合にも徐々に変わる場合にも、変化の種類や量を知らずに最適な regret を達成する多重スケールの変化点検出による動的価格 MCP-DP をまとめる。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE — Japanese-only unofficial explainer (data-driven pricing survey)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Section: kicker label -> one-sentence claim (h2) -> short prose -> one figure.
+   Colour : two semantic accents only, used consistently in text, maths, figures and the teaser.
+            --a  (orange) = existing non-adaptive pricing under non-stationarity (CPDP, MWDP):
+                            fixed monitoring schedules, need to know the type of change / V_T,
+                            conditions on change size and segment length
+            --b  (blue)   = the proposed MCP-DP: multiscale randomly scheduled exploration intervals,
+                            LRT change-point test and restarts, adaptive to both kinds of change
+   Lang   : Japanese only (unofficial explainer of someone else's paper). data-lang="ja" is fixed;
+            it stays only because ../../../assets/teaser-engine.js reads it.
+   Figures: the arXiv page shows no CC licence, so no paper figures are used; only schematics (模式図)
+            and tables transcribed from the text.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(1.85rem, 4.3vw, 2.95rem); font-weight: 650; line-height: 1.12; letter-spacing: -0.022em; max-width: 26ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.2rem; line-height: 1.65; max-width: 40rem; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-ja); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.25rem/1.25 var(--font-ja); }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-ja); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 24em; }
+h2, .lead, .subtitle, .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.55rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+
+/* ---------- self-drawn inline SVG ---------- */
+svg.fig { display: block; width: 100%; max-width: 58rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+
+/* ---------- interactive figure ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: minmax(15rem, 19rem) 1fr; gap: 1.6rem; background: var(--paper); }
+.ctrl { display: flex; flex-direction: column; gap: 1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl select { font: 500 0.9rem var(--font-ja); padding: 0.4rem 0.55rem; border: 1px solid var(--hair); border-radius: 8px; background: #fff; color: var(--ink); }
+.kv { display: grid; grid-template-columns: 1fr auto; gap: 0.36rem 0.8rem; font-size: 0.88rem; padding-top: 0.3rem; border-top: 1px solid var(--hair); }
+.kv span { color: var(--muted); }
+.kv output { font: 600 0.9rem var(--font-mono); color: var(--ink); text-align: right; }
+.kv output.B { color: var(--b); }
+.kv output.A { color: var(--a); }
+.lab svg { width: 100%; height: auto; display: block; }
+.note { font-size: 0.86rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- tables ---------- */
+.tblwrap { max-width: var(--wide); overflow-x: auto; }
+table.tbl { border-collapse: collapse; font-size: 0.88rem; width: 100%; max-width: var(--wide); }
+table.tbl th, table.tbl td { padding: 0.45rem 0.5rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; white-space: nowrap; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl td.A, table.tbl th.A { color: var(--a); font-weight: 600; }
+table.tbl td.B, table.tbl th.B { color: var(--b); font-weight: 600; }
+table.tbl tr.hl td { background: #F8FAFF; font-weight: 600; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; font-family: var(--font-ja); }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .lab { grid-template-columns: 1fr; padding: 1rem; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+table.tbl.left th, table.tbl.left td { text-align: left; }
+table.tbl.left td { white-space: normal; }
+@media (min-width: 761px) { .lab { grid-template-columns: minmax(14rem, 17rem) 1fr; } }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← データ駆動の価格最適化 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">arXiv · 2026</div>
+  <h1>On Non-Stationary Dynamic Pricing: Adaptivity and Optimality</h1>
+  <p class="subtitle">非定常な動的価格：適応性と最適性</p>
+
+  <ul class="authors">
+    <li><b>Feiyu Jiang</b><span>School of Management, Fudan University</span></li>
+    <li><b>Zifeng Zhao</b><span>Mendoza College of Business, University of Notre Dame</span></li>
+  </ul>
+
+  <p class="lead">顧客の価格への反応はショックで急に変わることもあれば、少しずつ変わることもある。これまでの非定常な動的価格の方法は、<span class="A">どちらの変わり方かを知っている前提で、それぞれ別の方法を使い分けていた</span>。本論文は<span class="B">長さの違う検査区間を無作為に入れて尤度比検定で再起動を判断する方策 MCP-DP</span> を提案する。この方策は変化の種類も量も知らずに使え、どちらの場合でも regret が下界に対数因子を除いて一致する。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://arxiv.org/abs/2607.24115">arXiv</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。需要モデルのパラメータが急に変わる場合と徐々に変わる場合があり売り手はどちらか分からないこと、従来の方法は決まった間隔で検査し変化の種類ごとに別の方法を使うこと、MCP-DP が倍々に伸びるブロックの中に長さの違う検査区間を無作為に入れ尤度比が閾値を超えたら再起動する仕組み、再起動の平均回数が変化なしで 0、急な変化 3 回で 3、滑らかな変化で T とともに増える結果、まとめとタイトルの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">どちらの変化でも最適な \(\tilde O\) の上界</span><span class="d">MCP-DP の regret は \(\tilde O\bigl(\sqrt{d s_T T} \wedge \{\sqrt{dT} + d^{1/3}V_T^{1/3}T^{2/3}\}\bigr)\) である（Theorem 3.1）。急な変化でも徐々の変化でも、\(s_T\) や \(V_T\) を知らずに使える。</span></li>
+    <li><span class="k">次元 \(d\) まで含めた下界</span><span class="d">下界 \(\Omega\bigl(\sqrt{sdT} \wedge (\sqrt{dT} + d^{1/3}V^{1/3}T^{2/3})\bigr)\) を示した（Theorem 2.1）。非定常な動的価格の下界が特徴量の次元 \(d\) を含むのは初めてだと著者らは述べている。</span></li>
+    <li><span class="k">再起動の平均回数は 0 と 3.00</span><span class="d">\(d = 10\) の線形需要のシミュレーションで、変化のない設定では再起動が平均 0 回、急な変化が3回ある設定ではどの \(T\) でも平均 3.00 回だった（論文の Table 1）。</span></li>
+  </ul>
+
+  <section id="setting">
+    <div class="kicker">背景と問題設定</div>
+    <h2>需要は特徴量と価格の一般化線形モデルに従い、そのパラメータが時間とともに変わる</h2>
+    <p>売り手は \(T\) 人の顧客に順に価格を出す。回 \(t\) には商品と顧客の特徴量 \(z_t \in \mathbb{R}^d\) を見てから価格 \(p_t \in [l, u]\) を決め、需要 \(y_t\) を観測する。\(x_t = (z_t^\top, -p_t z_t^\top)^\top\)、\(\theta_t = (\alpha_t^\top, \beta_t^\top)^\top\) とおくと、需要は正準形の一般化線形モデル（GLM）に従い、期待需要は次の形になる（2.1 節、式 (2)）。</p>
+    <div class="eq">\[ \mathbb{E}[y_t \mid x_t, \theta_t] = \psi'\bigl(z_t^\top\alpha_t - (z_t^\top\beta_t)\,p_t\bigr) \]</div>
+    <p>\(z_t^\top\alpha_t\) は商品の本来の魅力、\(z_t^\top\beta_t\) は価格への感応度を表す。\(\psi'(x) = x\) なら線形の需要、\(\psi'(x) = 1/(1 + e^{-x})\) なら購買するかどうかのロジスティックモデルである。収益は \(r(p; z, \theta) = p\,\psi'(z^\top\alpha - (z^\top\beta)p)\)、各回の最適価格は \(p_t^* = \arg\max_{p \in [l, u]} r(p; z_t, \theta_t)\) で、regret はパラメータの列 \(\{\theta_t\}\) をすべて知っている売り手との収益の差である（式 (5)）。</p>
+    <div class="eq">\[ R_T^\pi = \sum_{t=1}^{T} \bigl\{ r(p_t^*; z_t, \theta_t) - r(p_t; z_t, \theta_t) \bigr\} \]</div>
+    <p>特徴量 \(z_t\) は未知の分布から i.i.d. に引かれ、共分散行列 \(\Sigma_z = \mathbb{E}(z_t z_t^\top)\) の最小固有値は正とする（Assumption 2.1）。ただしその下限の値は仮定しない。売り手は変化の種類も、変化の量も、\(\{\theta_t\}\) も知らない（2.3 節）。</p>
+  </section>
+
+  <section id="nonstationarity">
+    <div class="kicker">非定常性の測り方</div>
+    <h2>急な変化は定常区間の数 \(s_T\) で、徐々の変化は特徴量の分布で重みづけた変動量 \(V_T\) で測る</h2>
+    <p>論文は2種類の非定常性を扱う。1つは構造のある変化で、\(\{\theta_t\}\) は区分的に一定で、\(s_T - 1\) 個の変化点で急に変わる（Definition 2.1）。例として、新型コロナの流行が始まったときの家計の支出の急変や、2001 年 9 月 11 日の同時多発テロのあとの米国の航空需要の落ち込みが挙げられている。もう1つは構造のない変化で、\(\{\theta_t\}\) は変動量の予算の範囲で自由に動く。製品のライフサイクルに沿った価格感応度の変化や、インフレによる支払意思額の変化のような徐々の変化を表す（1 節）。</p>
+    <p>変動量として、本論文は特徴量の分布で重みをつけた<strong>計画行列で調整した変動量</strong>を新しく定義する（Definition 2.2）。\(\tilde\Sigma_z = I_2 \otimes \Sigma_z\) とおき、区間 \(\mathcal I\) の任意の分割 \(t_0 &lt; t_1 &lt; \dots &lt; t_m\) について上限をとる。</p>
+    <div class="eq">\[ V_{\mathcal I} = \sup_{\{t_0, \dots, t_m\}} \sum_{q=1}^{m} \|\theta_{t_q} - \theta_{t_{q-1}}\|_{\tilde\Sigma_z}^2, \qquad \|\theta - \theta'\|_{\tilde\Sigma_z}^2 = \mathbb{E}\{z_t^\top(\alpha - \alpha')\}^2 + \mathbb{E}\{z_t^\top(\beta - \beta')\}^2 \]</div>
+    <p>特徴量にほとんど現れない方向にパラメータが動いても需要はあまり変わらず、regret への影響も小さい。この定義はその直観を反映する。Keskin &amp; Zeevi (2017) の重みのない変動量 \(V^{(2)}\) とは \(\lambda_{\min}(\Sigma_z)V^{(2)} \le V \le \lambda_{\max}(\Sigma_z)V^{(2)}\) の関係にある。\(\|z_t\|\) が有界なので \(\lambda_{\min}(\Sigma_z) \le c_z/d\) であり、固有値がそろった設計では \(V \asymp V^{(2)}/d\) とオーダーが小さくなる（2.2 節）。</p>
+  </section>
+
+  <section id="problem">
+    <div class="kicker">従来の方法の問題</div>
+    <h2>従来の方法は変化の種類ごとに決まった間隔で検査し、適応的なバンディットの方法は特徴量で最適な価格が動くので使えない</h2>
+    <p>非定常な動的価格のこれまでの方法は、変化の種類を知っていることを前提にしていた。<span class="A">Keskin &amp; Zeevi (2017) の MWDP</span> は変動量 \(V\) を知っている前提で \((T/V)^{1/3}\) 回ごとに価格実験を入れる。<span class="A">Zhao et al. (2026b) の CPDP</span> は急な変化を狙って \(\sqrt T\) 回ごとに価格実験を入れ、変化点を検出したら最初からやり直す（Remark 3.1）。どちらも、一方の変化には最適でも、もう一方の変化には最適でない。急な変化を扱う方法はさらに変化の大きさと定常区間の長さに下限の条件を置いていた（1.2 節）。</p>
+    <p>非定常なバンディットでは、変化の種類を知らずに使える適応的な方法がある（Chen et al., 2019; Wei &amp; Luo, 2021; Suk &amp; Kpotufe, 2022 など）。しかしこれらは固定された行動の集合で最良の腕の報酬の変化を追う。特徴量つきの動的価格では、定常な区間の中でも、特徴量 \(z_t\) が変わるたびに最適な価格も最適な収益も変わる。Wei &amp; Luo (2021) の帰着も、行動の集合が固定されている条件（同論文の Assumption 1）に依存する。そのためこれらの方法はそのままでは使えない（Remark 3.3）。</p>
+  </section>
+
+  <section id="method">
+    <div class="kicker">提案手法：MCP-DP の全体</div>
+    <h2>倍々に長くなるブロックで推定と貪欲な価格を続け、検査に落ちたら最初からやり直す</h2>
+    <p>MCP-DP（multiscale change-point detection based dynamic pricing）はエポック単位で進む（Algorithm 1、図1）。エポック \(i\) は開始時刻 \(\tau_i\) から、長さ \(L = c_L d\log(dT)\) の初期探索 \(\mathcal B_{i,0}\) で始まる。ここでは価格を \([l, u]\) から一様に引く。その後は長さが倍々になるブロック \(\mathcal B_{i,j} = [\tau_i + 2^{j-1}L + 1,\ \tau_i + 2^j L]\)（\(j \ge 1\)）が続く。各ブロックでは次の4つを行う（3.1 節）。</p>
+    <ul class="def">
+      <li><strong>(I) 参照モデルの推定</strong>：前のブロックの探索の回 \(\mathcal E_{i,j-1} \cup \mathcal J_{i,j-1}\) のデータで最尤推定量 \(\hat\theta_{i,j-1}\) を求める。負の対数尤度は \(\mathcal L_{\mathcal I}(\theta) = \sum_{t \in \mathcal I} \{\psi(x_t^\top\theta) - y_t x_t^\top\theta\}\) である。</li>
+      <li><strong>(II) 多重スケールの探索の予定</strong>：開始時刻と長さの違う探索区間 \(\mathcal J_{i,j}(s, m)\) を無作為に決め（Algorithm 2）、ブロックの最後に必ず長さ \(\ell_j\) の探索区間 \(\mathcal E_{i,j}\) を置く。</li>
+      <li><strong>(III) 探索と活用</strong>：探索区間の外では \(\hat\theta_{i,j-1}\) による貪欲な価格 \(p^*(z_t, \hat\theta_{i,j-1})\) を出す。探索区間の中では貪欲な価格に \(\pm\rho\) の摂動を加えた<span class="B">局所的な探索</span>を行う。</li>
+      <li><strong>(IV) 変化点の検査</strong>：探索区間が終わるたびに尤度比検定（Algorithm 3）を行い、落ちたらエポックを終えて新しいエポックを始める。</li>
+    </ul>
+    <div class="eq">\[ p_t = \mathrm{clip}_{[l+\rho,\, u-\rho]}\bigl\{p^*(z_t, \hat\theta_{i,j-1})\bigr\} + \rho\,\eta_t, \qquad \eta_t \in \{-1, +1\}\ \text{（Rademacher）} \]</div>
+    <p>これまでの非定常な動的価格では、価格実験として決まった範囲から一様に価格を引くことが多かった。局所的な探索は推定した最適価格の近くで価格を出すので、変化が小さい期間の損失がずっと小さくなる。それでも、計画行列の固有値で測った情報の量は一様な価格実験と同じオーダーになる（Lemma 3.1：\(\underline\kappa\tilde\Sigma_z \preceq \mathbb{E}[x_t x_t^\top \mid \theta] \preceq \bar\kappa\tilde\Sigma_z\)）。似た局所的な摂動は Chai et al. (2024) が定常な場合に使っている。explore-then-commit の構造でブロックの中の参照モデルを固定しておくと、検査区間とそれを含む長い区間で同じ参照モデルが使われ、検査区間の尤度比で長い区間の regret を見積もれる（Remark 3.2）。</p>
+    <figure>
+      <svg class="fig" id="fig-epoch" viewBox="0 0 900 330" role="img" aria-label="模式図。横軸が時刻。エポック i の中に、長さ L の初期探索ブロック B_i0 と、長さが L, 2L, 4L と倍になるブロック B_i1, B_i2, B_i3 が並ぶ。下の段に、各ブロックの探索区間が描かれる。灰色の帯がブロックの最後に必ず置く探索区間 E_ij、青い帯が無作為に選ばれた長さの違う探索区間 J_ij。その下の段は貪欲な価格を出す活用の回。ブロック B_i3 の途中の青い区間で尤度比検定に落ち、赤い星の位置でエポック i が終わり、エポック i+1 が始まる。"></svg>
+      <figcaption>図1　MCP-DP の1つのエポックの模式図（論文の Figure 1 を解説者が描き直したもの。区間の位置と長さは架空）。灰色の帯は必ず置く探索区間 \(\mathcal E_{i,j}\)、青い帯は無作為に置く多重スケールの探索区間 \(\mathcal J_{i,j}(s, m)\)。探索区間で尤度比検定に落ちると（★）、そこでエポックを終えて次のエポックを始める。</figcaption>
+    </figure>
+  </section>
+
+  <section id="mss">
+    <div class="kicker">提案手法：多重スケールの検査</div>
+    <h2>短い検査区間を多く、長い検査区間を少なく無作為に置き、大きな変化と小さな変化の両方を見つける</h2>
+    <p>大きさ \(\delta\) の変化を見つけるには、一般に \(\Omega(\delta^{-2})\) 個の標本が要る。そこで、短い区間で大きな急変を、長い区間で小さな滑らかな変化を狙う。これが多重スケールの考え方である（3.2.1 節）。ブロック \(\mathcal B_{i,j}\) を間隔 \(L\) の格子 \(s_k\)（\(k = 0, \dots, 2^{j-1} - 1\)）に区切る。各格子点で次の確率で検査区間を置くかどうかを決め、置く場合はスケール \(m\) を \(P(m_k = r) \propto 2^{-r/2}\) で引く（式 (7)(10)）。</p>
+    <div class="eq">\[ E_k \sim \mathrm{Bernoulli}\Bigl(2^{-j/2}\sum_{m=0}^{j-1} 2^{-m/2}\Bigr), \qquad \mathcal J_{i,j}(s_k, m_k) = [s_k,\ s_k + \ell_{m_k} - 1] \cap \mathcal B_{i,j}, \qquad \ell_m = \sqrt{d\log(dT) \times 2^m L} \]</div>
+    <p>格子点ごとにスケール \(m\) の区間が置かれる確率は \(q_{j,m} = 2^{-(m+j)/2}\) である。短い区間（小さい \(m\)）ほど多く置かれる。それでいて、ブロックの中の探索の回数は高い確率で \(\tilde O(\sqrt{d\,2^j L\log(dT)})\) に収まる。ブロックの長さに対する探索の割合は \(\sqrt{d/|\mathcal B_{i,j}|}\) 程度（対数因子を除く）で、定常な特徴量つき動的価格で最適な探索と活用の比になる（3.2.1 節、式 (20)）。</p>
+    <p>検査には参照モデルと区間の最尤推定量の対数尤度の差を使う（式 (11)、Algorithm 3）。</p>
+    <div class="eq">\[ \Lambda_{\mathcal J}(\hat\theta_{\mathrm{pre}}) = \mathcal L_{\mathcal J}(\hat\theta_{\mathrm{pre}}) - \mathcal L_{\mathcal J}(\hat\theta_{\mathcal J}), \qquad \hat\theta_{\mathcal J} = \arg\min_{\theta \in \Theta}\mathcal L_{\mathcal J}(\theta), \qquad \text{不合格} \iff \Lambda_{\mathcal J}(\hat\theta_{\mathrm{pre}}) &gt; \gamma = c_\gamma d\log(dT) \]</div>
+    <p>この検定は参照モデルを基準にするので、区間ごとに最尤推定を1回するだけでよい。変化点の文献の古典的な尤度比検定のように、区間の中のすべての時点を走査する必要はない。Corollary 3.1 によると、\(\Lambda_{\mathcal J}\) は参照モデルの予測誤差 \(\sum_{t \in \mathcal J}\|\hat\theta_{i,j-1} - \theta_t\|_{\tilde\Sigma_z}^2\) を、統計的なばらつき \(d\log(dT)\) と区間内の変動による偏り \(|\mathcal J|V_{\mathcal J}\) の範囲で上下から挟む。さらに価格の regret は予測誤差と同じオーダーなので（式 (15)）、\(\Lambda_{\mathcal J}\) は観測できない活用の regret の代わりの指標になる（3.2.2 節）。</p>
+    <div class="lab" id="lab">
+      <div class="ctrl">
+        <label><span class="row"><span>ブロックの番号 \(j\)</span><output id="jv">5</output></span>
+          <input type="range" id="jr" min="1" max="10" step="1" value="5" aria-describedby="labnote"></label>
+        <div class="kv">
+          <span>格子点の数 \(2^{j-1}\)</span><output id="o-grid"></output>
+          <span>格子点で区間を置く確率</span><output id="o-pe" class="B"></output>
+          <span>置かれる区間の数の期待値</span><output id="o-cnt" class="B"></output>
+          <span>必ず置く \(\mathcal E_{i,j}\) の長さ／ブロック長</span><output id="o-end"></output>
+        </div>
+        <p class="note" id="labnote">式 (7)(10) から解説者が計算した値。区間の長さは \(c_L = 2\)（論文の数値実験の値）のときで、このとき \(\ell_m / |\mathcal B_{i,j}| = 2^{1/2 + m/2 - j}\) となり \(d\) と \(T\) によらない。区間の重なりと、ブロックの端での切り詰めは無視している。</p>
+      </div>
+      <svg id="labsvg" viewBox="0 0 560 330" role="img" aria-label="スケール m ごとの棒グラフ。左の棒が格子点ごとにその長さの区間が置かれる確率 q_{j,m}、右の帯がブロックの長さに対する区間の長さ。m が大きいほど確率は小さく、区間は長い。"></svg>
+    </div>
+    <p class="src">図2　ブロック \(j\) で多重スケールの探索区間がどう置かれるか（式 (7)(10) から計算した値。スライダーで \(j\) を変えられる）。</p>
+  </section>
+
+  <section id="theory">
+    <div class="kicker">理論</div>
+    <h2>regret の上界は下界と対数因子を除いて一致し、\(T\)・\(d\)・\(s_T\)・\(V_T\) のどれについても最適である</h2>
+    <p>Theorem 2.1 は、定常区間が高々 \(s\) 個、変動量が高々 \(V\) のモデルのクラスについて、\(T \gtrsim sd\log(dT) \wedge dV\log^{3/2}(dT)\) のとき、どの方策でも次が成り立つことを示す。</p>
+    <div class="eq">\[ \inf_{\pi}\ \sup_{\mathbb P \in \mathcal M(s, V)} \mathbb{E}_{\mathbb P} R_T^\pi \ \ge\ c_{lb}\Bigl\{\sqrt{sdT} \wedge \bigl(\sqrt{dT} + d^{1/3}V^{1/3}T^{2/3}\bigr)\Bigr\} \]</div>
+    <p>次元 \(d\) を下界に入れるため、区別しにくい線形需要モデルの組からなる難しい問題の族を新しく作った。その大きさは特徴量のない場合の構成の \(2^d\) 倍で、Le Cam の補題の代わりに Assouad の補題で多クラス分類の誤りと結びつける（2.4 節）。一方 Theorem 3.1 は十分大きい定数 \(c_L, c_\gamma\) と \(\rho \in (0, (u-l)/2)\) について、十分大きい \(T\) で確率 \(1 - 9T^{-1}\) 以上で次を示す。</p>
+    <div class="eq">\[ R_T^\pi \le C_\pi \log^{3/2}(dT)\Bigl(\sqrt{d s_T T} \wedge \bigl\{\sqrt{dT} + d^{1/3}V_T^{1/3}T^{2/3}\bigr\}\Bigr) \]</div>
+    <div class="tblwrap">
+      <table class="tbl left">
+        <thead><tr><th>設定</th><th>下界のオーダー</th><th>Theorem 2.1 が一般化する既存の結果</th></tr></thead>
+        <tbody>
+          <tr><td>定常（\(s = 1,\ V = 0\)）、\(d\) 次元の特徴量</td><td>\(\sqrt{dT}\)</td><td>Xu &amp; Wang (2024)、Zhao et al. (2026a)</td></tr>
+          <tr><td>急な変化、特徴量なし（\(d = 1\)）</td><td class="A">\(\sqrt{sT}\)</td><td>Zhao et al. (2026b)</td></tr>
+          <tr><td>徐々の変化、特徴量なし（\(d = 1\)）</td><td class="A">\(V^{1/3}T^{2/3}\)</td><td>Keskin &amp; Zeevi (2017)</td></tr>
+          <tr class="hl"><td>本論文：両方、\(d\) 次元の特徴量</td><td class="B">\(\sqrt{sdT} \wedge (\sqrt{dT} + d^{1/3}V^{1/3}T^{2/3})\)</td><td>MCP-DP の上界が対数因子を除いて一致（Theorem 3.1）</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表1　Theorem 2.1 の下界と、それが含む既存の下界（2.4 節の本文から整理）。オレンジの2行は変化の種類ごとに別の方法で達成されていたオーダーである。</p>
+    <p>証明では regret を、各エポックの初期探索、多重スケールと必須の探索区間、活用の3つに分ける（式 (17)）。エポックは時刻 \(t\) までに \(V_{[\tau_i+1, t]} \le \sqrt{d/(t - \tau_i)}\) なら再起動しない（式 (18)）。ここから、エポックの数は \(E \le s_T \wedge (1 + d^{-1/3}T^{1/3}V_T^{2/3})\) と抑えられる（式 (19)）。探索の regret はどちらも \(\tilde O(\sqrt{ETL})\) で、\(L \asymp d\log(dT)\) と合わせて上界の形になる。活用の regret については、ブロックを変動の小さい区間に分けて調べる。予測誤差が大きい区間には、ちょうどよいスケールの検査区間が置かれれば必ず検査に落ちる。区間を置き損ねている間の損失と、そのスケールが選ばれる確率の比がスケール \(m\) によらない。そのため、置き損ねによる損失をまとめて \(\tilde O(\sqrt{d\,2^j L})\) に抑えられる（3.3 節、Lemma S.4.6）。すべての変化点を正確に見つける必要はなく、短すぎる変化や小さすぎる変化は \(s_T\) や \(V_T\) の項に吸収される。</p>
+  </section>
+
+  <section id="experiments">
+    <div class="kicker">数値実験</div>
+    <h2>急な変化では CPDP、徐々の変化では MWDP と同じ水準の regret を、変化の種類を知らずに達成した</h2>
+    <p>線形需要とロジスティック需要で、特徴量は (Z1) 第1成分を 1 として残りを一様分布から引く場合と、(Z2) \(d\) 個の標準基底から一様に1つ選ぶ場合を使った。比較手法は急な変化向けの<span class="A">CPDP</span>（Zhao et al., 2026b）と、徐々の変化向けの<span class="A">MWDP</span>（Keskin &amp; Zeevi, 2017 を特徴量つきに拡張したもの）である。MWDP は \(V_T\) を知らないので \(V_{\text{tune}} = 1\) で調整した。価格の範囲は \([0.1, 10]\)、探索の摂動は 3 手法とも \(\rho = 1\)、MCP-DP は \(c_L = 2\)、\(\gamma = d\{\log(Td)\}^{1.1}\) とした。\(T\) は \(1 \times 10^4\) から \(40 \times 10^4\)、\(d \in \{2, 4, 6, 10, 16\}\) で、各設定 200 回の平均と 99% 信頼区間を報告している（4.1〜4.2 節）。</p>
+    <p>基本の設定は需要の低い時期 \(\theta^{(1)}\)（\(\mathbb E(\alpha_t^\top z_t) = 2\)、\(\mathbb E(\beta_t^\top z_t) = 1\)）と高い時期 \(\theta^{(2)}\)（それぞれ 4 と 0.75）を使う3通りである。Op1 は変化なし、Op2 は \(T/4\) ごとに2つの時期が入れ替わる3回の急な変化、Op3 は \(\cos(10\pi t/T)\) で2つの時期の間を滑らかに動く変化である。MCP-DP の regret は \(T\) について劣線形で、\(d\) とともに増え、Op1、Op2、Op3 の順に大きくなった。これは Theorem 3.1 と合っている。Op2 では CPDP、Op3 では MWDP と同じ水準で、Op1 では MWDP よりずっと小さかった。CPDP の平均 regret は決まった実験の周期と変化点の位置の関係で \(T\) について単調にならないことがあった（4.2.1 節、論文の Figure 2）。ロジスティック需要でも同じ傾向だった（論文の Figure 4）。</p>
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead><tr><th>\(T\)</th><th>10,000</th><th>20,000</th><th>40,000</th><th>60,000</th><th>80,000</th><th>100,000</th><th>200,000</th><th>300,000</th><th>400,000</th></tr></thead>
+        <tbody>
+          <tr><td>Op1（変化なし）</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.00</td></tr>
+          <tr><td>Op2（3回の急な変化）</td><td>3.00</td><td>3.00</td><td>3.00</td><td>3.00</td><td>3.00</td><td>3.00</td><td>3.00</td><td>3.00</td><td>3.00</td></tr>
+          <tr><td>Op3（滑らかな変化）</td><td>9.74</td><td>10.79</td><td>18.18</td><td>19.21</td><td>19.93</td><td>20.55</td><td>26.77</td><td>29.29</td><td>30.73</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表2　MCP-DP の再起動の平均回数（\(d = 10\)、線形需要、特徴量 (Z1)。論文の Table 1 から転記）。</p>
+    <p>MCP-DP は Op1 が定常であることと、Op2 に3回の急な変化があることを正しく捉えた。滑らかな変化の Op3 では、\(T\) が大きいほど再起動が増えた。特徴量の (Z1) と (Z2) では \(\Sigma_z\) の固有値が大きく違うが、MCP-DP の性能はどちらでも安定していた。著者らによると、Op3 の重みのない変動量は (Z1) で \(O(1)\)、(Z2) で \(O(d)\) となり、この安定性を説明できない。計画行列で調整した変動量はどちらでも \(O(1)\) で、きれいに説明できる（4.2.1 節）。</p>
+    <p>さらに、\(s_T\) や \(V_T\) が \(T\) とともに大きくなる難しい設定も試した。Op4 は変化点を CPDP の実験の周期にそろえて、CPDP の実験区間では常に定常に見える設定である。Op5 は \(4\sqrt T\) ごとに入れ替わる急な変化（\(s_T \asymp \sqrt T\)）、Op6 は周期が \(\sqrt T\) に比例する滑らかな変化（\(V_T \asymp \sqrt T\)）である。CPDP は Op4 で変化点を1つも検出できず完全に失敗した。Op5 では、MCP-DP の regret が特に \(d\) が大きいとき CPDP より 25〜45% 小さかった。Op6 では、\(V_T = 1\) を仮定した MWDP が明らかに最適でなかった（4.2.2 節、論文の Figure 5）。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">価格最適化の研究の中での位置づけ</div>
+    <h2>急な変化と徐々の変化で別々に扱われていた非定常な動的価格を、1つの適応的な方策でまとめた</h2>
+    <ul class="def">
+      <li><strong>解く問題と前提</strong>：需要が特徴量と価格の GLM に従い、そのパラメータが時間とともに変わる特徴量つき動的価格。特徴量は i.i.d. に確率的に引かれ、共分散行列が正則であることを仮定する。変化の種類、定常区間の数 \(s_T\)、変動量 \(V_T\) は知らなくてよい。急な変化について、変化の大きさや定常区間の長さの条件も置かない。</li>
+      <li><strong>先行研究との違い</strong>：特徴量のない線形需要で急な変化と徐々の変化の難しさの違いを示した Keskin &amp; Zeevi (2017) と、高次元の特徴量つき GLM で両方を扱った Zhao et al. (2026b) は、変化の種類ごとに別のアルゴリズムを使っていた。本論文はそれを1つにまとめ、変動量の定義も特徴量の分布で重みづけたものに改めた。Besbes &amp; Zeevi (2011)、Keskin et al. (2022)、Chen et al. (2023) も急な変化を扱うが、変化の性質を知っている前提に立つ。適応的な非定常バンディット（Chen et al., 2019; Wei &amp; Luo, 2021; Suk &amp; Kpotufe, 2022）は行動の集合が固定されていることに頼るのに対し、本論文は尤度比で価格の regret を直接追う。GLM の需要モデルは Ban &amp; Keskin (2021) など、定常な特徴量つき動的価格でも広く使われている（2.1 節）。</li>
+      <li><strong>限界と今後の課題</strong>：著者らは、うまく設計した高次元の尤度比検定と組み合わせれば MCP-DP を高次元の動的価格に広げられると述べ、共変量の多様性の条件のもとでは特徴量が変わる非定常な文脈つきバンディットにも広げられると予想している。特徴量が確率的であるという仮定（\(\lambda_{\min}(\Sigma_z) &gt; 0\)）は尤度比検定の成功に欠かせず、敵対的な特徴量を扱うには根本的に違うアルゴリズムが要るとして、今後の課題にしている（5 節）。（解説者の注）数値実験は合成データだけで、実データでの検証はない。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@misc{jiang2026nonstationary,
+  title         = {On Non-Stationary Dynamic Pricing: Adaptivity and Optimality},
+  author        = {Jiang, Feiyu and Zhao, Zifeng},
+  year          = {2026},
+  eprint        = {2607.24115},
+  archivePrefix = {arXiv},
+  primaryClass  = {stat.ML}
+}</pre>
+    </div>
+    <p class="src">ページの式と数値は arXiv 版（2607.24115v2、2026 年 8 月 23 日。初版は 2026 年 7 月 27 日）の PDF による。掲載誌は確認できていない。arXiv のページに CC ライセンスの表示がないため、論文の図は使わず、図は解説者が描いた模式図と式からの計算だけにした。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- figure 1: one epoch of MCP-DP (schematic, positions are made up) ----------
+(function () {
+  var NS = 'http://www.w3.org/2000/svg', svg = document.getElementById('fig-epoch');
+  var A = '#C2410C', B = '#1D4ED8', INK = '#16202E', MUTED = '#5B6676', GRAY = '#B8C0CC';
+  function el(tag, at, txt) { var e = document.createElementNS(NS, tag); for (var k in at) e.setAttribute(k, at[k]); if (txt != null) e.textContent = txt; svg.appendChild(e); return e; }
+  var x0 = 110, u = 46;                         // L = 46 px
+  var blocks = [[0, 1], [1, 2], [2, 4], [4, 8]]; // B_{i,0..3} in units of L
+  var stop = 7.1;                                // restart point (in L)
+  el('text', { x: 20, y: 70, 'font-size': 14, fill: MUTED }, 'ブロック');
+  el('text', { x: 20, y: 160, 'font-size': 14, fill: MUTED }, '探索');
+  el('text', { x: 20, y: 240, 'font-size': 14, fill: MUTED }, '活用');
+  blocks.forEach(function (b, j) {
+    var xa = x0 + b[0] * u, xb = x0 + Math.min(b[1], stop) * u;
+    el('rect', { x: xa + 1, y: 48, width: xb - xa - 2, height: 34, rx: 6, fill: '#F2F4F7', stroke: '#CBD2DC' });
+    el('text', { x: (xa + xb) / 2, y: 70, 'font-size': 14, 'text-anchor': 'middle', fill: INK }, 'B' + j);
+  });
+  el('line', { x1: x0, y1: 100, x2: 870, y2: 100, stroke: INK, 'stroke-width': 1.4 });
+  el('text', { x: 875, y: 105, 'font-size': 14, fill: MUTED }, 't');
+  [[0, 'τ_i'], [1, 'L'], [2, '2L'], [4, '4L']].forEach(function (p) {
+    el('line', { x1: x0 + p[0] * u, y1: 96, x2: x0 + p[0] * u, y2: 104, stroke: INK });
+    el('text', { x: x0 + p[0] * u, y: 120, 'font-size': 12.5, 'text-anchor': 'middle', fill: MUTED }, p[0] ? 'τ_i+' + p[1] : p[1]);
+  });
+  // mandatory exploration E_{i,j} (gray) and multiscale J (blue)
+  var E = [[0, 1], [1.62, 2], [3.47, 4]];
+  E.forEach(function (e) { el('rect', { x: x0 + e[0] * u, y: 145, width: (e[1] - e[0]) * u, height: 18, rx: 3, fill: GRAY }); });
+  var J = [[2.0, 2.35], [3.0, 3.35], [4.0, 4.35], [5.0, 5.75], [6.0, 6.35], [6.0 + 0.5, 7.1]];
+  J.forEach(function (e, k) { el('rect', { x: x0 + e[0] * u, y: k === 5 ? 172 : 145, width: (e[1] - e[0]) * u, height: 18, rx: 3, fill: B, opacity: 0.85 }); });
+  el('text', { x: x0 + 0.5 * u, y: 182, 'font-size': 12.5, 'text-anchor': 'middle', fill: MUTED }, '初期探索');
+  // exploitation (gray dashes in the gaps)
+  var G = [[1, 1.62], [2.35, 3.0], [3.35, 3.47], [4.35, 5.0], [5.75, 6.0]];
+  G.forEach(function (e) { el('rect', { x: x0 + e[0] * u, y: 225, width: (e[1] - e[0]) * u, height: 18, rx: 3, fill: '#E5E9F0', stroke: '#CBD2DC' }); });
+  el('text', { x: x0 + 1.31 * u, y: 268, 'font-size': 12.5, 'text-anchor': 'middle', fill: INK }, 'B0 の推定');
+  el('text', { x: x0 + 3.0 * u, y: 268, 'font-size': 12.5, 'text-anchor': 'middle', fill: INK }, 'B1 の推定');
+  el('text', { x: x0 + 5.3 * u, y: 268, 'font-size': 12.5, 'text-anchor': 'middle', fill: INK }, 'B2 の推定');
+  el('text', { x: x0 + 3.0 * u, y: 290, 'font-size': 13, 'text-anchor': 'middle', fill: MUTED }, '前のブロックの推定による貪欲な価格');
+  // restart
+  var xs = x0 + stop * u;
+  el('line', { x1: xs, y1: 36, x2: xs, y2: 300, stroke: A, 'stroke-width': 2, 'stroke-dasharray': '6 4' });
+  el('text', { x: xs, y: 196, 'font-size': 22, 'text-anchor': 'middle', fill: A }, '★');
+  el('text', { x: xs + 10, y: 30, 'font-size': 13.5, fill: A, 'font-weight': 700 }, '検査に落ちて再起動');
+  el('rect', { x: xs + 4, y: 48, width: 54, height: 34, rx: 6, fill: '#F2F4F7', stroke: '#CBD2DC' });
+  el('text', { x: xs + 31, y: 70, 'font-size': 13, 'text-anchor': 'middle', fill: INK }, 'B0');
+  el('text', { x: xs + 70, y: 70, 'font-size': 13, fill: MUTED }, '← 次のエポック i+1 の初期探索');
+  el('rect', { x: xs + 18, y: 145, width: 40, height: 18, rx: 3, fill: GRAY });
+  // legend
+  el('rect', { x: 560, y: 228, width: 18, height: 12, rx: 2, fill: GRAY });
+  el('text', { x: 584, y: 239, 'font-size': 13, fill: INK }, '必ず置く探索 E_ij');
+  el('rect', { x: 560, y: 252, width: 18, height: 12, rx: 2, fill: B });
+  el('text', { x: 584, y: 263, 'font-size': 13, fill: INK }, '無作為の多重スケールの探索 J_ij');
+  el('text', { x: 560, y: 290, 'font-size': 13, fill: MUTED }, '探索区間の終わりごとに尤度比検定');
+  el('text', { x: 890, y: 322, 'font-size': 12.5, fill: MUTED, 'text-anchor': 'end' }, '模式図（位置と長さは架空）');
+})();
+
+// ---------- figure 2: multiscale schedule in block j (computed from eqs (7) and (10), c_L = 2) ----------
+(function () {
+  var NS = 'http://www.w3.org/2000/svg', svg = document.getElementById('labsvg'), jr = document.getElementById('jr');
+  var B = '#1D4ED8', INK = '#16202E', MUTED = '#5B6676';
+  function el(tag, at, txt, parent) { var e = document.createElementNS(NS, tag); for (var k in at) e.setAttribute(k, at[k]); if (txt != null) e.textContent = txt; (parent || svg).appendChild(e); return e; }
+  function f(v, n) { return v.toFixed(n); }
+  function draw() {
+    var j = +jr.value;
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+    var pe = Math.pow(2, -j / 2), s = 0;
+    for (var m = 0; m < j; m++) s += Math.pow(2, -m / 2);
+    pe *= s;
+    var grid = Math.pow(2, j - 1);
+    document.getElementById('jv').textContent = j;
+    document.getElementById('o-grid').textContent = grid;
+    document.getElementById('o-pe').textContent = f(pe, 3);
+    document.getElementById('o-cnt').textContent = f(grid * pe, 2);
+    document.getElementById('o-end').textContent = f(Math.min(1, Math.pow(2, 0.5 + j / 2 - j)), 3);
+    el('text', { x: 10, y: 22, 'font-size': 14, 'font-weight': 650, fill: INK }, 'スケール m');
+    el('text', { x: 110, y: 22, 'font-size': 14, 'font-weight': 650, fill: INK }, '格子点ごとの確率');
+    el('text', { x: 330, y: 22, 'font-size': 14, 'font-weight': 650, fill: INK }, '区間の長さ／ブロック長');
+    var rowH = 28;
+    svg.setAttribute('viewBox', '0 0 560 ' + (50 + j * rowH));
+    for (var m2 = 0; m2 < j; m2++) {
+      var y = 40 + m2 * rowH, q = Math.pow(2, -(m2 + j) / 2), len = Math.min(1, Math.pow(2, 0.5 + m2 / 2 - j));
+      el('text', { x: 40, y: y + rowH * 0.62, 'font-size': 14, fill: MUTED, 'text-anchor': 'middle' }, m2);
+      el('rect', { x: 110, y: y + 3, width: 200, height: rowH - 8, fill: '#F2F4F7' });
+      el('rect', { x: 110, y: y + 3, width: Math.max(1, 200 * q / 0.71), height: rowH - 8, fill: B, opacity: 0.85 });
+      el('text', { x: 314, y: y + rowH * 0.62, 'font-size': 13, fill: INK, 'text-anchor': 'end' }, f(q, 3));
+      el('rect', { x: 330, y: y + 3, width: 220, height: rowH - 8, fill: '#F2F4F7' });
+      el('rect', { x: 330, y: y + 3, width: Math.max(1, 220 * len), height: rowH - 8, fill: B, opacity: 0.45 });
+      el('text', { x: 546, y: y + rowH * 0.62, 'font-size': 13, fill: INK, 'text-anchor': 'end' }, f(len, 3));
+    }
+  }
+  jr.addEventListener('input', draw);
+  draw();
+})();
+
+// ---------- maths ----------
+if (window.renderMathInElement) renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

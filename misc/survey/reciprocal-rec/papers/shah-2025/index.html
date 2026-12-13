@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>分散型マッチング市場での試行錯誤の学習（論文解説）</title>
+<meta name="description" content="Trial-and-Error Learning in Decentralized Matching Markets（V. Shah, B. L. Ferguson, J. R. Marden, IEEE CDC 2025）の非公式の解説。両側とも自分の選好を知らず、中央の調整役もいない二面マッチング市場で、自分の過去の観測だけを使う試行錯誤の学習方策が安定マッチングに収束すること、受け手の側が方策を変えれば受け手に最適な安定マッチングに導けることを、確率的に安定な状態の理論で示す。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE — Japanese-only unofficial explainer (reciprocal recommendation survey)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Section: kicker label -> one-sentence claim (h2) -> short prose -> one figure.
+   Colour : two semantic accents only, used consistently in text, maths, figures and the teaser.
+            --a  (orange) = instability: blocking pairs, unstable matchings, and the experiments
+                            (resistance 1) that leave them
+            --b  (blue)   = stability: stable matchings, which take resistance 2 to leave, and the
+                            acceptor-optimal stable matching reached with ATL*
+   Lang   : Japanese only (unofficial explainer of someone else's paper). data-lang="ja" is fixed;
+            it stays only because ../../../assets/teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(1.85rem, 4.3vw, 2.95rem); font-weight: 650; line-height: 1.12; letter-spacing: -0.022em; max-width: 26ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.2rem; line-height: 1.65; max-width: 40rem; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-ja); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.25rem/1.25 var(--font-ja); }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-ja); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 24em; }
+h2, .lead, .subtitle, .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; position: relative; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.55rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+
+/* ---------- self-drawn inline SVG ---------- */
+svg.fig { display: block; width: 100%; max-width: 58rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+
+/* ---------- interactive figure ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: minmax(15rem, 19rem) 1fr; gap: 1.6rem; background: var(--paper); }
+.ctrl { display: flex; flex-direction: column; gap: 1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl select { font: 500 0.9rem var(--font-ja); padding: 0.4rem 0.55rem; border: 1px solid var(--hair); border-radius: 8px; background: #fff; color: var(--ink); }
+.kv { display: grid; grid-template-columns: 1fr auto; gap: 0.36rem 0.8rem; font-size: 0.88rem; padding-top: 0.3rem; border-top: 1px solid var(--hair); }
+.kv span { color: var(--muted); }
+.kv output { font: 600 0.9rem var(--font-mono); color: var(--ink); text-align: right; }
+.kv output.B { color: var(--b); }
+.kv output.A { color: var(--a); }
+.lab svg { width: 100%; height: auto; display: block; }
+.note { font-size: 0.86rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- tables ---------- */
+.tblwrap { max-width: var(--wide); overflow-x: auto; position: relative; }
+table.tbl { border-collapse: collapse; font-size: 0.88rem; width: 100%; max-width: var(--wide); }
+table.tbl th, table.tbl td { padding: 0.45rem 0.5rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; white-space: nowrap; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl td.A, table.tbl th.A { color: var(--a); font-weight: 600; }
+table.tbl td.B, table.tbl th.B { color: var(--b); font-weight: 600; }
+table.tbl tr.hl td { background: #F8FAFF; font-weight: 600; }
+table.tbl td.wrap { white-space: normal; text-align: left; min-width: 16rem; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; font-family: var(--font-ja); }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .lab { grid-template-columns: 1fr; padding: 1rem; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style></head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← 双方向市場の推薦 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">IEEE CDC · 2025</div>
+  <h1>Trial-and-Error Learning in Decentralized Matching Markets</h1>
+  <p class="subtitle">分散型マッチング市場での試行錯誤の学習</p>
+
+  <ul class="authors">
+    <li><b>Vade Shah</b><span>Department of Electrical and Computer Engineering, University of California, Santa Barbara</span></li>
+    <li><b>Bryce L. Ferguson</b><span>Department of Electrical Engineering and Computer Sciences, University of California, Berkeley</span></li>
+    <li><b>Jason R. Marden</b><span>Department of Electrical and Computer Engineering, University of California, Santa Barbara</span></li>
+  </ul>
+
+  <p class="lead">研修医の配属のように中央の機関が全員の順位表を集められる市場なら、安定マッチングはアルゴリズムで求められる。本論文は、中央の調整役がおらず、提案する側も受ける側も自分の選好を知らないまま申し込みと受け入れを繰り返す市場を考える。自分の過去の行動と効用だけを使う単純な試行錯誤の方策でも、<span class="A">ブロッキングペアのある不安定なマッチング</span>から抜け出し、<span class="B">安定マッチングに確率的に収束する</span>ことを示す。さらに、受け手の側が提案側の方策を知っていれば、受け入れ方を変えるだけで<span class="B">受け手に最適な安定マッチング</span>に導けることも示す。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://doi.org/10.1109/CDC57313.2025.11312317">Paper</a>
+    <a class="btn" href="https://arxiv.org/abs/2411.02377">arXiv</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。中央の調整役が選好を集めて割り当てる市場と、選好を知らない両側が申し込みと受け入れを繰り返す分散型の市場の対比、提案者が低い確率で別の相手に申し込み、効用が上がれば新しい相手に乗り換える試行錯誤の流れ、不安定なマッチングは試行1回で抜け出せるが安定マッチングを抜けるには2回分の試行が要ることを示す抵抗の図、受け手が受け入れの確率を変えて受け手に最適な安定マッチングを選ぶ様子、まとめとタイトルカードの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">選好を知らず調整役もいなくても安定へ</span><span class="d">自分の過去の行動と効用だけを使う方策の組 PTL・ATL で、十分に時間がたつと確率 \(1-\delta\) より高く安定マッチングにいる（Theorem 1）。</span></li>
+    <li><span class="k">抜け出すコストは 1 対 2</span><span class="d">不安定なマッチングは提案者1人の試行（確率 \(\varepsilon\)）で抜け出せるが、安定マッチングを抜けるには確率 \(\varepsilon^2\) の出来事が要る。この差が安定マッチングを選ぶ（付録の Claim 1.2・1.3）。</span></li>
+    <li><span class="k">受け手が方策を変えれば受け手最適へ</span><span class="d">提案者が PTL のままなら、受け手は受け入れの確率を \(\varepsilon^{G}\)・\(\varepsilon^{F}\) と変える ATL* で、受け手に最適な安定マッチング \(\mu^*\) に導ける（Theorem 2）。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>中央の調整役がいて選好も分かっていれば安定マッチングは作れるが、分散型で選好の分からない市場ではその方法が使えない</h2>
+    <p>二面マッチング市場では、互いに交わらない2つのグループの参加者がペアを組もうとする。米国の研修医の配属では、研修医と病院が互いの順位表を全米研修医マッチングプログラム（NRMP）に出し、NRMP は、どの研修医と病院の組も今の相手より互いを好むことのない安定マッチングを求める（論文 Figure 1 の左）。安定マッチングは必ず存在し、それを求めるアルゴリズムもよく知られている。配属が一度きりで、割り当てを中央が決めるので、安定性は常に保証される。</p>
+    <p>一方、分散型で動的な市場では、参加者が中央の仲介なしに一時的なペアを何度も組み直す。多くは能動的な側が受け身の側に申し込み、受け身の側が受け入れるかを決める形で生まれる。選好を知っていれば、自然な方策で安定マッチングに行き着くことが知られている。論文が例に挙げるのはクラウドソーシングの Amazon Mechanical Turk（MTurk）で、両側に何千人もの利用者がいるため、働き手はすべての雇い主を事前に比べられず、雇い主の側も同じである。働き手が雇い主の申し出を受けて初めて、報酬や仕事の質といった互いの特徴が分かる（論文 Figure 1 の右）。こうした市場では選好を学びながら申し込みと受け入れを繰り返すことになる（図1）。</p>
+    <p>選好を学びながら安定マッチングを作る研究には2つの流れがある。1つは多腕バンディットの結果を広げ、提案者の後悔（regret）が高々対数でしか増えない方策を作る研究で、受け手が選好を知っている片側学習が中心である。両側が学ぶ場合への拡張もある。もう1つはゲームにおける学習の考え方で、単純な方策がナッシュ均衡などに収束することを示す研究である。論文によれば、前者は途中の性能を保証するが長期の収束の保証は限られ、後者は途中の性能の保証は弱いが収束を保証する。本論文は後者の流れに立ち、どちらの側も自分の選好を知らない両側学習の市場で、安定マッチングへの収束を保証する方策があるかを問う。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 880 300" role="img" aria-label="中央で割り当てる市場と分散型の市場の模式図。左のパネルでは、提案者3人と受け手3人の既知の選好を調整役が集め、マッチングを割り当てる。右のパネルでは、調整役がいないまま提案者が受け手に申し込み、受け手が受け入れるかを決め、ペアを組んだあとに初めて相手の効用が分かる。">
+        <defs>
+          <marker id="f1ah" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#16202E"/></marker>
+          <marker id="f1ahg" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#9AA4B2"/></marker>
+        </defs>
+        <text x="20" y="26" font-size="14.5" font-weight="650" fill="#16202E">中央で割り当てる市場と分散型の市場（論文 1 節にもとづく模式図）</text>
+
+        <rect x="20" y="44" width="410" height="212" rx="12" fill="#F8F9FB" stroke="#D9DEE6"/>
+        <text x="38" y="70" font-size="13.5" font-weight="700" fill="#16202E">静的・中央集権・選好が既知</text>
+        <text x="80" y="100" font-size="12" font-weight="600" fill="#5B6676" text-anchor="middle">提案者</text>
+        <text x="370" y="100" font-size="12" font-weight="600" fill="#5B6676" text-anchor="middle">受け手</text>
+        <circle cx="80" cy="125" r="13" fill="#16202E"/><circle cx="80" cy="170" r="13" fill="#16202E"/><circle cx="80" cy="215" r="13" fill="#16202E"/>
+        <circle cx="370" cy="125" r="13" fill="#FFFFFF" stroke="#16202E" stroke-width="2"/><circle cx="370" cy="170" r="13" fill="#FFFFFF" stroke="#16202E" stroke-width="2"/><circle cx="370" cy="215" r="13" fill="#FFFFFF" stroke="#16202E" stroke-width="2"/>
+        <rect x="160" y="140" width="130" height="60" rx="10" fill="#16202E"/>
+        <text x="225" y="166" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">調整役</text>
+        <text x="225" y="186" font-size="11.5" fill="#CBD5E1" text-anchor="middle">順位表を集める</text>
+        <line x1="96" y1="128" x2="156" y2="152" stroke="#9AA4B2" stroke-width="1.5" marker-end="url(#f1ahg)"/>
+        <line x1="96" y1="170" x2="156" y2="170" stroke="#9AA4B2" stroke-width="1.5" marker-end="url(#f1ahg)"/>
+        <line x1="96" y1="212" x2="156" y2="188" stroke="#9AA4B2" stroke-width="1.5" marker-end="url(#f1ahg)"/>
+        <line x1="294" y1="152" x2="354" y2="128" stroke="#16202E" stroke-width="2" marker-end="url(#f1ah)"/>
+        <line x1="294" y1="170" x2="354" y2="170" stroke="#16202E" stroke-width="2" marker-end="url(#f1ah)"/>
+        <line x1="294" y1="188" x2="354" y2="212" stroke="#16202E" stroke-width="2" marker-end="url(#f1ah)"/>
+        <text x="225" y="244" font-size="12.5" fill="#5B6676" text-anchor="middle">一度きりの割当てで、安定性は中央が保証する</text>
+
+        <rect x="450" y="44" width="410" height="212" rx="12" fill="#F8F9FB" stroke="#D9DEE6"/>
+        <text x="468" y="70" font-size="13.5" font-weight="700" fill="#16202E">動的・分散型・両側とも選好が未知</text>
+        <text x="540" y="100" font-size="12" font-weight="600" fill="#5B6676" text-anchor="middle">提案者</text>
+        <text x="770" y="100" font-size="12" font-weight="600" fill="#5B6676" text-anchor="middle">受け手</text>
+        <circle cx="540" cy="125" r="13" fill="#16202E"/><circle cx="540" cy="170" r="13" fill="#16202E"/><circle cx="540" cy="215" r="13" fill="#16202E"/>
+        <circle cx="770" cy="125" r="13" fill="#FFFFFF" stroke="#16202E" stroke-width="2"/><circle cx="770" cy="170" r="13" fill="#FFFFFF" stroke="#16202E" stroke-width="2"/><circle cx="770" cy="215" r="13" fill="#FFFFFF" stroke="#16202E" stroke-width="2"/>
+        <line x1="556" y1="127" x2="752" y2="166" stroke="#16202E" stroke-width="2" marker-end="url(#f1ah)"/>
+        <line x1="556" y1="172" x2="752" y2="127" stroke="#16202E" stroke-width="2" marker-end="url(#f1ah)"/>
+        <line x1="556" y1="215" x2="752" y2="172" stroke="#9AA4B2" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#f1ahg)"/>
+        <text x="700" y="222" font-size="12" fill="#5B6676" text-anchor="middle">申し込みが重なる</text>
+        <text x="655" y="244" font-size="12.5" fill="#5B6676" text-anchor="middle">申し込みと受け入れを繰り返し、組んでから相手の効用を知る</text>
+
+        <text x="440" y="284" font-size="12.5" fill="#16202E" text-anchor="middle">右の市場では、誰も他人の行動や効用を見ず、自分の観測だけで次の行動を決める。</text>
+      </svg>
+      <figcaption>図1　中央で割り当てる市場（左）と、両側が選好を学びながら組む分散型の市場（右）。論文 Figure 1 の内容を解説者が描き直した模式図。</figcaption>
+    </figure>
+  </section>
+
+  <section id="setting">
+    <div class="kicker">問題設定</div>
+    <h2>毎回、提案者が申し込み先を選び、受け手が届いた申し込みから1人を選ぶ。どちらも自分の過去の観測しか使わない</h2>
+    <p>市場は組 \((\mathbf{P},\mathbf{A},\mathbf{U})\) で表す。\(\mathbf{P}=\{P_1,\dots,P_n\}\) が提案者、\(\mathbf{A}=\{A_1,\dots,A_m\}\) が受け手で、提案者 \(P_i\) は受け手と「相手なし」\(\emptyset\) のそれぞれに値 \([0,1)\) の効用を割り当てる効用関数 \(U_{P_i}\) を持つ（受け手も同様）。効用は単射、つまりどの2人の相手も同じ値にならないとし、相手がいない状態 \(\emptyset\) の効用は \(U_{P_i}(\emptyset)=U_{A_j}(\emptyset)=0\) で、誰でも1人でいるよりは相手がいるほうがよい。</p>
+    <p>マッチング \(\mu\) は誰と誰が組むかを表すペアの集まりである。\(A_j\succ_{P_i}\mu_{P_i}\) かつ \(P_i\succ_{A_j}\mu_{A_j}\)、つまり \(P_i\) と \(A_j\) がどちらも今の相手より互いを好むとき、この2人を<span class="A">ブロッキングペア</span>と呼ぶ。ブロッキングペアのない \(\mu\) が<span class="B">安定マッチング</span>で、その集合 \(\mathbf{M}_{\mathrm{st}}\) は空でない。安定マッチングの中には、どの受け手にとっても他のどの安定マッチングの相手より弱く好ましい相手をあてがう、受け手に最適な安定マッチング \(\mu^*\) がただ1つある。</p>
+    <p>参加者は時刻 \(t=1,2,\dots\) ごとに次の段階ゲームを行う（論文 2.B 節）。</p>
+    <ul class="def">
+      <li>段階1：各提案者 \(P_i\) が確率分布 \(\sigma^t_{P_i}\) にしたがって申し込む受け手 \(a^t_{P_i}\in\mathbf{A}\cup\{\emptyset\}\) を選ぶ。\(\emptyset\) は誰にも申し込まないことを表す。</li>
+      <li>段階2：各受け手 \(A_j\) は自分に届いた申し込みの集合 \(S^t_{A_j}=\{P_i\in\mathbf{P}\mid a^t_{P_i}=A_j\}\) を見て、受け入れる1人 \(a^t_{A_j}\in S^t_{A_j}\cup\{\emptyset\}\) を選ぶ。\(\emptyset\) はすべて断ることを表す。</li>
+      <li>段階3：\(a^t_{P_i}=A_j\) かつ \(a^t_{A_j}=P_i\) の組だけがペアになり、ほかは1人のままになる。各参加者は組んだ相手への効用を受け取る。</li>
+    </ul>
+    <p>参加者は誰に申し込めるか（または誰から申し込まれうるか）は知っているが、自分の効用関数の形は知らない。他人の行動や効用も見えず、受け手が自分に申し込んだ提案者を見るだけである。論文はこの情報の範囲で、自分の過去の観測だけから次の行動を決める「完全に非結合な（completely uncoupled）」方策を考える。</p>
+    <div class="eq">\[ a^t_{P_i}\sim\sigma^t_{P_i}=\pi_{\mathbf{P}}\bigl(\{a^\tau_{P_i},U^\tau_{P_i}\}_{\tau\in\{1,2,\dots\}}\bigr) \]</div>
+    <div class="eq">\[ a^t_{A_j}\sim\sigma^t_{A_j}=\pi_{\mathbf{A}}\bigl(\{S^\tau_{A_j},a^\tau_{A_j},U^\tau_{A_j}\}_{\tau\in\{1,2,\dots\}}\bigr) \]</div>
+    <p>論文の脚注によれば、以下の方策はこの一般形よりずっと少ない情報しか使わない。過去の観測のうち限られた部分だけを覚え、時刻によらず同じ規則で動く。いくらでも長い記憶を持つ方策や、時刻によって規則を変える方策なら、どんなマッチングにでも収束させられるので、限られた記憶と時刻によらない規則のもとで収束できるかが問題になる。</p>
+  </section>
+
+  <section id="ptl">
+    <div class="kicker">結果1：試行錯誤の方策</div>
+    <h2>参加者は「満足・期待・警戒・不満」の気分を持ち、ときどき別の相手を試して、良ければ乗り換える</h2>
+    <p>Theorem 1 は次のとおりである。任意の市場 \((\mathbf{P},\mathbf{A},\mathbf{U})\) と任意の \(\delta\in(0,1]\) について、完全に非結合な方策 \(\pi_{\mathbf{P}}\)・\(\pi_{\mathbf{A}}\) が存在し、十分大きなすべての \(t\) で次が成り立つ。</p>
+    <div class="eq">\[ \mathbb{P}\bigl[\mu^t\in\mathbf{M}_{\mathrm{st}}\bigr]&gt;1-\delta \]</div>
+    <p>証明は方策を具体的に作って行う。それでも論文が存在定理の形で述べるのは、主な貢献が方策そのものではなく、分散型で選好が分からない市場でも単純な方策で安定マッチングへ収束できるという保証にあるからである。作った方策が唯一だとも、収束が最速だとも主張していない。</p>
+    <p>提案者の方策は提案者の試行錯誤学習（proposer trial-and-error learning、<strong>PTL</strong>）と呼ばれる。各提案者は気分 \(m\in\{C,H,W,D\}\)（満足 content、期待 hopeful、警戒 watchful、不満 discontent）と、基準の行動 \(\underline{a}_{P_i}\)・基準の効用 \(\underline{u}_{P_i}\)、試しの行動 \(\overline{a}_{P_i}\)・試しの効用 \(\overline{u}_{P_i}\) を状態として持つ。行動の選び方は論文 Algorithm 1a のとおりである。</p>
+    <ul class="def">
+      <li>満足 \(C\) と不満 \(D\)：確率 \(1-\varepsilon-\varepsilon^2\) で基準の行動をとり、確率 \(\varepsilon\) で受け手を一様無作為に選んで申し込み、確率 \(\varepsilon^2\) で誰にも申し込まない。\(\varepsilon\) は試行の率である。</li>
+      <li>期待 \(H\)：試しの行動 \(\overline{a}_{P_i}\) をもう一度とる。</li>
+      <li>警戒 \(W\)：基準の行動 \(\underline{a}_{P_i}\) をとる。</li>
+    </ul>
+    <p>状態は受け取った効用 \(u^t_{P_i}\) で更新する（論文 Algorithm 1b、図2）。満足のときに基準より高い効用が出れば期待になり、次の回に同じ相手で同じ効用が出れば、その相手を新しい基準にして満足に戻る。基準の行動で効用が下がれば警戒になり、次も下がれば不満になって基準を捨てる。不満の提案者は相手がいない状態を基準とし、試行で効用が 0 より大きくなれば期待になる。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 880 330" role="img" aria-label="PTL の気分の移り変わりの模式図。満足から、基準の行動で効用が上がるか試行で効用が上がると期待へ、基準の行動で効用が下がると警戒へ移る。期待から、同じ効用が再び出れば新しい基準で満足へ、出なければ元の基準で満足へ、元の基準の効用が 0 なら不満へ移る。警戒から、効用が戻れば満足へ、下がったままなら不満へ移る。不満から、効用が上がれば期待へ移る。">
+        <defs>
+          <marker id="f2ah" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#16202E"/></marker>
+          <marker id="f2ahb" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#1D4ED8"/></marker>
+          <marker id="f2aha" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#C2410C"/></marker>
+        </defs>
+        <text x="20" y="26" font-size="14.5" font-weight="650" fill="#16202E">提案者の気分の移り変わり（論文 Algorithm 1b にもとづく模式図）</text>
+        <!-- nodes -->
+        <rect x="70" y="130" width="150" height="70" rx="35" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="2"/>
+        <text x="145" y="160" font-size="15" font-weight="700" fill="#1D4ED8" text-anchor="middle">満足 C</text>
+        <text x="145" y="182" font-size="12" fill="#16202E" text-anchor="middle">基準の相手に申し込む</text>
+        <rect x="365" y="50" width="150" height="70" rx="35" fill="#FFFFFF" stroke="#16202E" stroke-width="2"/>
+        <text x="440" y="80" font-size="15" font-weight="700" fill="#16202E" text-anchor="middle">期待 H</text>
+        <text x="440" y="102" font-size="12" fill="#16202E" text-anchor="middle">試しの相手にもう一度</text>
+        <rect x="365" y="210" width="150" height="70" rx="35" fill="#FFFFFF" stroke="#16202E" stroke-width="2"/>
+        <text x="440" y="240" font-size="15" font-weight="700" fill="#16202E" text-anchor="middle">警戒 W</text>
+        <text x="440" y="262" font-size="12" fill="#16202E" text-anchor="middle">基準の相手にもう一度</text>
+        <rect x="660" y="130" width="150" height="70" rx="35" fill="#FCEBDF" stroke="#C2410C" stroke-width="2"/>
+        <text x="735" y="160" font-size="15" font-weight="700" fill="#C2410C" text-anchor="middle">不満 D</text>
+        <text x="735" y="182" font-size="12" fill="#16202E" text-anchor="middle">基準なし（効用 0）</text>
+        <!-- C -> H -->
+        <path d="M190,128 C220,96 300,88 361,88" fill="none" stroke="#16202E" stroke-width="1.8" marker-end="url(#f2ah)"/>
+        <text x="176" y="66" font-size="12" fill="#16202E">効用が基準より上がった</text>
+        <!-- H -> C -->
+        <path d="M372,112 C320,140 270,150 225,152" fill="none" stroke="#1D4ED8" stroke-width="1.8" marker-end="url(#f2ahb)"/>
+        <text x="236" y="124" font-size="12" fill="#1D4ED8">再現したら乗り換え</text>
+        <!-- C -> W -->
+        <path d="M190,202 C220,236 300,248 361,248" fill="none" stroke="#16202E" stroke-width="1.8" marker-end="url(#f2ah)"/>
+        <text x="150" y="282" font-size="12" fill="#16202E">基準の相手で効用が下がった</text>
+        <!-- W -> C -->
+        <path d="M372,222 C320,200 270,190 225,184" fill="none" stroke="#16202E" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#f2ah)"/>
+        <text x="262" y="216" font-size="12" fill="#5B6676">戻った</text>
+        <!-- W -> D -->
+        <path d="M518,246 C590,244 640,225 678,203" fill="none" stroke="#C2410C" stroke-width="1.8" marker-end="url(#f2aha)"/>
+        <text x="560" y="272" font-size="12" fill="#C2410C">下がったまま</text>
+        <!-- H -> D -->
+        <path d="M518,74 C590,78 650,102 690,126" fill="none" stroke="#C2410C" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#f2aha)"/>
+        <text x="560" y="62" font-size="12" fill="#C2410C">再現せず、基準が 0</text>
+        <!-- D -> H -->
+        <path d="M670,150 C620,140 570,120 521,108" fill="none" stroke="#16202E" stroke-width="1.4" marker-end="url(#f2ah)"/>
+        <text x="530" y="152" font-size="12" fill="#16202E">試行で効用 &gt; 0</text>
+        <text x="440" y="316" font-size="12.5" fill="#16202E" text-anchor="middle">満足と不満のときだけ確率 ε で試行する。期待で効用が再現しなければ、基準が正なら元の基準で満足に戻る。</text>
+      </svg>
+      <figcaption>図2　提案者の試行錯誤学習（PTL）の気分の移り変わり。論文 Algorithm 1b の場合分けを解説者がまとめた模式図で、細かな条件は省いている。</figcaption>
+    </figure>
+    <p>受け手の方策は受け手の試行錯誤学習（acceptor trial-and-error learning、<strong>ATL</strong>）で、同じ4つの気分に加えて、基準となる申し込みの集合 \(\underline{S}_{A_j}\) を状態に持つ。PTL と違って確率を使わない決定的な方策で、行動の選び方は表1のとおりである（論文 Algorithm 2a）。状態の更新は PTL と同じ考え方で、効用が上がれば期待、基準の相手で下がれば警戒、警戒のまま下がれば不満になる（論文 Algorithm 2b.i）。</p>
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead><tr><th>気分</th><th style="text-align:left">届いた申し込みの集合 \(S^t_{A_j}\) に対する行動</th></tr></thead>
+        <tbody>
+          <tr><td>満足 \(C\)</td><td class="wrap">見たことのない提案者（\(S^t_{A_j}\setminus\underline{S}_{A_j}\) の人）がいれば一様無作為に1人を受け入れる。いなければ、基準の相手が来ていれば受け入れ、来ていなければ全員断る。</td></tr>
+          <tr><td>期待 \(H\)</td><td class="wrap">試しの相手が来ていれば受け入れる。いなければ基準の相手、どちらもいなければ全員断る。</td></tr>
+          <tr><td>警戒 \(W\)</td><td class="wrap">基準の相手が来ていれば受け入れ、いなければ全員断る。</td></tr>
+          <tr><td>不満 \(D\)</td><td class="wrap">申し込みの集合が基準の集合と同じなら全員断る。違えば、見たことのない提案者から一様無作為に1人を受け入れる。</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表1　受け手の試行錯誤学習（ATL）の行動の選び方（論文 Algorithm 2a を解説者が言い換えたもの）。</p>
+  </section>
+
+  <section id="proof">
+    <div class="kicker">収束の仕組み</div>
+    <h2>不安定なマッチングは試行1回で抜け出せるが、安定マッチングを抜けるには2回分の試行が要るので、試行の率が小さいと安定マッチングに留まる</h2>
+    <p>証明は付録にあり、確率的に安定な状態の理論（Young 1993）を使う。全員の状態の組 \(x\) を状態とするマルコフ過程を考え、試行の率 \(\varepsilon\) を 0 に近づけたときに定常分布が残る状態（確率的に安定な状態）を求める。状態 \(x\) から \(x'\) へ移る確率が \(\varepsilon^{r}\) の大きさで消えていくとき、\(r=r(x,x')\) をその移動の抵抗と呼ぶ。状態を頂点、抵抗を辺の重みとするグラフで、各頂点から根へ向かう木の重みの合計が最小になる根が、確率的に安定な状態である。</p>
+    <p>PTL と ATL の組では、次の3つの事実が成り立つ（図3）。</p>
+    <ul class="def">
+      <li>全提案者が満足か不満の状態（論文の集合 \(Z\)）は、試行がなければ動かない。期待や警戒の参加者がいる状態からは、確率 1 で1ステップのうちに \(Z\) のどれかへ移る（Claim 1.1）。</li>
+      <li><span class="A">不安定なマッチング</span>の状態から出る辺の重みの最小値はちょうど 1 である。ブロッキングペアの提案者が試行でその受け手に申し込めば（確率 \(\varepsilon\)）、受け手は見たことのない申し込みを受け入れ、次の回にもう一度申し込んで両者が乗り換える（Claim 1.2）。</li>
+      <li><span class="B">安定マッチング</span>の状態から不安定な状態へ移る経路の重みは 2 以上である。提案者が1人だけ試行しても、安定なので少なくとも一方が元の相手を好み、抵抗 0 で元に戻ってしまう。2人の提案者が試行するか、満足の提案者が誰にも申し込まず（確率 \(\varepsilon^2\)）相手を警戒から不満にさせて、ようやく抜け出せる（Claim 1.3）。</li>
+    </ul>
+    <p>さらに Roth と Vande Vate（1990）の結果から、どの不安定なマッチングからも、ブロッキングペアを1つずつ解消していく有限の列で安定マッチングに着く。抵抗 1 の辺をたどれば安定マッチングに行き着き、安定マッチングから出るには抵抗 2 が要るので、最小の重みの木の根は安定マッチングの状態に限られる（Claim 1.4）。こうして、十分小さい \(\varepsilon\) と十分大きい \(t\) で、確率 \(1-\delta\) より高く安定マッチングにいることになる。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 880 270" role="img" aria-label="抵抗の模式図。不安定なマッチングの状態が3つ並び、それぞれから重み1の矢印がブロッキングペアを解消する向きに次の状態へ伸び、最後に安定マッチングの状態へ着く。安定マッチングからは重み2の矢印だけが外へ出る。">
+        <defs>
+          <marker id="f3aha" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#C2410C"/></marker>
+          <marker id="f3ahb" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#1D4ED8"/></marker>
+        </defs>
+        <text x="20" y="26" font-size="14.5" font-weight="650" fill="#16202E">状態の間の移動と抵抗（論文の付録 B にもとづく模式図）</text>
+        <g font-size="13" text-anchor="middle">
+          <rect x="40" y="100" width="130" height="64" rx="12" fill="#FCEBDF" stroke="#C2410C" stroke-width="1.8"/>
+          <text x="105" y="128" font-weight="700" fill="#C2410C">不安定</text><text x="105" y="149" fill="#16202E">ブロッキングあり</text>
+          <rect x="240" y="100" width="130" height="64" rx="12" fill="#FCEBDF" stroke="#C2410C" stroke-width="1.8"/>
+          <text x="305" y="128" font-weight="700" fill="#C2410C">不安定</text><text x="305" y="149" fill="#16202E">ブロッキングあり</text>
+          <rect x="440" y="100" width="130" height="64" rx="12" fill="#FCEBDF" stroke="#C2410C" stroke-width="1.8"/>
+          <text x="505" y="128" font-weight="700" fill="#C2410C">不安定</text><text x="505" y="149" fill="#16202E">ブロッキングあり</text>
+          <rect x="660" y="92" width="170" height="80" rx="14" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="2.4"/>
+          <text x="745" y="126" font-weight="700" font-size="15" fill="#1D4ED8">安定マッチング</text><text x="745" y="150" fill="#16202E">ブロッキングペアなし</text>
+        </g>
+        <line x1="172" y1="132" x2="236" y2="132" stroke="#C2410C" stroke-width="2" marker-end="url(#f3aha)"/>
+        <line x1="372" y1="132" x2="436" y2="132" stroke="#C2410C" stroke-width="2" marker-end="url(#f3aha)"/>
+        <line x1="572" y1="132" x2="656" y2="132" stroke="#C2410C" stroke-width="2" marker-end="url(#f3aha)"/>
+        <g font-size="14" font-weight="700" fill="#C2410C" text-anchor="middle">
+          <text x="204" y="120">1</text><text x="404" y="120">1</text><text x="614" y="120">1</text>
+        </g>
+        <path d="M745,90 C745,40 520,40 515,96" fill="none" stroke="#1D4ED8" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#f3ahb)"/>
+        <text x="760" y="70" font-size="14" font-weight="700" fill="#1D4ED8">2 以上</text>
+        <text x="305" y="200" font-size="12.5" fill="#16202E" text-anchor="middle">提案者1人の試行（確率 ε）でブロッキングペアを1つ解消する</text>
+        <text x="745" y="200" font-size="12.5" fill="#16202E" text-anchor="middle">抜け出すには確率 ε² の出来事が要る</text>
+        <text x="440" y="246" font-size="12.5" fill="#5B6676" text-anchor="middle">ε → 0 で、抵抗の小さい向きに流れ込む安定マッチングだけが長く留まる状態として残る</text>
+      </svg>
+      <figcaption>図3　不安定なマッチングと安定マッチングの間の移動の抵抗。論文の付録 B の Claim 1.2・1.3 を解説者が描いた模式図で、状態の数や並びは説明のためのものである。</figcaption>
+    </figure>
+  </section>
+
+  <section id="exploit">
+    <div class="kicker">結果2：受け手による誘導</div>
+    <h2>提案者の方策を知っている受け手は、受け入れの確率を工夫して、受け手に最適な安定マッチングに市場を導ける</h2>
+    <p>Theorem 1 が保証するのは安定マッチングのどれかにいることで、どれにいるかまでは指定しない。論文の4節は、受け手が「提案者は PTL を使っている」と知っているとき、別の方策で行き着く先を自分たちに有利な方向へ動かせるかを問う。Theorem 2 は次のとおりである。受け手に最適な安定マッチングを \(\mu^*\) とすると、任意の \(\delta\in(0,1]\) について、\(\varepsilon&gt;0\) と完全に非結合な方策 \(\pi^*_{\mathbf{A}}\) が存在し、全受け手が \(\pi^*_{\mathbf{A}}\)、全提案者が試行の率 \(\varepsilon\) の PTL に従えば、十分大きなすべての \(t\) で次が成り立つ。</p>
+    <div class="eq">\[ \mathbb{P}\bigl[\mu^t=\mu^*\bigr]&gt;1-\delta \]</div>
+    <p>この方策は受け手に最適な試行錯誤学習 <strong>ATL*</strong> と呼ばれ、ATL の状態の更新を少しだけ変える（論文 Algorithm 2b.ii）。満足の受け手が基準より高い効用 \(u^t_{A_j}\) を得たとき、ATL なら必ず期待に移るところを、確率 \(\varepsilon^{G(u^t_{A_j})}\) でだけ期待に移る。不満の（相手のいない）受け手の場合は確率 \(\varepsilon^{F(u^t_{A_j})}\) である。\(\varepsilon\) は提案者の試行の率と同じで、\(F\)・\(G\) は狭義単調減少の関数である。</p>
+    <div class="eq">\[ F:[0,1)\to(0.5,\,1),\qquad G:[0,1)\to(0,\,0.5) \]</div>
+    <p>こうすると不安定な状態から出る辺の重みは 1 より大きく 2 より小さくなり、相手のいる受け手が絡むブロッキングペアなら \(1+G(u_{A_j})\)、いない受け手なら \(1+F(u_{A_j})\) になる（Claim 2.1）。\(G\) の値域は \(F\) より下にあるので、相手のいる受け手のブロッキングペアが先に解消されやすい。\(F\)・\(G\) が減少関数なので、受け手は効用の高い申し込みほど受け入れやすい。その結果、抵抗が最小の移動の列は、完全情報の市場で知られた最善応答の動き（Ackermann ら 2008）を受け手の側から行う「受け手の最善応答の動き」と一致し、必ず安定マッチングで止まる（Claim 2.2）。</p>
+    <p>最後に、\(\mu^*\) の状態を根とする木の重みが、ほかの安定マッチングを根とする木より真に小さいことを示す（Claim 2.3）。安定マッチングから出る辺の重みは2で、その先は「近安定マッチング」（ある参加者とその相手を1人にしたマッチング）になる。\(\mu^*\) に対する近安定マッチングから受け手の最善応答の動きを始めると、必ず \(\mu^*\) に戻る。したがって \(\mu^*\) だけが確率的に安定な状態として残る。</p>
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead>
+          <tr><th>結果</th><th style="text-align:left">方策の組</th><th style="text-align:left">主張（十分大きな \(t\) で）</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Theorem 1</td><td class="B" style="text-align:left">提案者 PTL、受け手 ATL</td><td class="B" style="text-align:left">\(\mathbb{P}[\mu^t\in\mathbf{M}_{\mathrm{st}}]&gt;1-\delta\)</td></tr>
+          <tr><td>Theorem 2</td><td class="B" style="text-align:left">提案者 PTL（率 \(\varepsilon\)）、受け手 ATL*</td><td class="B" style="text-align:left">\(\mathbb{P}[\mu^t=\mu^*]&gt;1-\delta\)</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表2　論文の2つの定理のまとめ（論文 3・4 節から解説者が整理）。どちらも \(\delta\in(0,1]\) ごとに成り立つ存在定理で、論文は収束の速さを評価していない。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">学習しながらのマッチングの研究の中での位置づけ</div>
+    <h2>後悔の上界を示すバンディットの研究と違い、学習ゲームの方法で両側が学ぶ市場の長期の収束を示した</h2>
+    <p>このリストの「学習しながらのマッチング」の系統では、<a href="https://proceedings.mlr.press/v108/liu20c.html">Liu ら（2020）</a>や<a href="https://jmlr.org/papers/v22/20-1429.html">Liu ら（2021）</a>のように、提案者の側が選好を学ぶバンディット問題として後悔の上界を示す研究が中心である。本論文はそれらを片側学習の研究として引用し、途中の性能を保証する一方で長期の収束の保証は限られると位置づけたうえで、ゲームにおける学習の方法で、両側とも選好を知らない市場の安定マッチングへの収束を示した。この整理は論文 1 節の記述にもとづく。</p>
+    <ul class="def">
+      <li><strong>解く問題と前提</strong>：効用は時間で変わらず、雑音もなく、どの2人の相手も同じ効用にならない。参加者は他人の行動や効用を見ない。数値実験はなく、結果は2つの存在定理とその証明である。</li>
+      <li><strong>先行研究との違い</strong>：受け手の選好が既知の片側学習を扱うゲーム理論の研究（Etesami と Srikant 2024、同じ著者らの CDC 2024 の論文）の流れを、両側が学ぶ場合に広げた。PTL・ATL は試行錯誤学習（Pradelski と Young 2012 など）をもとに作られている。</li>
+      <li><strong>論文が示さないこと</strong>：論文は収束の速さを評価しておらず、示した方策が唯一だとも最速だとも主張しない。結論でも、価値は方策そのものではなく保証にあり、実用上の使い方については何も主張しないと述べている。</li>
+      <li><strong>今後の課題</strong>：一方の側が他方の方策を利用して自分たちの結果を良くできることを示したので、ほかの非協力ゲームでいつそうした利用ができるかを、論文は今後の研究の方向に挙げている。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@inproceedings{shah2025trial,
+  title     = {Trial-and-Error Learning in Decentralized Matching Markets},
+  author    = {Shah, Vade and Ferguson, Bryce L. and Marden, Jason R.},
+  booktitle = {2025 IEEE 64th Conference on Decision and Control (CDC)},
+  year      = {2025},
+  doi       = {10.1109/CDC57313.2025.11312317}
+}</pre>
+    </div>
+    <p class="src">ページの数式と記述は arXiv 版（2411.02377v2、2025 年 4 月 7 日）の PDF にもとづく。掲載先が IEEE CDC 2025 の論文集であることと DOI は Crossref で確認したが、論文集版の本文との照合はしていない。BibTeX のページ番号は確認できていないため省いた。arXiv の抄録ページでライセンスの表示を確認できず、論文集版は出版社の著作権のもとにあるため、論文の図は転載せず、解説者の模式図と表だけを使った。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

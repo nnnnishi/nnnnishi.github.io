@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ノンパラメトリックな特徴量つき動的価格のための転移学習（論文解説）</title>
+<meta name="description" content="Transfer Learning for Nonparametric Contextual Dynamic Pricing（F. Wang, F. Jiang, Z. Zhao, Y. Yu, arXiv:2501.18836）の非公式の解説。共変量シフトのもとで関連市場の記録を使い、特徴量と価格の空間を適応的に分けて学ぶ動的価格の方法 TLDP と、上界と一致する regret の下界をまとめる。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE — Japanese-only unofficial explainer (data-driven pricing survey)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Section: kicker label -> one-sentence claim (h2) -> short prose -> one figure.
+   Colour : two semantic accents only, used consistently in text, maths, figures and the teaser.
+            --a  (orange) = learning from the target market alone (TLDP with n_P = 0, ABE, ExUCB)
+                            and its regret n_Q^{(d+2)/(d+3)}
+            --b  (blue)   = TLDP using the pre-collected source records (covariate shift),
+                            and the effective source size (kappa n_P)^{(d+3)/(d+3+gamma)}
+   Lang   : Japanese only (unofficial explainer of someone else's paper). data-lang="ja" is fixed;
+            it stays only because ../../../assets/teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(1.85rem, 4.3vw, 2.95rem); font-weight: 650; line-height: 1.12; letter-spacing: -0.022em; max-width: 26ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.2rem; line-height: 1.65; max-width: 40rem; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-ja); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.25rem/1.25 var(--font-ja); }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-ja); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 24em; }
+h2, .lead, .subtitle, .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.55rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+
+/* ---------- self-drawn inline SVG ---------- */
+svg.fig { display: block; width: 100%; max-width: 58rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+
+/* ---------- interactive figure ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: minmax(15rem, 19rem) 1fr; gap: 1.6rem; background: var(--paper); }
+.ctrl { display: flex; flex-direction: column; gap: 1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl select { font: 500 0.9rem var(--font-ja); padding: 0.4rem 0.55rem; border: 1px solid var(--hair); border-radius: 8px; background: #fff; color: var(--ink); }
+.kv { display: grid; grid-template-columns: 1fr auto; gap: 0.36rem 0.8rem; font-size: 0.88rem; padding-top: 0.3rem; border-top: 1px solid var(--hair); }
+.kv span { color: var(--muted); }
+.kv output { font: 600 0.9rem var(--font-mono); color: var(--ink); text-align: right; }
+.kv output.B { color: var(--b); }
+.kv output.A { color: var(--a); }
+.lab svg { width: 100%; height: auto; display: block; }
+.note { font-size: 0.86rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- tables ---------- */
+.tblwrap { max-width: var(--wide); overflow-x: auto; }
+table.tbl { border-collapse: collapse; font-size: 0.88rem; width: 100%; max-width: var(--wide); }
+table.tbl th, table.tbl td { padding: 0.45rem 0.5rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; white-space: nowrap; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl td.A, table.tbl th.A { color: var(--a); font-weight: 600; }
+table.tbl td.B, table.tbl th.B { color: var(--b); font-weight: 600; }
+table.tbl tr.hl td { background: #F8FAFF; font-weight: 600; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; font-family: var(--font-ja); }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .lab { grid-template-columns: 1fr; padding: 1rem; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+table.tbl td[style] { white-space: normal; min-width: 9rem; }
+table.tbl.left th, table.tbl.left td { text-align: left; }
+table.tbl.left td { white-space: normal; }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← データ駆動の価格最適化 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">arXiv · 2025 · 2501.18836</div>
+  <h1>Transfer Learning for Nonparametric Contextual Dynamic Pricing</h1>
+  <p class="subtitle">ノンパラメトリックな特徴量つき動的価格のための転移学習</p>
+
+  <ul class="authors">
+    <li><b>Fan Wang</b><span>Department of Statistics, University of Warwick</span></li>
+    <li><b>Feiyu Jiang</b><span>School of Management, Fudan University</span></li>
+    <li><b>Zifeng Zhao</b><span>Mendoza College of Business, University of Notre Dame</span></li>
+    <li><b>Yi Yu</b><span>Department of Statistics, University of Warwick</span></li>
+  </ul>
+
+  <p class="lead">新しい商品を出すときや新しい市場に入るときは、価格を決めるための販売の記録がほとんどない。<span class="A">対象の市場のデータだけで学ぶと</span>、特徴量と価格の組み合わせを一から探索しなければならない。本論文は関連する商品や市場で集めた記録（ソースデータ）を使って、<span class="B">探索の出発点を前もって作る動的価格の方法 TLDP</span> を提案する。顧客の特徴量の分布は市場ごとに違っても、特徴量と価格から期待収益への関数は共通だとする「共変量シフト」の設定で、regret の上界と、それに一致する下界を示した。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://arxiv.org/abs/2501.18836">arXiv</a>
+    <a class="btn" href="https://github.com/chrisfanwang/dynamic-pricing">Code</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。対象の市場のデータは少なく、関連する市場のデータは多いが特徴量の分布がずれている設定、対象の市場だけで学ぶと regret の指数が 1 に近づくこと、ソースデータで特徴量と価格の空間の分割を前もって細かくしておく仕組み、自動車ローンのデータで累積 regret が下がった結果、まとめとタイトルの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">動的価格で初めての転移学習</span><span class="d">著者らによれば、動的価格に転移学習を持ち込んだ初めての研究である（1.1 節）。ソースの記録は対象の市場の販売の前にまとめて与えられる。</span></li>
+    <li><span class="k">上界と下界が一致する</span><span class="d">regret は対数因子を除いて \(n_Q\{n_Q + (\kappa n_P)^{\frac{d+3}{d+3+\gamma}}\}^{-1/(d+3)}\) で、上界（Theorem 1）と下界（Theorem 2）が一致する。ソースデータがない場合の下界も、リプシッツ条件だけのもとでは初めて示した（Corollary 3）。</span></li>
+    <li><span class="k">実データで累積 regret 71.95 → 48.72</span><span class="d">自動車ローンのデータで East South Central 地域を対象にした。Pacific 地域の記録をすべて使うと、ソースなしの 71.95 から 48.72 に下がった（100 回の平均、Table 1）。</span></li>
+  </ul>
+
+  <section id="setting">
+    <div class="kicker">背景と問題設定</div>
+    <h2>対象の市場のデータは少ないが、特徴量の分布だけが違う関連市場の記録が手元にある</h2>
+    <p>対象の市場（ターゲット）では、\(n_Q\) 人の顧客が順に来る。売り手は時刻 \(t\) に特徴量 \(X_t \in [0,1]^d\) を見て価格 \(p_t \in [0,1]\) を決め、収益 \(Y_t \in [0,1]\) を受け取る。特徴量は分布 \(Q_X\) から引かれ、期待収益は未知の関数 \(f\) で \(\mathbb{E}[Y_t \mid X_t, p_t] = f(X_t, p_t)\) と書ける。目標は次の累積 regret を小さくすることである（2 節）。</p>
+    <div class="eq">\[ R = \sum_{t=1}^{n_Q} \mathbb{E}\bigl[f^*(X_t) - f(X_t, p_t)\bigr], \qquad f^*(x) = \max_{p \in [0,1]} f(x, p) \]</div>
+    <p>売り手はこのほかに、関連する商品や市場（ソース）で前もって集めた \(n_P\) 件の記録 \(\mathcal{D}^P = \{(X_t^P, p_t^P, Y_t^P)\}_{t=1}^{n_P}\) を持っている。ソースの特徴量は別の分布 \(P_X\) から引かれるが、期待収益の関数はターゲットと同じ \(f\) だとする。これを<strong>共変量シフト</strong>という。たとえば、既存の市場の記録を使って新しい市場での価格を早く良くしたい場面にあたる（1 節）。</p>
+    <p>\(f\) には特定の形を仮定せず、\(\ell_\infty\) ノルムについてのリプシッツ連続性だけを置く（Assumption 1）。ターゲットの特徴量の分布はどの球にも半径の \(d\) 乗に比例する確率を持つとする（Assumption 2）。<span class="A">ターゲットのデータだけ</span>で学ぶ場合、このノンパラメトリックな設定では特徴量と価格の \(d+1\) 次元の空間をまんべんなく探索しなければならない。そのため regret は \(n_Q^{(d+2)/(d+3)}\) のオーダーになり、次元が上がると \(n_Q\) に比例する形に近づく（4 節）。</p>
+  </section>
+
+  <section id="transfer">
+    <div class="kicker">転移のしやすさを測る2つの量</div>
+    <h2>ソースの特徴量がターゲットをどれだけ覆うかを γ で、ソースの価格がどれだけ散らばっているかを κ で測る</h2>
+    <p>ソースデータがどれだけ役に立つかは2つの量で決まる。1つ目は<strong>転移指数</strong> \(\gamma \in [0, \infty]\) で、ターゲットの特徴量の分布をソースの分布がどれだけ覆っているかを表す（Definition 1）。次の不等式がある定数 \(0 &lt; c_\gamma \le 1\) で成り立つような最小の \(\gamma\) である。</p>
+    <div class="eq">\[ P_X\bigl(B_{\mathcal X}(x, r)\bigr) \ge c_\gamma\, r^{\gamma}\, Q_X\bigl(B_{\mathcal X}(x, r)\bigr), \qquad \forall x \in \mathrm{supp}(Q_X),\; r \in (0, 1] \]</div>
+    <p>\(P_X = Q_X\) なら \(\gamma = 0\) で、\(\gamma\) が小さいほど2つの分布の重なりは大きい。2つ目は<strong>探索係数</strong> \(\kappa \in [0, 1]\) で、ソースの記録で各特徴量の近くの価格がどれだけ幅広く試されているかを表す（Definition 2）。\(\mu\) をソースの特徴量と価格の同時分布として、次のように定める。</p>
+    <div class="eq">\[ \kappa = \inf_{\substack{x \in \mathrm{supp}(P_X),\; r \in (0, 1/2],\\ p \in [r, 1-r]}} \frac{\mu\bigl([p - r, p + r] \times B_{\mathcal X}(x, r)\bigr)}{2r \cdot P_X\bigl(B_{\mathcal X}(x, r)\bigr)} \]</div>
+    <p>これは、特徴量を与えたときの価格の条件つき密度の最小値にあたる。たとえばソースの価格が特徴量と独立に、区間ごとに一定の密度 \(\delta_i\) を持つ分布から引かれているなら、\(\kappa = \min_i \delta_i\) になる（Example 1）。過去にほとんど同じ価格しか付けていなかった記録では \(\kappa\) が 0 に近く、価格の情報が乏しい。この \(\kappa\) は、腕が離散的な多腕バンディットの転移学習（Cai et al., 2024a）での探索係数を、連続な価格に広げたものである。</p>
+  </section>
+
+  <section id="method">
+    <div class="kicker">提案手法 TLDP</div>
+    <h2>特徴量と価格の空間を球で適応的に分け、ソースの記録を各球の初期値に入れて探索を先に進めておく</h2>
+    <p>TLDP（Transfer Learning for Dynamic Pricing、Algorithm 1）は、Slivkins (2011) の contextual zooming をもとにした UCB 型の方法である。特徴量と価格の空間 \(\mathcal Z = [0,1]^{d+1}\) を \(\ell_\infty\) 球の集まり \(\mathcal A_t\) で覆い、データが集まった球を小さな球に分けていく。分け方は前もって決めず、観測したデータに合わせて細かくする（3 節）。</p>
+    <ul class="def">
+      <li><strong>ソースの記録を初期値にする</strong>：球 \(B\) を作ったとき、その中に入るソースの記録の件数 \(n_B^P(\mathcal D^P)\) と収益の合計を、球の件数 \(n_t(B)\) と収益の合計の初期値にする。以後はターゲットで観測した分を足していく。</li>
+      <li><strong>価格を決める</strong>：特徴量 \(X_t\) を観測したら、\(X_t\) を含む球のうち指標 \(I_t(B)\) が最大の球を選び、その球の中から価格を一様に選ぶ。</li>
+      <li><strong>球を分ける</strong>：選んだ球でのターゲットの件数がしきい値 \(T_B^Q\) に達し、半径が \(2\tilde r\) 以上なら、半径が半分の球を足す。</li>
+    </ul>
+    <p>指標は球の平均収益 \(v_t(B) = \mathrm{re}_t(B)/n_t(B)\)、半径、信頼幅を足した値 \(I_t^{\mathrm{pre}}(B)\) を、近くの球との距離で補正したものである（式 (7)〜(9)）。</p>
+    <div class="eq">\[ \mathrm{conf}_t(B) = 2\sqrt{\frac{\log\{n_Q \vee (\kappa n_P)^{\frac{d+3}{d+3+\gamma}}\}}{n_t(B)}}, \qquad I_t^{\mathrm{pre}}(B) = v_t(B) + C_I\, r(B) + \mathrm{conf}_t(B) \]</div>
+    <div class="eq">\[ I_t(B) = C_I\, r(B) + \min_{B' \in \mathcal A_t}\bigl\{ I_t^{\mathrm{pre}}(B') + C_I \|c(B) - c(B')\|_\infty \bigr\} \]</div>
+    <p>ソースの記録は球を分けるしきい値にも使われる（式 (10)(11)）。半径 \(r(B)\) の球を分けるのに必要な件数を \(\omega(B) = \lceil \log\{n_Q \vee (\kappa n_P)^{\frac{d+3}{d+3+\gamma}}\} / r(B)^2 \rceil\) とする。ソースの記録が \(\omega(B)\) 件を超えて入っている球ではしきい値 \(T_B^Q\) を 0 にし、<span class="B">ターゲットのデータを待たずにすぐ分ける</span>。足りない球では、ターゲットのデータが \(\omega(B)\) 件たまるまで分けない。こうして、ソースの記録が多い領域では早い段階から細かい球で価格を選べる。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 900 340" role="img" aria-label="模式図。左はターゲットのデータだけの場合で、特徴量と価格の正方形が大きな球1つのままで、データがたまるまで分けられない。右は TLDP の場合で、ソースの記録の点が正方形の左下に多く、その領域は最初から小さな球に分かれている。ソースの記録が少ない右上は大きな球のまま残っている。">
+        <g font-size="15">
+          <text x="40" y="32" font-weight="700" fill="#C2410C">ターゲットのデータだけ（初めの数回）</text>
+          <rect x="60" y="56" width="240" height="240" fill="#FCEBDF" stroke="#C2410C" stroke-width="2"/>
+          <text x="180" y="182" text-anchor="middle" fill="#C2410C" font-weight="600">分割はまだない</text>
+          <text x="180" y="322" text-anchor="middle" fill="#5B6676">特徴量 x</text>
+          <text x="40" y="180" text-anchor="middle" fill="#5B6676" transform="rotate(-90 40 180)">価格 p</text>
+
+          <text x="400" y="32" font-weight="700" fill="#1D4ED8">TLDP：ソースの記録で分割が進む（初めの数回）</text>
+          <rect x="420" y="56" width="240" height="240" fill="#fff" stroke="#16202E" stroke-width="1.4"/>
+          <g fill="none" stroke="#1D4ED8" stroke-width="1.6">
+            <rect x="420" y="176" width="120" height="120" fill="#E7EEFC"/>
+            <rect x="420" y="176" width="60" height="60"/><rect x="480" y="176" width="60" height="60"/>
+            <rect x="420" y="236" width="60" height="60"/><rect x="480" y="236" width="60" height="60"/>
+            <rect x="420" y="236" width="30" height="30"/><rect x="450" y="236" width="30" height="30"/>
+            <rect x="420" y="266" width="30" height="30"/><rect x="450" y="266" width="30" height="30"/>
+            <rect x="540" y="176" width="120" height="120"/>
+            <rect x="420" y="56" width="120" height="120"/>
+          </g>
+          <g fill="#16202E" opacity="0.55"><circle cx="460.6" cy="104.9" r="3"/><circle cx="439.4" cy="215.7" r="3"/><circle cx="478.4" cy="154.3" r="3"/><circle cx="507.7" cy="237.9" r="3"/><circle cx="436.8" cy="211.7" r="3"/><circle cx="486.4" cy="163.8" r="3"/><circle cx="548.7" cy="99.8" r="3"/><circle cx="493.9" cy="232.5" r="3"/><circle cx="508.4" cy="272.1" r="3"/><circle cx="431.1" cy="243.8" r="3"/><circle cx="505.4" cy="264.9" r="3"/><circle cx="569.5" cy="222.2" r="3"/><circle cx="509.4" cy="265.5" r="3"/><circle cx="479.4" cy="258.6" r="3"/><circle cx="445.3" cy="276.4" r="3"/><circle cx="444.3" cy="226.9" r="3"/><circle cx="466.6" cy="280.8" r="3"/><circle cx="431.5" cy="243.1" r="3"/><circle cx="541.3" cy="255.0" r="3"/><circle cx="426.2" cy="188.9" r="3"/><circle cx="535.6" cy="216.9" r="3"/><circle cx="533.2" cy="131.3" r="3"/><circle cx="461.7" cy="276.7" r="3"/><circle cx="462.5" cy="240.4" r="3"/><circle cx="589.7" cy="263.7" r="3"/><circle cx="559.0" cy="220.3" r="3"/><circle cx="480.5" cy="282.2" r="3"/><circle cx="490.7" cy="228.8" r="3"/><circle cx="587.2" cy="284.6" r="3"/><circle cx="492.3" cy="114.2" r="3"/><circle cx="527.7" cy="273.1" r="3"/><circle cx="481.6" cy="287.2" r="3"/><circle cx="506.3" cy="175.2" r="3"/><circle cx="513.6" cy="257.9" r="3"/><circle cx="546.5" cy="245.6" r="3"/><circle cx="522.7" cy="217.5" r="3"/><circle cx="488.9" cy="248.4" r="3"/><circle cx="510.9" cy="157.9" r="3"/><circle cx="433.3" cy="248.9" r="3"/><circle cx="441.4" cy="207.3" r="3"/><circle cx="448.0" cy="220.5" r="3"/><circle cx="565.9" cy="173.6" r="3"/><circle cx="495.7" cy="192.5" r="3"/><circle cx="553.7" cy="181.4" r="3"/><circle cx="491.8" cy="199.8" r="3"/><circle cx="512.7" cy="259.3" r="3"/><circle cx="463.0" cy="204.8" r="3"/><circle cx="582.1" cy="262.2" r="3"/><circle cx="514.6" cy="189.3" r="3"/><circle cx="547.2" cy="221.9" r="3"/><circle cx="632.0" cy="200.3" r="3"/><circle cx="503.5" cy="207.6" r="3"/><circle cx="613.3" cy="203.1" r="3"/><circle cx="500.2" cy="125.3" r="3"/><circle cx="445.2" cy="181.9" r="3"/><circle cx="447.6" cy="277.8" r="3"/><circle cx="464.3" cy="202.9" r="3"/><circle cx="509.4" cy="226.5" r="3"/><circle cx="429.4" cy="240.3" r="3"/><circle cx="500.3" cy="276.2" r="3"/><circle cx="455.9" cy="290.6" r="3"/><circle cx="476.6" cy="272.5" r="3"/><circle cx="495.7" cy="259.4" r="3"/><circle cx="446.3" cy="186.1" r="3"/><circle cx="470.4" cy="269.3" r="3"/><circle cx="519.3" cy="154.4" r="3"/><circle cx="439.9" cy="245.1" r="3"/><circle cx="469.8" cy="183.8" r="3"/><circle cx="429.1" cy="272.8" r="3"/><circle cx="483.2" cy="245.0" r="3"/></g>
+          <text x="540" y="322" text-anchor="middle" fill="#5B6676">特徴量 x</text>
+          <text x="400" y="180" text-anchor="middle" fill="#5B6676" transform="rotate(-90 400 180)">価格 p</text>
+          <circle cx="700" cy="90" r="4" fill="#16202E" opacity="0.55"/>
+          <text x="714" y="95" fill="#16202E">ソースの記録</text>
+          <rect x="694" y="118" width="14" height="14" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.6"/>
+          <text x="714" y="130" fill="#16202E">分けた球</text>
+          <text x="694" y="172" fill="#16202E">記録が ω(B) 件を</text>
+          <text x="694" y="194" fill="#16202E">超える球は</text>
+          <text x="694" y="216" fill="#1D4ED8" font-weight="600">すぐに分ける</text>
+          <text x="694" y="250" fill="#16202E">記録が少ない球は</text>
+          <text x="694" y="272" fill="#16202E">ターゲットで集める</text>
+        </g>
+      </svg>
+      <figcaption>図1　ソースの記録による球の分割の模式図（解説者による）。実際の球は特徴量と価格の \(d+1\) 次元の \(\ell_\infty\) 球で、選ばれた回に観測点 \((X_t, p_t)\) を中心に半分の半径で作られ、互いに重なってよい。ソースの記録が十分な球は、選ばれたその回のうちに続けて分けられるので、記録の多い領域はすぐに細かくなる。価格はより小さな球に覆われていない部分（\(\mathrm{dom}(B, \mathcal A_t)\)）から選ぶ。</figcaption>
+    </figure>
+  </section>
+
+  <section id="theory">
+    <div class="kicker">理論</div>
+    <h2>ソースの記録は実質 \((\kappa n_P)^{\frac{d+3}{d+3+\gamma}}\) 件のターゲットのデータとして効き、regret の上界と下界が一致する</h2>
+    <p>Theorem 1 は、最小半径 \(\tilde r\) を式 (12) のように選び、\(C_I \ge C_{\mathrm{Lip}}\) とすれば、TLDP の regret が次を満たすことを示す。\(C\) は \(C_I, C_r, C_{\mathrm{Lip}}, c_\gamma, c_Q\) だけに依存する定数である。</p>
+    <div class="eq">\[ R \le C\, n_Q \Bigl\{ n_Q + (\kappa n_P)^{\frac{d+3}{d+3+\gamma}} \Bigr\}^{-\frac{1}{d+3}} \log^{\frac{1}{d+3}} \Bigl\{ n_Q + (\kappa n_P)^{\frac{d+3}{d+3+\gamma}} \Bigr\} \]</div>
+    <p>ソースの記録 \(n_P\) 件は \(\kappa\) で割り引かれ、\(\gamma\) に応じた指数で縮んで、ターゲットのデータ \((\kappa n_P)^{\frac{d+3}{d+3+\gamma}}\) 件分として効く。\(\gamma\) が小さく \(\kappa\) が大きいほど、この量は大きい。Theorem 2 は、同じ条件の問題のクラスで、どの方策も regret を \(c\, n_Q\{n_Q + (\kappa n_P)^{\frac{d+3}{d+3+\gamma}}\}^{-1/(d+3)}\) より小さくできないことを示す。よって TLDP は対数因子を除いてミニマックス最適である（4 節）。</p>
+    <p>2つの定理から、相転移が読み取れる。\((\kappa n_P)^{\frac{d+3}{d+3+\gamma}} \gg n_Q\) ならソースの記録で regret が大きく下がる。そうでなければ、ターゲットのデータだけを使う場合と同じオーダーになる。\(n_P = 0\) とおいた Corollary 3 は、ターゲットのデータだけのときの下界 \(c\, n_Q^{(d+2)/(d+3)}\) を与える。著者らによれば、リプシッツ条件だけのもとで一般の次元 \(d \ge 1\) の特徴量つき動的価格の下界を示したのは、これが初めてである。下の図で、上界のオーダーがパラメータでどう変わるかを試せる。</p>
+
+    <div class="lab" id="lab">
+      <div class="ctrl">
+        <label><span class="row"><span>特徴量の次元 \(d\)</span><output id="o-d">5</output></span><input type="range" id="s-d" min="1" max="10" step="1" value="5"></label>
+        <label><span class="row"><span>転移指数 \(\gamma\)</span><output id="o-g">1.0</output></span><input type="range" id="s-g" min="0" max="5" step="0.1" value="1"></label>
+        <label><span class="row"><span>探索係数 \(\kappa\)</span><output id="o-k">0.5</output></span><input type="range" id="s-k" min="0.05" max="1" step="0.05" value="0.5"></label>
+        <label><span class="row"><span>ターゲットの期間 \(n_Q\)</span><output id="o-q">10,000</output></span><input type="range" id="s-q" min="2" max="6" step="0.5" value="4"></label>
+        <label><span class="row"><span>ソースの記録 \(n_P\)</span><output id="o-p">31,623</output></span><input type="range" id="s-p" min="2" max="8" step="0.25" value="4.5"></label>
+        <div class="kv">
+          <span>ソースの実質の件数</span><output id="k-m" class="B">–</output>
+          <span>上界のオーダーの比</span><output id="k-r" class="B">–</output>
+          <span>ターゲットだけのときの指数</span><output id="k-e" class="A">–</output>
+        </div>
+        <p class="note">横軸はソースの記録の件数 \(n_P\)（対数目盛）、縦軸は TLDP の上界のオーダーをターゲットだけの \(n_Q^{(d+2)/(d+3)}\) で割った比 \(\{1 + (\kappa n_P)^{\frac{d+3}{d+3+\gamma}}/n_Q\}^{-1/(d+3)}\)。定数と対数因子は省いているので、regret の値そのものではない。</p>
+      </div>
+      <svg id="lab-svg" viewBox="0 0 560 380" role="img" aria-label="ソースの記録の件数を横軸、ターゲットだけの場合に対する上界のオーダーの比を縦軸にした曲線。件数が増えると比は 1 から下がりはじめ、実質の件数が n_Q を超えるあたりから下がり方がはっきりする。"></svg>
+    </div>
+    <p class="src">図2　Theorem 1 の上界のオーダーから計算した比（解説者による作図）。破線は \((\kappa n_P)^{\frac{d+3}{d+3+\gamma}} = n_Q\) となる \(n_P\) で、相転移の目安である。</p>
+
+    <p>最も近い先行研究は共変量シフトのもとでのノンパラメトリックな文脈つき多腕バンディットの転移学習（Cai et al., 2024a）である。そこでは腕の数を定数として扱っており、価格のような連続な行動にはそのまま使えない。TLDP は特徴量と価格の空間をまとめて分けることでこれを扱う。Cai et al. の regret の式で \(d\) を \(d+1\) に置き換えると Theorem 1 に一致する。ターゲットのデータだけの既存の結果との比較を表1にまとめる。</p>
+    <div class="tblwrap">
+      <table class="tbl left">
+        <thead><tr><th>方法</th><th>regret のオーダー</th><th>仮定</th></tr></thead>
+        <tbody>
+          <tr><td>Slivkins (2011)</td><td>\(n_Q^{\frac{d+2}{d+3}}\log n_Q\)</td><td>文脈と行動を距離空間に埋め込んだ文脈つきバンディット</td></tr>
+          <tr><td>Chen &amp; Gallego (2020) の ABE</td><td class="A">\(n_Q^{\frac{d+2}{d+4}}\log^2 n_Q\)</td><td>リプシッツ条件に加え、収益関数の局所的な強凹性などを仮定する</td></tr>
+          <tr><td>Luo et al. (2022) の ExUCB</td><td class="A">\(n_Q^{3/4}\)</td><td>\(f(x, p) = p\{1 - F(p - x^\top\theta)\}\) の半パラメトリックな形</td></tr>
+          <tr class="hl"><td>TLDP（ソースなし）</td><td>\(n_Q^{\frac{d+2}{d+3}}\)（対数因子を除く）</td><td>リプシッツ条件だけ。下界と一致（Corollary 3）</td></tr>
+          <tr class="hl"><td>TLDP</td><td class="B">\(n_Q\{n_Q + (\kappa n_P)^{\frac{d+3}{d+3+\gamma}}\}^{-\frac{1}{d+3}}\)</td><td>リプシッツ条件と共変量シフト。下界と一致（Theorem 2）</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表1　regret の比較（論文の 4 節と Appendix A から解説者がまとめた）。ABE の上界がリプシッツ条件だけの下界より小さいのは、追加の仮定があるためだと論文は説明している。ExUCB の指数が \(d\) によらないのは、評価額が特徴量の線形関数だという構造のためである。</p>
+  </section>
+
+  <section id="simulation">
+    <div class="kicker">シミュレーション</div>
+    <h2>シミュレーションでは、ソースの記録が多く γ が小さく κ が大きいほど TLDP の regret が下がった</h2>
+    <p>ターゲットの特徴量は \([0,1]^d\) の一様分布から、ソースの特徴量は中心 \((1/2, \dots, 1/2)\) からの距離の \(\gamma\) 乗に比例する密度から引いた（5.1 節）。ソースの価格は、特徴量によらず中央の区間 \([3/8, 5/8]\) とそれ以外で密度が違う分布から引き、\(\kappa\) を \(\{0.2, 0.4, \dots, 1.0\}\) で変えた。期待収益の関数は2種類で、シナリオ 1 は特徴量について線形で価格について2次（\(f = \theta_0 + \theta^\top x\, p + \tilde\theta p^2\)）、シナリオ 2 は Cai et al. (2024a) にならった完全にノンパラメトリックな関数である。それぞれ \(d = 2\) と \(d = 3\) の構成を試した。</p>
+    <p>比較手法はターゲットのデータだけを使う TLDP、Chen &amp; Gallego (2020) の ABE、Luo et al. (2022) の ExUCB である。ABE と ExUCB のパラメータは元の論文の推奨値にした。TLDP は \(C_I = 1\)、\(C_r = 1/4\) とし、この節の TLDP は \(n_P = 2n_Q\) とすると本文に書かれている。\(n_Q\) は 1 万〜5 万、\(n_P\) は 0〜4 万、\(\gamma\) は 0.5〜2.5 の範囲で変えた。</p>
+    <ul class="def">
+      <li><strong>全体</strong>：どちらのシナリオでも TLDP の regret が最も小さかった。シナリオ 1 では、特徴量について線形な構造を使う ExUCB が ABE とターゲットだけの TLDP より良く、シナリオ 2 では逆に ABE とターゲットだけの TLDP が ExUCB より良かった。</li>
+      <li><strong>\(n_Q\) と \(n_P\)</strong>：\(n_Q\) を増やすと4つの方法すべてで regret が増えたが、<span class="B">TLDP の増え方は比較手法よりかなり遅かった</span>。\(n_P\) を増やすと TLDP の regret は下がった。</li>
+      <li><strong>\(\gamma\) と \(\kappa\)</strong>：\(\gamma\) が大きく分布の重なりが小さいほど regret は大きく、\(\kappa\) が大きいほど regret は小さかった。どちらも Theorem 1 の示す向きと合っている。</li>
+      <li><strong>定数の選び方</strong>：\(C_I\) と \(C_r\) を変えても TLDP の regret はあまり変わらず、2つの定数の選び方に敏感ではなかった。</li>
+    </ul>
+    <p>結果は論文の Figure 1〜4 に図だけで示されており、本文に数値の表はない。このページでは図から値を読み取らず、本文の記述だけをまとめた。</p>
+  </section>
+
+  <section id="realdata">
+    <div class="kicker">実データ</div>
+    <h2>自動車ローンのデータでは、他地域の記録を多く使うほど累積 regret が下がり、比較手法を下回った</h2>
+    <p>米国のオンラインの貸し手に 2002 年 7 月〜2004 年 11 月に出された 208,085 件の自動車ローンの申込み（Phillips et al., 2015）を使った（5.2 節）。価格は月々の返済額の現在価値から貸付額を引いた額で、収益は「借りたかどうか × 価格」である。特徴量は承認された貸付額、承認された期間、プライムレート、競合の金利、顧客の FICO スコアの5つで、すべて \([0,1]\) に正規化した。</p>
+    <p>州を国勢調査局の9地域に分け、件数が最も少ない East South Central（8,062 件）をターゲットにした。ソースには Mountain（12,527 件）、East North Central（20,686 件）、West South Central（25,695 件）、Pacific（34,870 件）をそれぞれ使った。真の収益関数はターゲットのデータで学習したランダムフォレストで近似し、最適な価格はその関数を数値的に最大化して求めた。ターゲットのデータの 90% を無作為に選んで評価に使う試行を 100 回繰り返した。</p>
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead><tr><th>方法</th><th>Mountain</th><th>East North Central</th><th>West South Central</th><th>Pacific</th></tr></thead>
+        <tbody>
+          <tr><td class="A">ABE</td><td>70.81 (1.40)</td><td>70.81 (1.40)</td><td>70.81 (1.40)</td><td>70.81 (1.40)</td></tr>
+          <tr><td class="A">ExUCB</td><td>64.91 (5.31)</td><td>64.91 (5.31)</td><td>64.91 (5.31)</td><td>64.91 (5.31)</td></tr>
+          <tr><td class="A">TLDP（\(n_P = 0\)）</td><td>71.95 (2.87)</td><td>71.95 (2.87)</td><td>71.95 (2.87)</td><td>71.95 (2.87)</td></tr>
+          <tr><td>TLDP（\(n_P = 0.25n\)）</td><td>55.63 (8.04)</td><td>56.80 (8.59)</td><td>53.95 (8.26)</td><td>51.61 (8.89)</td></tr>
+          <tr><td>TLDP（\(n_P = 0.5n\)）</td><td>54.29 (7.06)</td><td>55.31 (8.60)</td><td>54.07 (7.44)</td><td>51.44 (7.12)</td></tr>
+          <tr><td>TLDP（\(n_P = 0.75n\)）</td><td>51.38 (6.92)</td><td>51.52 (7.43)</td><td>50.67 (7.19)</td><td>49.40 (7.40)</td></tr>
+          <tr class="hl"><td class="B">TLDP（\(n_P = n\)）</td><td class="B">50.23 (7.34)</td><td class="B">51.92 (7.09)</td><td class="B">49.85 (7.97)</td><td class="B">48.72 (8.27)</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表2　ターゲットを East South Central としたときの累積 regret（100 回の平均、括弧内は標準偏差）。列は TLDP に使ったソースの地域で、\(n\) はその地域の記録の総数である。ABE、ExUCB、ソースなしの TLDP はソースを使わないので、どの列も同じ値になる（論文の Table 1 から転記）。</p>
+    <p>ソースを使わない TLDP の regret（71.95）は ABE（70.81）や ExUCB（64.91）よりやや大きかった。ExUCB は比較手法の中で平均が最も小さいが、ばらつきが大きく、ABE はばらつきが小さいが平均が大きい。ソースの記録を増やすと TLDP の regret は下がり、どの地域のどの件数でも ExUCB を下回った。論文は一貫して下がるとしているが、表では East North Central と West South Central に、件数を増やしてわずかに上がる箇所がある。Pacific の記録をすべて使うと 48.72 で、ソースなしより約 32% 小さい（解説者の計算）。ただし標準偏差は 7〜9 程度で、ソースなしの TLDP（2.87）や ABE（1.40）より大きい。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">価格最適化の研究の中での位置づけ</div>
+    <h2>ノンパラメトリックな特徴量つき動的価格に、共変量シフトのもとでの転移学習とミニマックス最適性を持ち込んだ</h2>
+    <ul class="def">
+      <li><strong>解く問題と前提</strong>：期待収益の関数がリプシッツ連続であること以外に形を仮定しない、特徴量つきの動的価格。ソースの記録は前もって1組だけ与えられ、ソースとターゲットで特徴量の分布は違ってよいが、期待収益の関数は同じだとする（共変量シフト）。</li>
+      <li><strong>先行研究との違い</strong>：特徴量と価格の空間を適応的に分ける UCB は Slivkins (2011) の contextual zooming にならう。転移指数と探索係数による解析は、離散的な腕の文脈つきバンディットの転移学習（Cai et al., 2024a）を連続な価格に広げたものである。ターゲットのデータだけを使うノンパラメトリックな価格の方法である Chen &amp; Gallego (2020) の ABE と比べると、強凹性などの追加の仮定を置かない代わりに regret の指数は大きい。（解説者の注）同じリストの <a href="../transfer-faster/">CM-TDP（Zhang et al., 2025）</a>は本論文を TLDP として引用し、単一のオフラインの補助市場からの共変量シフトを扱う方法と位置づけている。CM-TDP は、市場ごとに選好がずれる複数の補助市場を扱う。</li>
+      <li><strong>限界と今後の課題</strong>：最適な regret を得るには \(\gamma\) と \(\kappa\) を知っている必要があるが、実際には分からないことが多い。著者らは、\(\kappa\) をソースの記録から推定し、\(\gamma\) を2つの分布の重なりから逐次推定する拡張を挙げている。ほかに、複数のソースを重みづけて使う方法と、期待収益の関数自体が市場間で違う設定（posterior drift）を今後の課題に挙げている（6 節）。（解説者の注）実データの実験では、真の収益関数をターゲットのデータで学習したランダムフォレストで近似しているので、regret はその近似に対して測った値である。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@misc{wang2025transfer,
+  title         = {Transfer Learning for Nonparametric Contextual Dynamic Pricing},
+  author        = {Wang, Fan and Jiang, Feiyu and Zhao, Zifeng and Yu, Yi},
+  year          = {2025},
+  eprint        = {2501.18836},
+  archivePrefix = {arXiv}
+}</pre>
+    </div>
+    <p class="src">ページの式と数値は arXiv 版（2501.18836v1、2025 年 1 月 31 日）の PDF による。arXiv の抄録ページでは v1 が最新で、掲載誌は Crossref で見つからなかった。論文の図はライセンスを確認できなかったので転載せず、模式図と表だけを載せている。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+if (window.renderMathInElement) renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- interactive figure: order of the Theorem 1 bound relative to target-only ----------
+// ratio = n_Q {n_Q + (kappa n_P)^{(d+3)/(d+3+gamma)}}^{-1/(d+3)} / n_Q^{(d+2)/(d+3)}
+//       = {1 + (kappa n_P)^{(d+3)/(d+3+gamma)} / n_Q}^{-1/(d+3)}   (constants and log factors dropped)
+(function () {
+  var NS = 'http://www.w3.org/2000/svg', svg = document.getElementById('lab-svg');
+  if (!svg) return;
+  var X0 = 70, X1 = 540, Y0 = 320, Y1 = 30, LMIN = 2, LMAX = 8;
+  function el(tag, at, parent) { var e = document.createElementNS(NS, tag); for (var k in at) e.setAttribute(k, at[k]); (parent || svg).appendChild(e); return e; }
+  function sx(l) { return X0 + (l - LMIN) / (LMAX - LMIN) * (X1 - X0); }
+  function sy(r) { return Y0 - r * (Y0 - Y1); }
+  function fmt(v) { return v >= 1e6 ? (v / 1e6).toFixed(v >= 1e7 ? 0 : 1) + ' × 10⁶' : Math.round(v).toLocaleString('en-US'); }
+  var sup = { 2: '²', 3: '³', 4: '⁴', 5: '⁵', 6: '⁶', 7: '⁷', 8: '⁸' };
+  [0, 0.25, 0.5, 0.75, 1].forEach(function (r) {
+    el('line', { x1: X0, x2: X1, y1: sy(r), y2: sy(r), stroke: r ? '#E5E9F0' : '#16202E', 'stroke-width': r ? 1 : 1.4 });
+    var t = el('text', { x: X0 - 10, y: sy(r) + 5, 'font-size': 14, fill: '#5B6676', 'text-anchor': 'end' }); t.textContent = r.toFixed(2);
+  });
+  for (var l = LMIN; l <= LMAX; l++) {
+    var t = el('text', { x: sx(l), y: Y0 + 24, 'font-size': 14, fill: '#5B6676', 'text-anchor': 'middle' }); t.textContent = '10' + sup[l];
+  }
+  var xl = el('text', { x: X1, y: Y0 + 50, 'font-size': 14, fill: '#5B6676', 'text-anchor': 'end' }); xl.textContent = 'ソースの記録の件数 n_P';
+  var base = el('line', { x1: X0, x2: X1, y1: sy(1), y2: sy(1), stroke: '#C2410C', 'stroke-width': 2, 'stroke-dasharray': '7 5' });
+  var bl = el('text', { x: X1, y: sy(1) - 8, 'font-size': 14, fill: '#C2410C', 'text-anchor': 'end', 'font-weight': 600 }); bl.textContent = 'ターゲットだけ（比 = 1）';
+  var vline = el('line', { y1: Y1, y2: Y0, stroke: '#16202E', 'stroke-width': 1.4, 'stroke-dasharray': '4 4' });
+  var vlab = el('text', { y: Y0 - 14, 'font-size': 13.5, fill: '#16202E' });
+  var curve = el('path', { fill: 'none', stroke: '#1D4ED8', 'stroke-width': 3 });
+  var dot = el('circle', { r: 6, fill: '#1D4ED8' });
+  var ids = ['d', 'g', 'k', 'q', 'p'], S = {};
+  ids.forEach(function (k) { S[k] = document.getElementById('s-' + k); S[k].addEventListener('input', draw); });
+  function draw() {
+    var d = +S.d.value, g = +S.g.value, k = +S.k.value, nQ = Math.pow(10, +S.q.value), nP = Math.pow(10, +S.p.value);
+    var a = (d + 3) / (d + 3 + g);
+    function ratio(n) { return Math.pow(1 + Math.pow(k * n, a) / nQ, -1 / (d + 3)); }
+    var dd = '';
+    for (var i = 0; i <= 120; i++) { var l = LMIN + (LMAX - LMIN) * i / 120; dd += (i ? 'L' : 'M') + sx(l).toFixed(1) + ' ' + sy(ratio(Math.pow(10, l))).toFixed(1); }
+    curve.setAttribute('d', dd);
+    dot.setAttribute('cx', sx(Math.log10(nP)).toFixed(1)); dot.setAttribute('cy', sy(ratio(nP)).toFixed(1));
+    var lstar = Math.log10(Math.pow(nQ, 1 / a) / k);
+    var vis = lstar >= LMIN && lstar <= LMAX;
+    vline.setAttribute('display', vis ? '' : 'none'); vlab.setAttribute('display', vis ? '' : 'none');
+    if (vis) {
+      var x = sx(lstar); vline.setAttribute('x1', x); vline.setAttribute('x2', x);
+      var left = x > X1 - 150; vlab.setAttribute('x', left ? x - 8 : x + 8); vlab.setAttribute('text-anchor', left ? 'end' : 'start');
+      vlab.textContent = '実質の件数 = n_Q';
+    }
+    document.getElementById('o-d').textContent = d;
+    document.getElementById('o-g').textContent = g.toFixed(1);
+    document.getElementById('o-k').textContent = k.toFixed(2);
+    document.getElementById('o-q').textContent = fmt(nQ);
+    document.getElementById('o-p').textContent = fmt(nP);
+    document.getElementById('k-m').textContent = fmt(Math.pow(k * nP, a));
+    document.getElementById('k-r').textContent = ratio(nP).toFixed(3);
+    document.getElementById('k-e').textContent = (d + 2) + '/' + (d + 3);
+  }
+  draw();
+})();
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>
