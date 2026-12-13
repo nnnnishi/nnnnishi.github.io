@@ -1,0 +1,591 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bauerhenne ら（2026）：待ち時間保証つきの頑健な予約スケジューリング（論文解説）</title>
+<meta name="description" content="Robust Appointment Scheduling with Waiting Time Guarantees（MSOM 2026 / arXiv:2402.12561）の非公式の解説。サービス時間と無断キャンセルの不確実性のもとで、全顧客の最大待ち時間保証を制約として守りながら最悪ケースの遊休・残業費用を最小化する枠組み（RASWTG）と多項式時間ルール、CT検査実データでの検証を解説する。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = weighted-sum approach (WSRAS), excessive waiting, and NP-hardness / cost trade-off
+            --b (blue)   = proposed robust scheduling with waiting time guarantees (RASWTG) and SVF-WTG / ASAP rules
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+html[data-lang="en"] .lead { line-height: 1.45; letter-spacing: -0.005em; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-en); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+html[data-lang="ja"] .tb { font-family: var(--font-ja); }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.5rem/1.15 var(--font-en); letter-spacing: -0.02em; }
+html[data-lang="ja"] .points .k { font-family: var(--font-ja); font-size: 1.3rem; letter-spacing: 0; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+html[data-lang="ja"] .kicker { letter-spacing: 0.08em; }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 30ch; }
+html[data-lang="en"] h2 { line-height: 1.2; letter-spacing: -0.018em; }
+html[data-lang="ja"] h2 { max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.75rem; }
+figure.narrow img { max-width: 32rem; }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr; gap: 1.25rem; max-width: var(--wide); }
+@media (min-width: 761px) {
+  .pair.wait-compare { grid-template-columns: 2.35fr 1fr; align-items: start; }
+}
+.pair figure { margin: 0; }
+
+/* ---------- interactive ASAP lab ---------- */
+.lab {
+  border: 1px solid var(--hair); border-radius: 14px; background: var(--paper);
+  padding: 1.25rem 1.35rem; max-width: var(--wide); display: flex; flex-direction: column; gap: 1rem;
+}
+.lab-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; }
+.lab-ctrl { display: flex; align-items: center; gap: 0.8rem; flex-wrap: wrap; font-size: 0.95rem; }
+.lab-ctrl input[type="range"] { width: 13rem; accent-color: var(--b); }
+.lab-val { font: 650 1.05rem/1 var(--font-en); color: var(--b); min-width: 4.5rem; font-variant-numeric: tabular-nums; }
+.lab-presets { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.lab-presets button {
+  font: 600 0.82rem/1 var(--font-ja); border: 1px solid var(--hair); background: var(--panel); color: var(--ink);
+  border-radius: 999px; padding: 0.35rem 0.75rem; cursor: pointer;
+}
+.lab-presets button[aria-pressed="true"] { background: var(--b); color: #fff; border-color: var(--b); }
+.lab-stats { display: grid; grid-template-columns: 1fr; gap: 0.65rem; }
+@media (min-width: 761px) {
+  .lab-stats { grid-template-columns: repeat(4, 1fr); }
+}
+.lab-stat { background: var(--panel); border-radius: 10px; padding: 0.7rem 0.9rem; display: flex; flex-direction: column; gap: 0.2rem; }
+.lab-stat span { font-size: 0.8rem; color: var(--muted); }
+.lab-stat b { font: 650 1.15rem/1.2 var(--font-en); font-variant-numeric: tabular-nums; }
+.lab-svg { display: block; width: 100%; height: auto; }
+.lab-svg text { font-family: var(--font-ja); }
+.lab-note { font-size: 0.88rem; color: var(--muted); max-width: none; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+
+p.src { font-size: 0.9rem; color: var(--muted); }
+.points .k .katex { font-size: 1.1em; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--wide); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.42rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl td:not(:first-child), table.tbl th:not(:first-child) { white-space: nowrap; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { max-width: var(--wide); overflow-x: auto; }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← 予約枠の断片化と予約受付 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">MSOM · 2026（arXiv 2024）</div>
+  <h1>Robust Appointment Scheduling with Waiting Time Guarantees</h1>
+  <p class="subtitle">待ち時間保証つきの頑健な予約スケジューリング</p>
+
+  <ul class="authors">
+    <li><b>Carolin Bauerhenne</b><span>School of Management, Technical University of Munich</span></li>
+    <li><b>Rainer Kolisch</b><span>School of Management, Technical University of Munich</span></li>
+    <li><b>Andreas S. Schulz</b><span>School of Computation, Information, and Technology &amp; School of Management, Technical University of Munich</span></li>
+  </ul>
+
+  <p class="lead">日内の予約スケジューリングでは、サービス時間や無断キャンセルの不確実性のもとで顧客の待ち時間と設備の遊休時間・残業のトレードオフが生じる。<span class="A">従来の重み付き和アプローチは全体の総和を抑えるため、一部の顧客に過剰な待ち時間が偏りやすく、重みの調整も難しい</span>。Bauerhenne らは最悪シナリオでも各顧客の待ち時間を許容上限以下に抑える<span class="B">最大待ち時間保証つきの頑健な予約スケジューリング（RASWTG）</span>を定式化し、多項式時間の最適ルールと大学病院の CT 検査データによる検証で、待ち時間の制御と遊休・残業の低減を両立できることを示した。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://doi.org/10.1287/msom.2024.0852">Paper (MSOM)</a>
+    <a class="btn" href="https://arxiv.org/abs/2402.12561">arXiv</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。従来の重み付き和モデルで後半の予約に待ち時間が偏る問題、NP困難性と重み付き和（WSRAS）のトレードオフ、最大待ち時間保証を制約に置くRASWTGとSVF-WTG・ASAPの仕組み、CT検査データでのWSRASとの比較結果、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（模式図と論文データを含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">達成率 96.88%</span><span class="d">ミュンヘンの大規模大学病院の CT 検査実データ（10 人・無断キャンセル 0%・30 分保証の基準設定）で、96.88% の患者が待ち時間保証を満たし、平均待ち時間は 10 分 55 秒にとどまった（論文 Section 5.3.1・Table 5）。</span></li>
+    <li><span class="k">総遊休 37:40・残業 1:46</span><span class="d">同じ基準設定で RASWTG の総遊休時間と残業時間は、比較した重み付き和 WSRAS の 3 設定（総遊休 37:55〜42:16・残業 2:01〜6:22）のすべてを下回った（論文 Table 6）。</span></li>
+    <li><span class="k">多項式時間（0.00 秒）</span><span class="d">一般には NP 困難だが、遊休費用が一定で無断キャンセルがない場合は SVF-WTG と ASAP の組合せで最適解を多項式時間（20 人でも平均 0.00 秒）で求められる（論文 Lemma 2・Theorem 3・Table 3）。</span></li>
+  </ul>
+
+  <section id="problem">
+    <div class="kicker">背景と問題設定</div>
+    <h2>従来の重み付き和モデルでは一部の顧客に過剰な待ち時間が偏るため、個別の最大待ち時間保証を制約に置く</h2>
+    <p>外来診療や窓口業務では、許容範囲を超える待ち時間が顧客満足度や再訪意欲を大きく損なう。実証研究では許容できる待ち時間の上限は外来診療の大多数の患者で 37 分、ウェブサイトの読み込みで 11 秒などと報告されている（論文 Section 1）。しかし予約スケジューリングの先行研究の大半は、待ち時間・遊休時間・残業時間の重み付き和を最小化する枠組みを採ってきた。総和を抑えるだけでは一部の予約枠に長い待ち時間が偏りやすく、個別の無断キャンセル予測と組み合わせた場合に属性間の不公平が生じることも指摘されている。</p>
+    <p>そこで著者らは事前に選ばれた \(n\) 人の顧客を単一のサービス提供者（通常稼働時間 \(L\)）へ割り当て、顧客の順番 \(\pi_{ij} \in \{0,1\}\)（\(i\) 番目の予約枠に顧客 \(j\) を割り当てるとき 1）と予約開始時刻 \(A_i \ge 0\)（\(A_1 = 0, A_{n+1} = L\)）を同時に決める <strong>Robust Appointment Scheduling Problem with Waiting Time Guarantees（RASWTG）</strong> を導入した（論文 Section 3.1）。確率分布の仮定を置かず、サービス時間と無断キャンセルを次の不確実性集合で表す。</p>
+    <ul class="def">
+      <li><strong>サービス時間の箱型不確実性集合 \(\mathcal{P}\)</strong>：顧客 \(j \in [n]\) ごとに最短時間 \(\underline{p}_j\) と最長時間 \(\bar{p}_j\) のみを与え、\(\mathcal{P} = [\underline{p}_1, \bar{p}_1] \times \dots \times [\underline{p}_n, \bar{p}_n]\) とする。</li>
+      <li><strong>無断キャンセルの不確実性集合 \(\Lambda_k\)</strong>：\(n\) 人のうちちょうど \(k\) 人（\(k \le n\)）が来院するとし、どの \(k\) 人が来るかは未知とする（\(\Lambda_k = \{\lambda \in \{0,1\}^n : \sum_{j=1}^n \lambda_j = k\}\)）。来院する顧客は定刻どおりに到着すると仮定する。</li>
+      <li><strong>費用構造と待ち時間保証</strong>：\(i\) 番目の予約の直前に生じる遊休時間の単価を \(c_i\)（\(i \in [n+1]\)、\(c_{n+1}\) は最終予約後から \(L\) までの遊休単価）、残業の単価を \(c_o\) とする。各顧客 \(j\) には個別の最大待ち時間保証 \(W_j\) を与える。</li>
+    </ul>
+    <p>シナリオ \((p, \lambda)\) のもとでの完了時刻 \(C_i\) は \(C_0 = 0\)、\(C_i = \max\{A_i, C_{i-1}\} + \sum_{j=1}^n \pi_{ij}\lambda_j p_j\) で決まり、帰納的に \(C_i = \max_{l \in [1,i]}\bigl\{A_l + \sum_{m=l}^i \sum_{j=1}^n \pi_{mj}\lambda_j p_j\bigr\}\) と書き直せる（論文 Lemma 3）。これを用いて、\(i\) 番目の予約の待ち時間と総費用を定義し、最悪ケースの総費用の上界 \(U\) を最小化する。</p>
+    <div class="eq">\[ \mathrm{wait}_i(\pi, A, p, \lambda) = \sum_{j=1}^n \pi_{ij}\lambda_j \bigl(C_{i-1}(\pi, A, p, \lambda) - A_i\bigr)^+ \]</div>
+    <div class="eq">\[ \mathrm{cost}(\pi, A, p, \lambda) = \sum_{i=1}^n c_i \bigl(A_i - C_{i-1}(\pi, A, p, \lambda)\bigr)^+ + \max\bigl\{c_{n+1}(L - C_n), \; c_o(C_n - L)\bigr\} \]</div>
+    <div class="eq">\[ \begin{aligned} \min_{\pi, A}\; & U \\ \text{s.t.}\; & \max_{p \in \mathcal{P},\, \lambda \in \Lambda_k} \max\Bigl\{\mathrm{cost}(\pi, A, p, \lambda) - U,\; \max_{i \in [n]}\bigl(\mathrm{wait}_i(\pi, A, p, \lambda) - \sum_{j=1}^n \pi_{ij} W_j\bigr)\Bigr\} \le 0 \end{aligned} \]</div>
+    <p>この問題は任意の順番 \(\pi\) に対して必ず実行可能解をもつ（論文 Remark 2）。また顧客ごとに \(W_j\) が異なるとき、最適解の予約開始時刻 \(A_i\) が必ずしも単調増加になるとは限らない点も特徴である（論文 Remark 3・Appendix A）。</p>
+  </section>
+
+  <section id="milp">
+    <div class="kicker">計算量と MILP 定式化</div>
+    <h2>一般の RASWTG は NP 困難だが、最悪シナリオの構造分解によりコンパクトな混合整数線形計画へ帰着できる</h2>
+    <p>著者らは Theorem 1 で、全員が来院し（無断キャンセルなし）、待ち時間保証 \(W\) が全員共通で、残業費用 \(c_o = 0\) であっても、遊休費用が途中で一段下がる \(c_1 = \dots = c_\sigma &gt; c_{\sigma+1} = \dots = c_n\) の設定では部分和問題（Subset Sum）からの帰着により RASWTG が <strong>\(\mathcal{NP}\) 困難</strong>になることを証明した（論文 Section 3.2・Appendix A）。</p>
+    <p>さらに RASWTG は制約内に最悪シナリオの最大化（敵対問題）を含むため非線形であり、完了時刻 \(C_i\) が再帰的に定義されることから、Bertsimas と Sim（2004）のような標準的な双対化をそのまま当てはめにくい。著者らは最悪シナリオの構造を解析し、次の分解定理を示して線形化を実現した（論文 Section 3.3）。</p>
+    <ul class="def">
+      <li><strong>費用の最悪サービス時間シナリオは \(n+1\) 個で十分（Theorem 2）</strong>：任意の順番 \(\pi\)、予約時刻 \(A\)、来院シナリオ \(\lambda\) に対し、総費用を最大化するサービス時間シナリオは、先頭の \(i^*-1\) 件（\(i^* \in \{0, \dots, n+1\}\)）が最短時間 \(\underline{p}_j\) をとって遊休時間を最大化し、残りの予約が最長時間 \(\bar{p}_j\) をとって残業を最大化する高々 \(n+1\) 通りの切替シナリオのなかに必ず存在する。</li>
+      <li><strong>待ち時間の最悪シナリオの分解可能性（Lemma 1）</strong>：無断キャンセルがない場合、全員の待ち時間は最長時間シナリオ \(\bar{p}\) で一斉に最大化される。無断キャンセルがある場合（来院数 \(k\)）も、最も長く待つ顧客を最大化する単一の最悪シナリオを探す問題と、各顧客 \(i\) ごとに独立に待ち時間を最大化するシナリオ（直前の予約群のうち最大 \(k-1\) 人が最長時間 \(\bar{p}_j\) で来院）を探す問題が同値になる。</li>
+    </ul>
+    <p>無断キャンセルがない場合、Theorem 2 により二値変数 \(O(n^2)\) 個・連続変数 \(O(n)\) 個・制約 \(O(n^2)\) 本の混合整数線形計画 <strong>RASWTG-0</strong> が得られる（\(\underline{C}_i = \max\{A_i, \underline{C}_{i-1}\} + \sum_j \pi_{ij}\underline{p}_j\) は補助二値変数 \(O(n)\) 個で線形化できる）。無断キャンセルがある一般の場合（<strong>RASWTG</strong>）は、待ち時間側の敵対問題に制約行列の完全ユニモジュラ性と線形計画双対性を適用し、費用側の最悪来院シナリオの特徴づけ（Appendix B の Lemma 5：後半 \(n - i^* + 1\) 件では \(\bar{p}_j\) が大きい顧客が来院し、前半では遊休単価と最短時間の積 \(c(i)\underline{p}_j\) が小さい顧客が来院する）を組み合わせて、変数・制約とも \(O(n^3)\) の MILP へ帰着している。</p>
+  </section>
+
+  <section id="rules">
+    <div class="kicker">多項式時間の最適ルール</div>
+    <h2>特殊ケースでは SVF-WTG で順序を決め ASAP で時刻を前詰めにする多項式時間ルールが最適になる</h2>
+    <p>一般には \(\mathcal{NP}\) 困難な RASWTG だが、実務で重要な 2 つの特殊ケースでは多項式時間で最適解を与える直感的なルールが成り立つ（論文 Section 4・Table 1）。</p>
+    <div class="tblwrap">
+    <table class="tbl">
+      <thead><tr><th>問題の条件</th><th>解法</th><th>計算量・特徴</th></tr></thead>
+      <tbody>
+        <tr><td>遊休費用が一定（\(c_1 = \dots = c_{n+1}\)）かつ無断キャンセルなし</td><td class="B">SVF-WTG ＋ ASAP（PTA）</td><td>多項式時間（最適順序と最適時刻を閉じた形で決定）</td></tr>
+        <tr><td>遊休費用が非増加（\(c_1 \ge \dots \ge c_{n+1}\)）かつ顧客順序 \(\pi\) が固定</td><td class="B">ASAP（Algorithm 1）</td><td>多項式時間（無断キャンセル \(k &lt; n\) を含む一般の \(k\) に対応）</td></tr>
+        <tr><td>一般の遊休費用・無断キャンセルあり</td><td>MILP（RASWTG-0 / RASWTG）</td><td>厳密解法（\(\mathcal{NP}\) 困難）</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="src">表1　問題の条件ごとの最適解法（論文 Table 1 にもとづく整理）。</p>
+    <ul class="def">
+      <li><strong>最適順序ルール SVF-WTG（Lemma 2）</strong>：遊休費用が一定かつ無断キャンセルがないとき、各顧客を \(\bar{p}_j - \underline{p}_j + (1 + c_o) W_j\) の昇順に並べる順序が最適になる。古典的な Smallest-Variance-First（SVF）ルールを待ち時間保証つきへ拡張した形であり、サービス時間の不確実性 \(\bar{p}_j - \underline{p}_j\) が小さく、かつ待ち時間保証 \(W_j\) が厳しい顧客ほど前半に置く。両者の重みづけは残業単価 \(c_o\) で決まる。</li>
+      <li><strong>最適時刻ルール ASAP（Theorem 3・Algorithm 1）</strong>：遊休費用が非増加（\(c_1 \ge \dots \ge c_{n+1}\)、たとえば後半の空き時間を記録業務に回せるため後半ほど遊休単価が安い場合や一定の場合）で顧客の順番 \(\pi\) が固定されているとき、待ち時間保証を最悪ケースでも満たす範囲で各予約をできるだけ早い時刻に設定する <strong>As Soon As Possible（ASAP）</strong> ルールが最適になる。無断キャンセルがない場合、予約時刻は次の閉じた式で与えられる。</li>
+    </ul>
+    <div class="eq">\[ A_1 = 0, \qquad A_i = \left(\sum_{m=1}^{i-1} \sum_{j=1}^n \pi_{mj}\bar{p}_j - \sum_{j=1}^n \pi_{ij} W_j\right)^+ \quad (i = 2, \dots, n) \]</div>
+    <p>ASAP は先頭 2 人を同時に時刻 0 へ呼び残りを順次配置する古典的な <strong>Bailey–Welch ルール</strong>の一般化にあたる。直前の顧客らの最長完了時刻の和が次の顧客の保証時間 \(W_j\) を超えない限り時刻 0 に同時予約し、超えた時点から順次間隔をあける。論文 Appendix C（Figure 4）では、非増加の遊休費用のもとで最適予約間隔 \(A_i - A_{i-1}\) が「序盤に増加し、中盤から一定になる」プラトー・ドーム型の変形を描くことも確認している。</p>
+
+    <div class="lab" id="asap-lab">
+      <div class="lab-head">
+        <div class="lab-ctrl">
+          <label for="w-slider"><strong>最大待ち時間保証 \(W\)</strong></label>
+          <input id="w-slider" type="range" min="0" max="50" step="5" value="30">
+          <span class="lab-val" id="w-val">30 分</span>
+        </div>
+        <div class="lab-presets" role="group" aria-label="待ち時間保証のプリセット">
+          <button type="button" data-w="0">0 分</button>
+          <button type="button" data-w="10">10 分</button>
+          <button type="button" data-w="25">25 分（2人同時）</button>
+          <button type="button" data-w="30" aria-pressed="true">30 分（付録 C の例）</button>
+          <button type="button" data-w="50">50 分（3人同時）</button>
+        </div>
+      </div>
+      <div class="lab-stats">
+        <div class="lab-stat"><span>時刻 0 に同時予約する人数</span><b id="st-at0">2 人</b></div>
+        <div class="lab-stat"><span>計画期間 \(L = n\bar{p} - W\)</span><b id="st-L">220 分</b></div>
+        <div class="lab-stat"><span>最悪遊休時間（全員最短 15 分時）</span><b id="st-idle">70 分</b></div>
+        <div class="lab-stat"><span>最悪ケース総費用（\(c_i=1, c_o=1.25\)）</span><b id="st-cost">70.00</b></div>
+      </div>
+      <svg class="lab-svg" id="lab-svg" viewBox="0 0 820 230" role="img" aria-label="付録Cの10人同質例におけるASAPルールの予約時刻と予約間隔の対話図。待ち時間保証Wを大きくするほど時刻0の同時予約が増え、計画期間Lと最悪遊休時間が縮まる。"></svg>
+      <p class="lab-note" id="lab-desc">論文 Appendix C の設定（同質な顧客 10 人、サービス時間 \([15, 25]\) 分、無断キャンセルなし、遊休単価 \(c_i = 1\)、残業単価 \(c_o = 1.25\)、計画期間 \(L = n\bar{p} - W\)）に Theorem 2・3 の式をそのまま適用した対話図。既定値 \(W = 30\) 分の予約間隔は \([0, 20, 25, 25, \dots, 25]\) 分で論文の Figure 4（Constant・0% No-Shows）と一致する。</p>
+    </div>
+  </section>
+
+  <section id="sensitivity">
+    <div class="kicker">CT 検査データによる計算実験と感度分析</div>
+    <h2>大学病院の CT 検査データで RASWTG は実用時間で解け、保証時間や遊休費用の設計で待ちと遊休の配置を制御できる</h2>
+    <p>著者らは論文 Section 5 で、ドイツ・ミュンヘンの大規模大学病院（ミュンヘン工科大学 Klinikum Rechts der Isar）放射線科にある 3 台のうち 1 台の CT 装置で記録された <strong>7,745 件の CT 検査記録</strong>（64 検査タイプ）を用いて実験を行った。2019 年の 6,359 件を区間推定用データとし、各検査タイプの経験分布の 5 パーセンタイルと 90 パーセンタイルを最短・最長サービス時間 \([\underline{p}_j, \bar{p}_j]\) として推定した。評価には 2020 年第 1 四半期の 1,386 件から連続する \(n\) 件を抽出したテスト事例（\(n = 5\) で 252 事例、\(n = 10\) で 107 事例、\(n = 20\) で 39 事例）を使う。基準設定は患者数 \(n = 10\)、無断キャンセル率 0%、待ち時間保証 \(W = 30\) 分、遊休単価一定（\(c_i = 1\)）、残業単価 \(c_o = 1.25\)、計画期間 \(L\) は最長サービス時間の和から最後の予約の保証時間を引いた値である。</p>
+    <div class="tblwrap">
+    <table class="tbl">
+      <thead><tr><th>遊休費用の型</th><th>無断キャンセル率</th><th>解法</th><th>5 人（秒）</th><th>10 人（秒）</th><th>20 人（秒）</th></tr></thead>
+      <tbody>
+        <tr><td>一定（Constant）</td><td>0%</td><td class="B">PTA（SVF-WTG＋ASAP）</td><td class="B">0.00</td><td class="B">0.00</td><td class="B">0.00</td></tr>
+        <tr><td>一定（Constant）</td><td>10% / 20%</td><td>RASWTG（MILP）</td><td>0.28 / 0.28</td><td>123.41 / 92.80</td><td class="A">— / —</td></tr>
+        <tr><td>減少（Decreasing）</td><td>0%</td><td>RASWTG-0（MILP）</td><td>0.01</td><td>0.45</td><td>197.35</td></tr>
+        <tr><td>減少（Decreasing）</td><td>10% / 20%</td><td>RASWTG（MILP）</td><td>0.45 / 0.45</td><td>799.21 / 588.82</td><td class="A">— / —</td></tr>
+        <tr><td>増加（Increasing）</td><td>0%</td><td>RASWTG-0（MILP）</td><td>0.05</td><td>2.80</td><td>199.06</td></tr>
+        <tr><td>増加（Increasing）</td><td>10% / 20%</td><td>RASWTG（MILP）</td><td>0.72 / 0.72</td><td>1993.71 / 2541.86</td><td class="A">— / —</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="src">表2　最適スケジュールを求める平均計算時間（論文 Table 3、Intel Core i7-10510U / 16 GB RAM / Gurobi 9.5.0）。「—」は 20 人かつ無断キャンセルありの条件で 1 時間制限内にほとんど解けなかったことを示す。</p>
+    <p>無断キャンセルがない場合、遊休費用一定の多項式時間アルゴリズム（PTA）は 20 人でも 0.00 秒（ミリ秒単位）で終わり、非一定の遊休費用でも RASWTG-0 は 10 人を数秒以内、20 人を 200 秒以内で厳密に解いた。一方、無断キャンセルありの一般 MILP（RASWTG）は 10 人まで解けるが、20 人では 1 時間の制限内にほとんど解けず、大規模化は今後の課題としている。また減少費用は増加費用より計算時間が短く、最適解の構造が単純になりやすい点も裏づけられた。</p>
+    <div class="tblwrap">
+    <table class="tbl">
+      <thead>
+        <tr><th rowspan="2">無断キャンセル率</th><th colspan="4">10 分保証</th><th colspan="4">20 分保証</th><th colspan="4">30 分保証</th></tr>
+        <tr><th>遊休</th><th>平均待ち</th><th>達成率</th><th>残業</th><th>遊休</th><th>平均待ち</th><th>達成率</th><th>残業</th><th>遊休</th><th>平均待ち</th><th>達成率</th><th>残業</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>0%</td><td>56:45</td><td>2:44</td><td>91.50%</td><td>0:51</td><td>47:01</td><td>6:06</td><td>94.86%</td><td>1:07</td><td class="B">37:40</td><td>10:55</td><td class="B">96.88%</td><td class="B">1:46</td></tr>
+        <tr><td>10%</td><td>55:50</td><td>2:07</td><td>94.39%</td><td>1:37</td><td>47:10</td><td>4:51</td><td>96.92%</td><td>1:25</td><td>37:31</td><td>8:02</td><td>98.04%</td><td>1:52</td></tr>
+        <tr><td>20%</td><td>57:34</td><td>1:52</td><td>94.95%</td><td>3:12</td><td>47:06</td><td>4:15</td><td>96.17%</td><td>2:06</td><td>37:56</td><td>6:46</td><td>98.13%</td><td>2:46</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="src">表3　無断キャンセル率と最大待ち時間保証を変えたときの総遊休時間・平均待ち時間・保証達成率・残業時間（論文 Table 5、10 人・遊休費用一定。時刻表記は 分:秒）。</p>
+    <ul class="def">
+      <li><strong>基準設定（10 人・0%・30 分保証）</strong>：平均待ち時間は 10 分 55 秒、保証達成率は 96.88%（本文では約 97% と記載）であった。100% にわずかに届かないのは、学習データの 90 パーセンタイルを超える外れ値がテストデータに現れたためである。総遊休時間は 37 分 40 秒、残業は 1 分 46 秒であった（累積不確実性の平均 91 分 02 秒に対する値）。</li>
+      <li><strong>患者数の影響（Table 4）</strong>：患者数を 5 人 → 10 人 → 20 人へ増やすと、保証達成率は 96.11% → 96.88% → 98.23% へ上がり、残業は 7:55 → 1:46 → 0:13 へ減る一方、1 予約あたりの平均遊休時間は 1:54 → 3:46 → 4:55 へ増える。全員が最長時間となる最悪想定が人数増とともに保守的になるためである。</li>
+      <li><strong>待ち時間保証と無断キャンセルの影響（Table 5）</strong>：待ち時間保証を 10 分緩めるごとに、保証達成率は平均 1.90% 向上し、設備稼働率は 18.44% 高まり、残業は安定する。無断キャンセル率が 10% 増えるごとに、平均待ち時間は 1 分 08 秒短くなり保証達成率は 1.14% 上がる一方、総遊休時間はほとんど変わらず（30 分保証で 37:40〜37:56）、残業は 42 秒増える。無断キャンセル数を正確に予測できない現場では、待ち時間保証を守るために無断キャンセル数を控えめに見積もることを著者らは勧めている。</li>
+    </ul>
+    <figure>
+      <img src="assets/fig1_sensitivity.png" alt="予約順ごとの平均待ち時間と平均遊休時間。(a)待ち時間保証が10分・20分・30分の比較では、保証が長いほど序盤の待ち時間の山が高くなり後半へなだらかに下がり、遊休時間は後半に集まる。(b)遊休費用の型の比較では、減少費用と一定費用は遊休を後半に寄せて待ちを序盤に置くのに対し、増加費用は2番目付近に大きな遊休を置いて後半の遊休を抑える。">
+      <figcaption>図1　予約順ごとの平均待ち時間と平均遊休時間（論文の Figure 1、arXiv 版 CC BY 4.0）。(a) 待ち時間保証の違いによる推移、(b) 遊休費用の型（減少・一定・増加）による推移。減少費用・一定費用は遊休を後半に寄せて記録業務などに活かしやすく、増加費用より総遊休・残業ともに低く抑えられる。</figcaption>
+    </figure>
+  </section>
+
+  <section id="comparison">
+    <div class="kicker">重み付き和（WSRAS）と SAA との比較</div>
+    <h2>待ち時間保証を制約にする RASWTG は重み付き和の過剰な待ちを防ぎつつ総遊休時間と残業も同時に下回る</h2>
+    <p>著者らは論文 Section 5.3.3 で同じ \(n+1\) 個の最悪シナリオのもとで「待ち時間（重み \(c_w\)）・遊休時間・残業時間の重み付き和」を最小化する <strong>Weighted Sum Robust Appointment Scheduling Problem（WSRAS）</strong> を定式化し、基準設定（10 人・無断キャンセル 0%・30 分基準）で \(c_w \in \{0.00001, 0.1, 1\}\) の 3 通りと RASWTG を比較した。</p>
+    <div class="tblwrap">
+    <table class="tbl">
+      <thead>
+        <tr><th>指標（10 人・無断キャンセル 0%・基準 30 分）</th><th class="A">WSRAS（\(c_w=0.00001\)）</th><th class="A">WSRAS（\(c_w=0.1\)）</th><th class="B">RASWTG（提案法）</th><th class="A">WSRAS（\(c_w=1\)）</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>待ち時間 30 分以内の患者割合</td><td class="A">79.91%</td><td>92.43%</td><td class="B"><strong>96.88%</strong></td><td>99.91%</td></tr>
+        <tr><td>最終予約までの遊休時間（分:秒）</td><td>10:07</td><td class="A">24:45</td><td class="B"><strong>17:11</strong></td><td class="A">37:30</td></tr>
+        <tr><td>総遊休時間（分:秒）</td><td>37:55</td><td>39:02</td><td class="B"><strong>37:40</strong></td><td class="A">42:16</td></tr>
+        <tr><td>残業時間（分:秒）</td><td>2:01</td><td>3:08</td><td class="B"><strong>1:46</strong></td><td class="A">6:22</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="src">表4　重み付き和アプローチ（WSRAS）と RASWTG の比較（論文 Table 6）。</p>
+    <p>WSRAS では待ち時間重み \(c_w\) の調整が難しく、\(c_w = 0.00001\) や \(0.1\) では後半の予約ほど待ち時間が長くなり 30 分以内に収まる割合が 79.91%・92.43% にとどまる（論文 Figure 2）。逆に \(c_w = 1\) まで上げると 99.91% が 30 分以内になるが、最終予約までの遊休時間が 37 分 30 秒、残業が 6 分 22 秒まで大きく増える。これに対し RASWTG は 96.88% の患者を 30 分以内に抑えながら、<strong>総遊休時間（37 分 40 秒）と残業時間（1 分 46 秒）の双方で比較したすべての WSRAS 設定を下回った</strong>。計画期間 \(L\) の取り方に依存しにくい最終予約までの遊休時間（17 分 11 秒）でも、過剰な待ちが生じる \(c_w = 0.00001\) を除けば WSRAS（24:45・37:30）より短い。</p>
+    <div class="pair wait-compare">
+      <figure>
+        <img src="assets/fig2_wsras_wait.png" alt="WSRASにおける予約順ごとの待ち時間の箱ひげ図。(a)c_w=0.00001と(b)c_w=0.1では予約番号が進むにつれて待ち時間が30分基準線を大きく超えて80〜90分台まで広がる。(c)c_w=1では全体に0分付近へ押し下げられる。">
+        <figcaption>図2　WSRAS の予約順ごとの待ち時間分布（論文の Figure 2、arXiv 版 CC BY 4.0）。重み \(c_w\) が小さいと後半の患者に過剰な待ち時間が偏り、\(c_w = 1\) では遊休・残業が大きく増える。</figcaption>
+      </figure>
+      <figure>
+        <img src="assets/fig3_raswtg_wait.png" alt="RASWTGにおける予約順ごとの待ち時間の箱ひげ図。4番目付近まで緩やかに上がったあと後半へ向かって下がり、大多数の患者が30分基準線以下に収まる。">
+        <figcaption>図3　RASWTG の待ち時間分布（論文の Figure 3、arXiv 版 CC BY 4.0）。序盤に緩やかに増えたあと後半へ減少し、極端な待ちを抑える。</figcaption>
+      </figure>
+    </div>
+    <p>さらに論文 Section 5.3.2 と Appendix D.3（Table 8）では、同じ最悪待ち時間制約を保ったまま目的関数を標本平均近似（SAA-RWTG、検査タイプ別の標本数 \(N \in \{10, 25\}\)）で期待費用最小化に変えた場合とも比較している。総費用は RASWTG の 39.86 に対し、\(N = 10\) で 39.92、\(N = 25\) で 39.49 と差はごくわずかにとどまる一方、30 分保証の達成率は 96.88% から 96.01%・95.67% へ下がり、平均計算時間は 0.00 秒から 111.21 秒・1060.44 秒へ大きく増加した。著者らは、総費用を大きく左右しているのは目的関数の不確実性モデルよりも厳しい待ち時間制約の側であり、期待費用化よりも待ち時間制約側の不確実性集合の精緻化が有望だと結論づけている。</p>
+    <div class="tblwrap">
+    <table class="tbl">
+      <thead><tr><th>手法（基準設定・10 人・30 分保証）</th><th>30 分以内達成率</th><th>最終予約まで遊休</th><th>総遊休時間</th><th>残業時間</th><th>総費用</th><th>平均計算時間</th></tr></thead>
+      <tbody>
+        <tr><td>SAA-RWTG（\(N = 10\)）</td><td>96.01%</td><td>17:38</td><td>37:41</td><td>1:47</td><td>39.92</td><td class="A">111.21 秒</td></tr>
+        <tr><td>SAA-RWTG（\(N = 25\)）</td><td>95.67%</td><td>16:56</td><td>37:30</td><td>1:36</td><td>39.49</td><td class="A">1060.44 秒</td></tr>
+        <tr><td class="B"><strong>RASWTG（提案法）</strong></td><td class="B"><strong>96.88%</strong></td><td>17:11</td><td>37:40</td><td>1:46</td><td>39.86</td><td class="B"><strong>0.00 秒</strong></td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="src">表5　期待費用最小化（SAA-RWTG）と最悪費用最小化（RASWTG）の比較（論文 Table 8）。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">予約枠の断片化と予約受付の研究の中での位置づけ</div>
+    <h2>日内予約の不確実性に対し、期待費用や重み付き和ではなく最悪待ち時間保証を制約に置いた研究である</h2>
+    <ul class="def">
+      <li><strong>扱うもの</strong>：サービス時間の区間情報（最短・最長）と総無断キャンセル数だけを与え、最悪ケースでも各顧客の待ち時間保証を守りながら遊休・残業費用を最小化する日内の単一サーバー予約順序・時刻決定問題。</li>
+      <li><strong>このリストの関連研究との違い</strong>：同じ「動的な予約スケジューリング」系統の <a href="../patrick-2008/">Patrick ら（2008）</a>、<a href="../liu-ziya-2010/">Liu ら（2010）</a>、<a href="../saure-2012/">Sauré ら（2012）</a>は複数日にまたがる予約受付をマルコフ決定過程と近似動的計画法で扱う。日内予約を扱う <a href="../khalilpourazari-2026/">Khalilpourazari と Doulabi（2026）</a>は既知の確率分布のもとで期待総費用を状態変数モデルで厳密に最小化し、<a href="../kesrit-2025/">Keşrit ら（2025）</a>は二段階外来の繰り返しブロック・テンプレートを設計する。本論文は確率分布の仮定を置かない頑健最適化を採り、待ち時間を目的関数の重み付き和から制約の保証上限へ移すことで、閉じた形の多項式時間ルールと公平な待ち時間制御を両立させている。</li>
+      <li><strong>限界</strong>：全員が同時に最長サービス時間をとる箱型不確実性集合は、患者数が増えるほど保守的になりやすい（論文 Section 6）。また無断キャンセルを含む一般の MILP は 20 人規模を 1 時間以内に解けず、来院者総数 \(k\) の事前把握と来院者の定刻到着を仮定している。予算つき不確実性集合や一般の凸不確実性集合への拡張、個別の無断キャンセル予測の統合は今後の課題としている。</li>
+      <li><strong>予約枠設計への示唆</strong>：待ち時間の重みを経験的に調整する代わりに「最大待ち時間 \(W_j\)」というサービス水準をそのまま制約へ入れる設計は、現場の運用基準と直結させやすい。また SVF-WTG の考え方は、施術時間のばらつきが小さく待ち時間許容の厳しいメニューほど前半に配置する目安になり得る。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@article{bauerhenne2026robust,
+  title   = {Robust Appointment Scheduling with Waiting Time Guarantees},
+  author  = {Bauerhenne, Carolin and Kolisch, Rainer and Schulz, Andreas S.},
+  journal = {Manufacturing \&amp; Service Operations Management},
+  volume  = {28},
+  number  = {3},
+  pages   = {995--1009},
+  year    = {2026},
+  doi     = {10.1287/msom.2024.0852}
+}</pre>
+    </div>
+    <p class="src">ページの数式・数値・図1〜図3 は arXiv 版（2402.12561v2、2026 年 1 月 2 日、CC BY 4.0）の本文および Online Supplement による。掲載誌・巻号・ページ・DOI は Crossref（10.1287/msom.2024.0852）で確認した（MSOM 出版版本文との最終照合は未実施）。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- interactive ASAP lab (Appendix C example: n=10, [15,25], c_i=1, c_o=1.25) ----------
+(function () {
+  var slider = document.getElementById('w-slider');
+  var valEl = document.getElementById('w-val');
+  var svg = document.getElementById('lab-svg');
+  var presets = document.querySelectorAll('#asap-lab .lab-presets button');
+  var stAt0 = document.getElementById('st-at0');
+  var stL = document.getElementById('st-L');
+  var stIdle = document.getElementById('st-idle');
+  var stCost = document.getElementById('st-cost');
+  var NS = 'http://www.w3.org/2000/svg';
+  var N = 10, PMIN = 15, PMAX = 25, CO = 1.25;
+
+  function mk(tag, attrs, parent, txt) {
+    var e = document.createElementNS(NS, tag);
+    for (var k in attrs) e.setAttribute(k, attrs[k]);
+    if (txt != null) e.textContent = txt;
+    (parent || svg).appendChild(e);
+    return e;
+  }
+
+  function render(W) {
+    valEl.textContent = W + ' 分';
+    presets.forEach(function (b) { b.setAttribute('aria-pressed', String(+b.dataset.w === W)); });
+
+    // Theorem 3 (ASAP, zero no-shows): A_1 = 0, A_i = max(0, (i-1)*PMAX - W)
+    var A = [0];
+    for (var i = 1; i < N; i++) A.push(Math.max(0, i * PMAX - W));
+    var L = N * PMAX - W;
+
+    // Worst-case idle scenario (all p = PMIN)
+    var prev = 0, idleBefore = [], cMin = [];
+    for (i = 0; i < N; i++) {
+      idleBefore.push(Math.max(0, A[i] - prev));
+      prev = Math.max(A[i], prev) + PMIN;
+      cMin.push(prev);
+    }
+    idleBefore.push(Math.max(0, L - prev));
+    var totIdle = idleBefore.reduce(function (s, x) { return s + x; }, 0);
+
+    // Theorem 2 worst-case cost across i* = 0..N+1
+    var wcCost = 0;
+    for (var istar = 0; istar <= N + 1; istar++) {
+      var ic = 0;
+      for (var k = 0; k < istar; k++) ic += idleBefore[k];
+      var ov = 0;
+      if (istar === 0) ov = Math.max(0, N * PMAX - L);
+      else if (istar <= N) ov = Math.max(0, A[istar - 1] + (N - istar + 1) * PMAX - L);
+      wcCost = Math.max(wcCost, ic + CO * ov);
+    }
+    var at0 = A.filter(function (x) { return x === 0; }).length;
+
+    stAt0.textContent = at0 + ' 人';
+    stL.textContent = L + ' 分';
+    stIdle.textContent = totIdle + ' 分';
+    stCost.textContent = wcCost.toFixed(2);
+
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+
+    // Left chart: timeline of appointment times A_i and horizon L (x=55..475)
+    var tx0 = 58, tx1 = 470, tMax = 260;
+    var sx = function (t) { return tx0 + (t / tMax) * (tx1 - tx0); };
+    mk('text', { x: 16, y: 20, 'font-size': 13, 'font-weight': 650, fill: '#16202E' }, svg, '予約時刻 Aᵢ と最短完了時の空き（単位：分）');
+
+    // Time axis
+    [0, 50, 100, 150, 200, 250].forEach(function (t) {
+      mk('line', { x1: sx(t), x2: sx(t), y1: 34, y2: 186, stroke: '#E5E9F0', 'stroke-width': 1 }, svg);
+      mk('text', { x: sx(t), y: 204, 'font-size': 11.5, fill: '#5B6676', 'text-anchor': 'middle' }, svg, String(t));
+    });
+    mk('text', { x: sx(250) + 16, y: 204, 'font-size': 11.5, fill: '#5B6676' }, svg, '分');
+
+    // Horizon L marker
+    mk('line', { x1: sx(L), x2: sx(L), y1: 32, y2: 190, stroke: '#1D4ED8', 'stroke-width': 2, 'stroke-dasharray': '5 3' }, svg);
+    mk('text', { x: sx(L), y: 222, 'font-size': 11.5, 'font-weight': 650, fill: '#1D4ED8', 'text-anchor': 'middle' }, svg, 'L = ' + L);
+
+    // Row 1: Appointment times A_i
+    mk('text', { x: 50, y: 67, 'font-size': 12, 'font-weight': 600, fill: '#1D4ED8', 'text-anchor': 'end' }, svg, '予約 Aᵢ');
+    mk('line', { x1: tx0, x2: tx1, y1: 63, y2: 63, stroke: '#D9DEE6', 'stroke-width': 1.5 }, svg);
+    var zeroSeen = 0;
+    for (i = 0; i < N; i++) {
+      var cx = sx(A[i]);
+      var cy = A[i] === 0 ? 50 + zeroSeen * 13 : 63;
+      if (A[i] === 0) zeroSeen++;
+      mk('circle', { cx: cx, cy: cy, r: 5.5, fill: '#1D4ED8', stroke: '#fff', 'stroke-width': 1.5 }, svg);
+      if (i === 0 || A[i] > 0) {
+        mk('text', { x: cx, y: A[i] === 0 ? 41 : 85, 'font-size': 10.5, fill: '#1D4ED8', 'text-anchor': 'middle' }, svg, A[i] === 0 ? '1〜' + at0 : String(i + 1));
+      }
+    }
+
+    // Row 2: Shortest-service-time execution (p_j = 15) showing idle gaps in orange
+    mk('text', { x: 50, y: 122, 'font-size': 12, 'font-weight': 600, fill: '#5B6676', 'text-anchor': 'end' }, svg, '最短時');
+    prev = 0;
+    for (i = 0; i < N; i++) {
+      var st = Math.max(A[i], prev);
+      if (st > prev) {
+        mk('rect', { x: sx(prev), y: 106, width: Math.max(1, sx(st) - sx(prev)), height: 24, rx: 2, fill: '#FCEBDF', stroke: '#C2410C', 'stroke-width': 1 }, svg);
+      }
+      mk('rect', { x: sx(st), y: 106, width: Math.max(1, sx(st + PMIN) - sx(st)), height: 24, rx: 3, fill: '#E7EEFC', stroke: '#1D4ED8', 'stroke-width': 1 }, svg);
+      prev = st + PMIN;
+    }
+    if (L > prev) {
+      mk('rect', { x: sx(prev), y: 106, width: Math.max(1, sx(L) - sx(prev)), height: 24, rx: 2, fill: '#FCEBDF', stroke: '#C2410C', 'stroke-width': 1 }, svg);
+    }
+
+    // Row 3: Longest-service-time execution (p_j = 25) showing overtime beyond L
+    mk('text', { x: 50, y: 164, 'font-size': 12, 'font-weight': 600, fill: '#5B6676', 'text-anchor': 'end' }, svg, '最長時');
+    prev = 0;
+    for (i = 0; i < N; i++) {
+      var st2 = Math.max(A[i], prev);
+      mk('rect', { x: sx(st2), y: 148, width: Math.max(1, sx(st2 + PMAX) - sx(st2)), height: 24, rx: 3, fill: '#F2F4F7', stroke: '#5B6676', 'stroke-width': 1 }, svg);
+      prev = st2 + PMAX;
+    }
+    if (prev > L) {
+      mk('rect', { x: sx(L), y: 148, width: Math.max(1, sx(prev) - sx(L)), height: 24, rx: 2, fill: '#FCEBDF', stroke: '#C2410C', 'stroke-width': 1.2, 'fill-opacity': 0.75 }, svg);
+    }
+
+    // Legend under left panel
+    mk('rect', { x: 58, y: 214, width: 12, height: 10, rx: 2, fill: '#FCEBDF', stroke: '#C2410C' }, svg);
+    mk('text', { x: 75, y: 223, 'font-size': 11, fill: '#C2410C' }, svg, '遊休（最短時）／残業（最長時）');
+
+    // Right chart: interappointment intervals A_{i+1} - A_i (x=535..805)
+    var rx0 = 545, rx1 = 800, ry0 = 44, ry1 = 186;
+    mk('text', { x: 535, y: 20, 'font-size': 13, 'font-weight': 650, fill: '#16202E' }, svg, '予約間隔 Aᵢ₊₁ − Aᵢ（分）');
+    [0, 10, 20, 25].forEach(function (v) {
+      var yy = ry1 - (v / 30) * (ry1 - ry0);
+      mk('line', { x1: rx0, x2: rx1, y1: yy, y2: yy, stroke: v === 25 ? '#CBD5E1' : '#E5E9F0', 'stroke-width': 1 }, svg);
+      mk('text', { x: rx0 - 8, y: yy + 4, 'font-size': 11, fill: '#5B6676', 'text-anchor': 'end' }, svg, String(v));
+    });
+    mk('line', { x1: rx0, x2: rx1, y1: ry1, y2: ry1, stroke: '#16202E', 'stroke-width': 1.2 }, svg);
+    var stepX = (rx1 - rx0) / 9;
+    for (i = 0; i < 9; i++) {
+      var d = A[i + 1] - A[i];
+      var bh = (d / 30) * (ry1 - ry0);
+      var bx = rx0 + i * stepX + 5;
+      mk('rect', { x: bx, y: ry1 - bh, width: stepX - 10, height: Math.max(2, bh), rx: 3, fill: '#1D4ED8' }, svg);
+      mk('text', { x: bx + (stepX - 10) / 2, y: ry1 - bh - 5, 'font-size': 11, 'font-weight': 600, fill: '#1D4ED8', 'text-anchor': 'middle' }, svg, String(d));
+      mk('text', { x: bx + (stepX - 10) / 2, y: ry1 + 16, 'font-size': 10.5, fill: '#5B6676', 'text-anchor': 'middle' }, svg, (i + 1) + '→' + (i + 2));
+    }
+  }
+
+  slider.addEventListener('input', function () { render(+slider.value); });
+  presets.forEach(function (b) {
+    b.addEventListener('click', function () { slider.value = b.dataset.w; render(+b.dataset.w); });
+  });
+  render(30);
+})();
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

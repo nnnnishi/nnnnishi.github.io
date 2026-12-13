@@ -1,0 +1,606 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kim ら（2024）：リアルタイム 1 対 1 ソーシャルディスカバリーのためのセッションベース相互推薦システム CUPID（論文解説）</title>
+<meta name="description" content="CUPID: A Real-Time Session-Based Reciprocal Recommendation System for a One-on-One Social Discovery Platform（ICDM 2024 WS (DMU2) / arXiv:2410.18087）の非公式の解説。非同期セッション埋め込みと 2 段階学習により、1 対 1 ビデオチャットサービス Azar の応答遅延を抑えつつ通話時間を伸ばした相互推薦システムを紹介する。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = synchronous session modeling, naive joint training,
+                           static/baseline models (Wide&Deep, Wide&Deep-S),
+                           and their latency / computational cost
+            --b (blue)   = CUPID (asynchronous session embedding, separate linear
+                           projections + exponential transformation, two-phase
+                           training) and its offline / online gains on Azar
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because
+            ../../../assets/teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.8rem 2rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.author-note { font-size: 0.85rem; color: var(--muted); margin-top: -0.8rem; }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-ja); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.25rem/1.2 var(--font-ja); }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-ja); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 24em; }
+h2, .lead, .subtitle, .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figure img { display: block; width: 100%; max-width: 56rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.65rem; }
+.figpair { display: grid; grid-template-columns: 1fr; gap: 0.9rem; }
+.figpair img { max-width: 100%; }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+p.src { font-size: 0.9rem; color: var(--muted); }
+
+/* ---------- interactive two-phase complexity explorer ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: 1fr; gap: 1.5rem; background: var(--paper); }
+.ctrl { display: flex; flex-direction: column; gap: 0.95rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.9rem; font-weight: 600; }
+.ctrl output { font: 600 0.92rem var(--font-mono); color: var(--b); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl .formula { font: 500 0.85rem/1.5 var(--font-mono); color: var(--ink); background: var(--panel); border-radius: 8px; padding: 0.55rem 0.75rem; }
+.lab-out { display: flex; flex-direction: column; gap: 0.85rem; }
+.lab-hero { display: flex; align-items: baseline; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; background: var(--b-soft); border: 1px solid var(--b); border-radius: 10px; padding: 0.75rem 1rem; }
+.lab-hero .lbl { font-size: 0.88rem; font-weight: 600; color: var(--b); }
+.lab-hero .val { font: 700 1.45rem/1.1 var(--font-mono); color: var(--b); }
+.bar-group { display: flex; flex-direction: column; gap: 0.6rem; }
+.bar-row { display: flex; flex-direction: column; gap: 0.25rem; }
+.bar-head { display: flex; justify-content: space-between; align-items: baseline; font-size: 0.88rem; gap: 0.5rem; }
+.bar-head b { font-weight: 600; }
+.bar-head span { font: 600 0.86rem var(--font-mono); color: var(--muted); }
+.bar-track { height: 14px; background: var(--panel); border-radius: 999px; overflow: hidden; display: flex; }
+.bar-fill-a { height: 100%; background: var(--a); }
+.bar-fill-b1 { height: 100%; background: var(--b); }
+.bar-fill-b2 { height: 100%; background: #60A5FA; }
+.note { font-size: 0.88rem; color: var(--muted); grid-column: 1 / -1; line-height: 1.6; }
+
+@media (min-width: 761px) {
+  .figpair { grid-template-columns: 1fr 1fr; }
+  .lab { grid-template-columns: minmax(15rem, 19rem) 1fr; }
+}
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: var(--wide); height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.9rem; width: 100%; }
+table.tbl th, table.tbl td { padding: 0.42rem 0.65rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; white-space: nowrap; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl tr.sep td { border-top: 1.5px solid var(--hair); }
+table.tbl td.B { color: var(--b); font-weight: 650; }
+table.tbl td.A { color: var(--a); font-weight: 600; }
+.tblwrap { max-width: var(--wide); overflow-x: auto; }
+.tblwrap.narrow { max-width: var(--prose); }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; font-family: var(--font-ja); }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .lab { padding: 1rem; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← 双方向市場の推薦 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">ICDM 2024 Workshop (DMU2) · arXiv:2410.18087</div>
+  <h1>CUPID: A Real-Time Session-Based Reciprocal Recommendation System for a One-on-One Social Discovery Platform</h1>
+  <p class="subtitle">リアルタイム 1 対 1 ソーシャルディスカバリーのためのセッションベース相互推薦システム CUPID</p>
+
+  <ul class="authors">
+    <li><b>Beomsu Kim<sup>*</sup></b><span>Hyperconnect</span></li>
+    <li><b>Sangbum Kim<sup>*</sup></b><span>Hyperconnect</span></li>
+    <li><b>Minchan Kim<sup>*</sup></b><span>Hyperconnect</span></li>
+    <li><b>Joonyoung Yi</b><span>Hyperconnect</span></li>
+    <li><b>Sungjoo Ha</b><span>Hyperconnect</span></li>
+    <li><b>Suhyun Lee</b><span>Hyperconnect</span></li>
+    <li><b>Youngsoo Lee</b><span>Hyperconnect</span></li>
+    <li><b>Gihoon Yeom</b><span>Hyperconnect</span></li>
+    <li><b>Buru Chang</b><span>Sogang University</span></li>
+    <li><b>Gihun Lee<sup>†</sup></b><span>Hyperconnect</span></li>
+  </ul>
+  <p class="author-note">* 共同筆頭著者、† 責任著者（著者表記は論文 PDF および Crossref に準拠。arXiv の書誌欄では Gihoon Yeom が Gihun Yeom と表記されている）。</p>
+
+  <p class="lead">1 対 1 ビデオチャットのソーシャルディスカバリーでは、推薦対象である相手ユーザーの状態も会話のたびに変化し、応答の遅れが離脱につながる。<span class="A">従来の同期型セッション推薦</span>はマッチ要求ごとに重い系列モデルを実行するため遅延が大きく、両側のセッションを同時に扱う学習コストも膨らむ。Kim らはセッション埋め込みをマッチング経路から切り離して非同期実行し、埋め込み層と予測層を分けて学ぶ <span class="B">CUPID</span> を提案した。Azar の本番環境では同期実装に比べて応答遅延を 90 パーセンタイルで 79.7%、99 パーセンタイルで 75.9% 削減し、既存ベースライン Wide&amp;Deep に比べて全ユーザーの平均通話時間を 6.8% 伸ばした。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://doi.org/10.1109/ICDMW65004.2024.00097">Paper (IEEE)</a>
+    <a class="btn" href="https://arxiv.org/abs/2410.18087">arXiv</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。同期型のセッション推薦で応答遅延がボトルネックになること、両側のセッションを同時に扱う標準学習では2N|D|回の推論が要ること、CUPIDの非同期セッション埋め込みと2段階学習の仕組み、Azar本番の応答遅延削減と平均通話時間改善の結果、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">応答遅延を 79.7% 削減（90p）</span><span class="d">非同期セッション埋め込みにより、Azar 本番の遅延を同期実装の 236ms から 48ms へ短縮。99 パーセンタイルでも 290ms から 70ms へ 75.9% 削減した（論文 Table V）。</span></li>
+    <li><span class="k">Transformer 推論を 213 倍削減</span><span class="d">埋め込み層と予測層を分離する 2 段階学習により、\(N = N_1 = 10,\; \overline{|S|} = 128\) の条件で因果 Transformer の学習時推論回数を 213 倍減らす（論文 Table I）。</span></li>
+    <li><span class="k">平均通話時間 +6.8% / 新規 +5.9%</span><span class="d">Azar 本番のスイッチバック実験で、Wide&amp;Deep 比で全ユーザーの平均通話時間が +6.8%、長時間マッチ比率が +12.6%、短時間マッチ比率が −2.4% 改善した（論文 Table II）。</span></li>
+  </ul>
+
+  <section id="problem">
+    <div class="kicker">背景と問題設定</div>
+    <h2>リアルタイム 1 対 1 相互推薦では推薦相手も会話ごとに変化し、厳格な低遅延と両者のモデリングが課題になる</h2>
+    <p>論文が対象とする Azar は待機中のユーザー同士を即座に 1 対 1 のビデオ会話へつなぐリアルタイム・ソーシャルディスカバリーサービスである。ある時刻 \(t\) のマッチングプール \(\mathcal{U}^{(t)} = \{u_1, u_2, \ldots, u_n\}\) は、ユーザーのログイン・ログアウトや通話の開始・終了に応じて絶えず入れ替わる。通常のアイテム推薦では商品の表現は静的だが、相互推薦ではユーザー自身が推薦の受け手であると同時に推薦対象でもあるため、相手ユーザーの状態も会話のたびに動的に変化する（論文の Figure 1）。</p>
+    <p>各ユーザー \(u_i \in \mathcal{U}^{(t)}\) は性別や国コード、マッチ関連統計などの静的特徴 \(X_i\) と、直近 \(h\) 件のマッチ履歴からなるセッション情報 \(S_i = [m_{i,1}, m_{i,2}, \ldots, m_{i,h}]\) を持つ。各マッチ履歴は相手ユーザー \(u_j\) と通話時間 \(y_{ij}\) の組で表される（論文 式 1）。</p>
+    <div class="eq">\[ m_{i,k} = (u_i, u_j, y_{ij}) \]</div>
+    <p>長い通話ほど双方にとって満足度の高いやり取りだったという仮定のもと、論文は通話時間 \(y_{ij}\) を満足度の代理指標に用いる。推薦モデル \(f(\cdot)\) の目標は、プール内の全ペア \((u_i, u_j)\) について予測通話時間 \(\hat{y}_{ij} = f(u_i, u_j)\) を算出し、サービス側のマッチングアルゴリズムへ渡すことである（論文 式 2〜3）。</p>
+    <figure>
+      <img src="assets/fig1_problem.png" alt="左側に一般的なセッションベース推薦として静的アイテム候補プールから Alice と Bob へ同じイヤーマフが推薦される図、右側にリアルタイム相互推薦として時刻ごとにマッチングプールが入れ替わり、Carol の表現が Alice との会話後に変化した状態で Bob とマッチする図。" loading="lazy">
+      <figcaption>図1　一般的なセッションベース推薦とリアルタイム 1 対 1 相互推薦の違い（論文の Figure 1、arXiv 版 CC BY 4.0）。通常の推薦ではアイテムの表現は不変だが、リアルタイム相互推薦では候補プールが時刻ごとに変わり、Carol が Alice と話した直後の変化が Bob とのマッチにも影響する。</figcaption>
+    </figure>
+  </section>
+
+  <section id="async">
+    <div class="kicker">非同期セッション処理</div>
+    <h2>重いセッション埋め込みをマッチング経路から切り離し、埋め込みメモリ経由で非同期に参照する</h2>
+    <p>リアルタイムの 1 対 1 マッチングでは、応答遅延がそのまま待機時間の増加や離脱につながる。しかし、RNN や Transformer でユーザーごとのセッション系列を処理する計算は重く、マッチ要求のたびに同期実行すると推薦パイプライン全体のボトルネックになる。さらにプール内の全ユーザー組 \((u_i, u_j)\) のスコア行列 \(\hat{\mathbf{Y}} \in \mathbb{R}^{n \times n}\) を高速に求める必要がある。</p>
+    <p>CUPID は 2 つの設計でこの制約を解く。第 1 に、ユーザー表現 \(\mathbf{e}_i, \mathbf{e}_j \in \mathbb{R}^d\) の内積にもとづく形式を採用し、最適化した BLAS の単一の行列積で全ペアの予測スコアを一括計算できるようにした（論文 式 4）。第 2 に、処理時間の大部分を占めるセッション埋め込み層 \(f_s\) を同期的なマッチング経路から分離し、前の通話が終わったタイミングで非同期に更新して埋め込みメモリ \(E\) へ格納する（論文の Figure 2）。</p>
+    <ul class="def">
+      <li><strong>非同期のセッション更新</strong>：通話終了を契機に \(f_s\) が最新履歴を処理し、埋め込みメモリ \(E\) のセッション表現 \(\mathbf{e}_i^s\) を上書きする。複数推論のバッチ処理もしやすくなり、スループット向上と計算コスト削減につながる。</li>
+      <li><strong>同期の軽量特徴計算とメモリ参照</strong>：新しいマッチ要求が届くと、計算が軽い静的特徴の埋め込み \(\mathbf{e}_i^u = f_u(X_i)\) を同期計算しつつ、メモリ \(E\) から既存の \(\mathbf{e}_i^s\) を参照して合成する。</li>
+      <li><strong>遅延セッション表現の許容</strong>：更新完了前に次のマッチ要求が来た場合は直前の古い表現（delayed session representation）を使う。論文は実運用での遅延は数秒程度に収まるとしており、遅延を模擬した実験でも精度低下が小さいことを確かめている。</li>
+    </ul>
+    <figure>
+      <img src="assets/fig2_async.png" alt="上段に同期型セッションモデリングとしてマッチ要求のたびに重いセッション埋め込み層を待つため遅延が長くなる流れ、下段に CUPID の非同期型として通話終了時にバックグラウンドで埋め込みメモリを更新し、マッチ要求時はメモリ参照と特徴埋め込みだけで予測層へ進む流れを示す図。" loading="lazy">
+      <figcaption>図2　同期型セッションモデリングと CUPID の非同期型設計の比較（論文の Figure 2、arXiv 版 CC BY 4.0）。図中では概念図として 70% savings in latency と記されており、実環境での計測値は論文 Table V で 90 パーセンタイル −79.7%、99 パーセンタイル −75.9% と報告されている。</figcaption>
+    </figure>
+  </section>
+
+  <section id="architecture">
+    <div class="kicker">全体構造と通話時間予測層</div>
+    <h2>別々の線形射影と指数変換により、類似ユーザーの過大評価を抑えつつロングテールな通話時間分布に合わせる</h2>
+    <p>CUPID は非同期セッション埋め込み層 \(f_s\)、同期ユーザー特徴埋め込み層 \(f_u\)、通話時間予測層 \(f_o\) の 3 層で構成される（論文の Figure 3）。セッション埋め込み層 \(f_s\) はセッション \(S_i\) 内の各マッチ履歴 \(m\)（ユーザー特徴 \(X_i\)、相手の特徴 \(X_j\)、通話時間 \(y_{ij}\)）を Wide&amp;Deep で埋め込み \(\mathbf{e}^m\) へ変換し、因果 Transformer に通して過去の履歴のみに依存する状態列 \([\mathbf{e}_{i,1}^s, \ldots, \mathbf{e}_{i,h}^s]\) を作る。一方、特徴埋め込み層 \(f_u\) は静的特徴やマッチ統計 \(X_i\) を Wide&amp;Deep で処理して \(\mathbf{e}_i^u = f_u(X_i)\) を出力する。</p>
+    <p>予測層 \(f_o\) ではまず各ユーザーのセッション表現と特徴表現を足し合わせた \(\mathbf{e}_i = \mathbf{e}_i^s + \mathbf{e}_i^u\) と \(\mathbf{e}_j = \mathbf{e}_j^s + \mathbf{e}_j^u\) を作る（論文 式 6）。ここで単純な内積 \(\mathbf{e}_i \cdot \mathbf{e}_j\) をとると、プロフィールの似たユーザー同士の通話時間を過大評価しやすい（相互推薦では似た者同士の推薦が必ずしも最適とは限らない）。そこで、2 人のユーザー表現をそれぞれ別の学習可能な線形変換で異なる潜在空間へ射影してから内積をとる（論文 式 7〜8）。</p>
+    <div class="eq">\[ \bar{\mathbf{e}}_i = \mathbf{W}_1 \mathbf{e}_i + \mathbf{b}_1, \qquad \bar{\mathbf{e}}_j = \mathbf{W}_2 \mathbf{e}_j + \mathbf{b}_2 \]</div>
+    <p>さらに、実際の通話時間はロングテール分布に従うのに対し、内積をそのまま MSE で学習すると予測分布が正規分布に近づいて実分布からずれる（論文の Figure 4）。論文は内積の線形変換に指数変換（Exponential Transformation）を適用し、小さな計算負荷でロングテール分布へ適合させた（論文 式 9）。損失関数には対数スケールした通話時間（ミリ秒単位）に対する MSE を用いる（論文 式 5 および IV-A 節）。</p>
+    <div class="eq">\[ \hat{y}_{ij} = f_o(\mathbf{e}_i, \mathbf{e}_j) = \exp\bigl(w (\bar{\mathbf{e}}_i \cdot \bar{\mathbf{e}}_j) + b\bigr) \]</div>
+    <figure>
+      <img src="assets/fig3_arch.png" alt="ユーザー特徴 X_i を Wide&amp;Deep の特徴埋め込み層 f_u で e_i^u にし、セッション情報 S_i の各履歴を Wide&amp;Deep と因果 Transformer の非同期セッション埋め込み層 f_s で処理して埋め込みメモリ E に格納し、合成した e_i と e_j を別々の Linear 層と Exponential Transformation からなる予測層 f_o に通す全体アーキテクチャ図。" loading="lazy">
+      <figcaption>図3　CUPID の全体アーキテクチャ（論文の Figure 3、arXiv 版 CC BY 4.0）。なお論文の Figure 3 右上の出力記号は \(\hat{h}_{ij}\) と印字されているが、本文の式 9 では予測通話時間を \(\hat{y}_{ij}\) としている。</figcaption>
+    </figure>
+  </section>
+
+  <section id="training">
+    <div class="kicker">2 段階学習</div>
+    <h2>埋め込み層と予測層の学習を 2 段階に分けることで、因果 Transformer の推論回数を数百倍規模で削減する</h2>
+    <p>相互推薦の学習では 1 件のマッチ \((u_i, u_j, y_{ij})\) に対してユーザー \(u_i\) と相手 \(u_j\) の双方のセッション表現を更新する必要がある。標準的な学習で全マッチ履歴 \(|\mathcal{D}|\) に対して \(N\) エポックぶん両者の因果 Transformer を実行すると、合計 \(2N|\mathcal{D}|\) 回の Transformer 推論が発生する。論文はさらに、両者の系列間でクロスアテンションを素朴に組めば理論上 \(O(|S|^4)\) に膨らむ点も指摘し、大規模データでの学習を可能にする 2 段階学習（Two-Phase Training、論文 Algorithm 1）を導入した。</p>
+    <ul class="def">
+      <li><strong>Phase 1（埋め込み層の学習）</strong>：相手側のセッション情報 \(S_j\) を使わず、補助の特徴埋め込み層 \(\tilde{f}_u\) による \(\tilde{\mathbf{e}}_{j,k}^u = \tilde{f}_u(X_{j,k})\) を相手表現に充てる。入力を \((X_i; S_i, X_j)\) へ絞ることで、ユーザー \(u_i\) ごとに 1 回の順伝播で全履歴 \(k\) の状態 \(\mathbf{e}_{i,k-1}^s\) をまとめて得られ、\(N_1\) エポックの Transformer 推論は \(N_1|\mathcal{D}|/\overline{|S|}\) 回に減る（論文 式 10）。</li>
+      <li><strong>Phase 2（予測層の学習）</strong>：補助層 \(\tilde{f}_u\) を外し、学習済みの \(f_u, f_s\) を凍結して全ユーザーの埋め込みを事前に抽出する。そのうえで両者のセッション表現を入れた \((X_i; S_i, X_j; S_j)\) で予測層 \(f_o\) だけを学習する（論文 式 11）。事前抽出の Transformer 推論はエポック数 \(N_2\) によらず \(2|\mathcal{D}|/\overline{|S|}\) 回で済む。</li>
+    </ul>
+    <div class="eq">\[ \mathcal{L}_{\mathrm{MSE}}^{\text{Phase 1}} = \frac{1}{|\mathcal{D}|}\sum_{u_i \in \mathcal{U}} \sum_{m_k \in S_i} \Bigl(f_o\bigl(\mathbf{e}_{i,k}^u + \mathbf{e}_{i,k-1}^s,\, \tilde{\mathbf{e}}_{j,k}^u\bigr) - y_{ij,k}\Bigr)^2 \]</div>
+    <div class="eq">\[ \mathcal{L}_{\mathrm{MSE}}^{\text{Phase 2}} = \frac{1}{|\mathcal{D}|}\sum_{u_i \in \mathcal{U}} \sum_{m_k \in S_i} \Bigl(f_o\bigl(\mathbf{e}_{i,k}^u + \mathbf{e}_{i,k-1}^s,\, \mathbf{e}_{j,k}^u + \mathbf{e}_{j,k-1}^s\bigr) - y_{ij,k}\Bigr)^2 \]</div>
+
+    <div class="tblwrap narrow">
+    <table class="tbl">
+      <thead>
+        <tr><th>学習方法・段階</th><th>因果 Transformer の推論回数</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>2 段階学習なし（標準学習）</td><td class="A">\(2N|\mathcal{D}|\)</td></tr>
+        <tr><td>2 段階学習：Phase 1（\(N_1\) エポック）</td><td>\(N_1 |\mathcal{D}| / \overline{|S|}\)</td></tr>
+        <tr><td>2 段階学習：Phase 2（\(N_2\) に依存せず事前抽出のみ）</td><td>\(2 |\mathcal{D}| / \overline{|S|}\)</td></tr>
+        <tr class="sep"><td>2 段階学習の合計</td><td class="B">\((N_1 + 2)|\mathcal{D}| / \overline{|S|}\)</td></tr>
+        <tr><td>削減倍率（標準学習 ÷ 2 段階学習）</td><td class="B">\(2N\overline{|S|} / (N_1 + 2)\)</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="src">表1　2 段階学習の有無による因果 Transformer の推論回数比較（論文 Table I）。\(|\mathcal{D}|\) は全マッチ履歴数、\(\overline{|S|}\) はユーザー 1 人あたりの平均セッション長。論文は \(N = N_1 = 10,\; \overline{|S|} = 128\) の例で 213 倍の削減を示している。</p>
+
+    <div class="lab" id="complexity-lab" aria-label="2 段階学習による Transformer 推論回数の削減倍率を計算する模式図">
+      <div class="ctrl">
+        <label>
+          <span class="row"><span>標準学習のエポック数 \(N\)</span><output id="out-n">10</output></span>
+          <input type="range" id="in-n" min="2" max="30" step="1" value="10">
+        </label>
+        <label>
+          <span class="row"><span>Phase 1 のエポック数 \(N_1\)</span><output id="out-n1">10</output></span>
+          <input type="range" id="in-n1" min="2" max="30" step="1" value="10">
+        </label>
+        <label>
+          <span class="row"><span>Phase 2 のエポック数 \(N_2\)</span><output id="out-n2">10</output></span>
+          <input type="range" id="in-n2" min="1" max="30" step="1" value="10">
+        </label>
+        <label>
+          <span class="row"><span>平均セッション長 \(\overline{|S|}\)</span><output id="out-s">128</output></span>
+          <input type="range" id="in-s" min="8" max="256" step="4" value="128">
+        </label>
+        <div class="formula" id="lab-formula">2N·|S| / (N1 + 2) = 213.3×</div>
+      </div>
+      <div class="lab-out">
+        <div class="lab-hero">
+          <span class="lbl">因果 Transformer 推論の削減倍率</span>
+          <span class="val" id="lab-factor">213.3 倍</span>
+        </div>
+        <div class="bar-group">
+          <div class="bar-row">
+            <div class="bar-head"><b>標準学習（\(2N|\mathcal{D}|\)）</b><span id="lab-std">20.000 × |D|</span></div>
+            <div class="bar-track"><div class="bar-fill-a" style="width:100%"></div></div>
+          </div>
+          <div class="bar-row">
+            <div class="bar-head"><b>2 段階学習（Phase 1 + Phase 2）</b><span id="lab-two">0.094 × |D|</span></div>
+            <div class="bar-track">
+              <div class="bar-fill-b1" id="lab-b1" style="width:2%"></div>
+              <div class="bar-fill-b2" id="lab-b2" style="width:1%"></div>
+            </div>
+          </div>
+          <div class="bar-row">
+            <div class="bar-head"><span>内訳：Phase 1（\(N_1|\mathcal{D}|/\overline{|S|}\)） / Phase 2（\(2|\mathcal{D}|/\overline{|S|}\)）</span><span id="lab-break">0.078 + 0.016 × |D|</span></div>
+          </div>
+        </div>
+      </div>
+      <p class="note" id="lab-note">模式図（論文 Table I の理論式にもとづく計算）。初期値 \(N = N_1 = 10,\; \overline{|S|} = 128\) は論文 III-E 節の計算例（213 倍削減）に対応する。Phase 2 のエポック数 \(N_2\) を増やしても、埋め込み層を凍結して事前抽出するため Transformer の推論回数は増えない。</p>
+    </div>
+  </section>
+
+  <section id="offline">
+    <div class="kicker">オフライン評価とアブレーション</div>
+    <h2>Azar の 10 億件規模ログで、更新遅延を模擬した条件を含め CUPID はすべての区分でベースラインを上回る</h2>
+    <p>オフライン評価には Azar で 1 か月間に生成された数百万セッション・10 億件規模のマッチ履歴を用い、末尾 2 日間を検証・テストに充てた。比較対象は Azar で以前使われていた 2 つのモデルである。Wide&amp;Deep は静的特徴（\(\mathbf{e}_i = \mathbf{e}_i^u\)）のみを用い、Wide&amp;Deep-S はそこに直近履歴の平均通話時間などの集約特徴を加えた低遅延ベースラインである。評価指標には対数スケール通話時間（ミリ秒）の MSE と、所定閾値を超える質の高いマッチを判別する AUROC を用いた。</p>
+    <p>テスト対象は学習データに履歴がない新規ユーザー（cold-start）の有無で区分され、内訳は Warm-Warm が 58.1%、Warm-Cold が 35.5%、Cold-Cold が 6.3% である。全体（Entire）および 3 区分のすべてで、CUPID は MSE・AUROC ともに Wide&amp;Deep と Wide&amp;Deep-S を上回った（論文の Figure 5）。</p>
+    <figure>
+      <div class="figpair">
+        <img src="assets/fig5_offline_mse.png" alt="Entire、Warm-Warm、Warm-Cold、Cold-Cold の 4 区分で MSE（低いほど良い）を比較した棒グラフ。全区分で Wide&amp;Deep、Wide&amp;Deep-S、CUPID の順に MSE が低下し、特に Cold-Cold で差が大きい。" loading="lazy">
+        <img src="assets/fig5_offline_auroc.png" alt="Entire、Warm-Warm、Warm-Cold、Cold-Cold の 4 区分で AUROC（高いほど良い）を比較した棒グラフ。全区分で Wide&amp;Deep、Wide&amp;Deep-S、CUPID の順に AUROC が向上し、特に Cold-Cold で改善幅が大きい。" loading="lazy">
+      </div>
+      <figcaption>図4　Azar 実データでのオフライン評価結果（論文の Figure 5、arXiv 版 CC BY 4.0）。左が MSE（低いほど良い）、右が AUROC（高いほど良い）。学習データに過去履歴がない Cold-Cold 区分でも、現在のセッション履歴を使う CUPID がベースライン 2 手法を上回る。</figcaption>
+    </figure>
+
+    <p>非同期更新では直前の通話が反映される前に次のマッチ要求が来る場合がある。そこで時刻 \(t - t'\) 時点の古いセッション表現を使うシミュレーションを \(t' = 2000\text{ms}\) から \(16000\text{ms}\) まで行ったところ、遅延が伸びるにつれてわずかに精度が下がるものの、16 秒遅れた条件でも全区分で Wide&amp;Deep-S を大きく上回った（表 2）。</p>
+    <div class="tblwrap">
+    <table class="tbl">
+      <thead>
+        <tr>
+          <th rowspan="2">手法</th>
+          <th rowspan="2">遅延 \(t'\)</th>
+          <th colspan="2">Entire Match</th>
+          <th colspan="2">Warm-Warm</th>
+          <th colspan="2">Warm-Cold</th>
+          <th colspan="2">Cold-Cold</th>
+        </tr>
+        <tr>
+          <th>MSE (↓)</th><th>AUROC (↑)</th>
+          <th>MSE (↓)</th><th>AUROC (↑)</th>
+          <th>MSE (↓)</th><th>AUROC (↑)</th>
+          <th>MSE (↓)</th><th>AUROC (↑)</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td>CUPID</td><td>なし（-）</td><td class="B">0.3968</td><td class="B">0.8635</td><td class="B">0.3815</td><td class="B">0.8735</td><td class="B">0.4094</td><td class="B">0.8564</td><td class="B">0.4214</td><td class="B">0.8409</td></tr>
+        <tr><td>CUPID</td><td>2000ms</td><td>0.3989</td><td>0.8616</td><td>0.3834</td><td>0.8719</td><td>0.4117</td><td>0.8541</td><td>0.4239</td><td>0.8389</td></tr>
+        <tr><td>CUPID</td><td>4000ms</td><td>0.3990</td><td>0.8616</td><td>0.3834</td><td>0.8719</td><td>0.4118</td><td>0.8540</td><td>0.4239</td><td>0.8389</td></tr>
+        <tr><td>CUPID</td><td>8000ms</td><td>0.3993</td><td>0.8614</td><td>0.3837</td><td>0.8717</td><td>0.4121</td><td>0.8538</td><td>0.4242</td><td>0.8386</td></tr>
+        <tr><td>CUPID</td><td>16000ms</td><td>0.4004</td><td>0.8605</td><td>0.3848</td><td>0.8710</td><td>0.4132</td><td>0.8528</td><td>0.4254</td><td>0.8375</td></tr>
+        <tr class="sep"><td>Wide&amp;Deep-S</td><td>-</td><td class="A">0.4197</td><td class="A">0.8497</td><td class="A">0.3996</td><td class="A">0.8655</td><td class="A">0.4359</td><td class="A">0.8375</td><td class="A">0.4539</td><td class="A">0.8136</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="src">表2　遅延セッション表現のシミュレーション結果（論文 Table III）。16 秒の更新遅延があっても Wide&amp;Deep-S より明確に良い MSE・AUROC を維持する。</p>
+
+    <p>構成要素を 1 つずつ除くアブレーション実験では、セッション表現 \(\mathbf{e}^s\)、2 段階学習の Phase 2（SP）、指数変換（ET）のいずれを外しても性能が低下した（表 3）。特に Phase 2 を省くと、相手側のセッション表現を学習に活かせなくなるため Entire MSE が 0.3948 から 0.4271 へ、Cold-Cold AUROC が 0.8431 から 0.7995 へ大きく悪化した。</p>
+    <div class="tblwrap">
+    <table class="tbl">
+      <thead>
+        <tr>
+          <th rowspan="2">構成（\(\mathbf{e}^s\) / SP / ET）</th>
+          <th colspan="2">Entire Match</th>
+          <th colspan="2">Warm-Warm</th>
+          <th colspan="2">Warm-Cold</th>
+          <th colspan="2">Cold-Cold</th>
+        </tr>
+        <tr>
+          <th>MSE (↓)</th><th>AUROC (↑)</th>
+          <th>MSE (↓)</th><th>AUROC (↑)</th>
+          <th>MSE (↓)</th><th>AUROC (↑)</th>
+          <th>MSE (↓)</th><th>AUROC (↑)</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td>\(\mathbf{e}^s\) なし（✗ / ✓ / ✓）</td><td>0.4197</td><td>0.8497</td><td>0.3996</td><td>0.8655</td><td>0.4359</td><td>0.8375</td><td>0.4539</td><td>0.8136</td></tr>
+        <tr><td>Phase 2 なし（✓ / ✗ / ✓）</td><td class="A">0.4271</td><td class="A">0.8464</td><td class="A">0.4059</td><td class="A">0.8649</td><td class="A">0.4436</td><td class="A">0.8329</td><td class="A">0.4648</td><td class="A">0.7995</td></tr>
+        <tr><td>指数変換なし（✓ / ✓ / ✗）</td><td>0.3996</td><td>0.8615</td><td>0.3845</td><td>0.8712</td><td>0.4121</td><td>0.8545</td><td>0.4239</td><td>0.8394</td></tr>
+        <tr class="sep"><td>CUPID 全体（✓ / ✓ / ✓）</td><td class="B">0.3948</td><td class="B">0.8648</td><td class="B">0.3797</td><td class="B">0.8745</td><td class="B">0.4072</td><td class="B">0.8577</td><td class="B">0.4190</td><td class="B">0.8431</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="src">表3　アブレーション実験の結果（論文 Table IV）。SP は 2 段階学習の第 2 段階、ET は指数変換を示す。なお、遅延なし CUPID の数値が表 2（Entire MSE 0.3968）と表 3（0.3948）でわずかに異なる理由は論文本文に記載されていない。</p>
+  </section>
+
+  <section id="online">
+    <div class="kicker">本番オンライン評価</div>
+    <h2>Azar 本番のスイッチバック実験で通話時間とマッチ品質を伸ばし、応答遅延も 75〜80% 削減した</h2>
+    <p>Azar では全ユーザーが単一のマッチングプールを共有するため、ユーザー単位で独立に群を分ける通常の A/B テストは難しい。そこで論文は時間帯ごとに方策を切り替えるスイッチバック実験（Switchback test）を本番環境で実施し、既存ベースラインの Wide&amp;Deep と比較した（表 4）。</p>
+    <p>すべてのユーザー区分で平均通話時間と所定閾値以上の長時間マッチ比率が増え、短時間マッチ比率は下がった。特に学習データに履歴のない新規ユーザーでも平均通話時間が +5.9%、長時間マッチ比率が +9.7%、短時間マッチ比率が −4.1% 改善しており、セッション内の履歴を使う設計がコールドスタートの改善にも寄与していることが分かる。</p>
+
+    <div class="tblwrap narrow">
+    <table class="tbl">
+      <thead>
+        <tr><th>ユーザー区分</th><th>平均通話時間</th><th>長時間マッチ比率</th><th>短時間マッチ比率</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>全ユーザー（All users）</td><td class="B">+6.8%</td><td class="B">+12.6%</td><td class="B">−2.4%</td></tr>
+        <tr><td>既存ユーザー（Warm-start）</td><td class="B">+6.8%</td><td class="B">+12.9%</td><td class="B">−2.3%</td></tr>
+        <tr><td>新規ユーザー（Cold-start）</td><td class="B">+5.9%</td><td class="B">+9.7%</td><td class="B">−4.1%</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="src">表4　Azar 本番環境でのオンライン評価結果（論文 Table II）。既存ベースライン Wide&amp;Deep に対する CUPID の相対変化を示す。実験期間・標本数・統計的有意性検定の値は論文に記載されていない。</p>
+
+    <p>あわせて Azar 本番シナリオで応答遅延を計測した結果が表 5 である。セッション表現 \(\mathbf{e}^s\) をマッチング経路内で同期計算すると 90 パーセンタイルで 236ms、99 パーセンタイルで 290ms を要するのに対し、CUPID の非同期実装はそれぞれ 48ms（−79.7%）、70ms（−75.9%）まで抑えた。</p>
+
+    <div class="tblwrap narrow">
+    <table class="tbl">
+      <thead>
+        <tr><th>構成要素・実装</th><th>90 パーセンタイル</th><th>99 パーセンタイル</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>ユーザー特徴表現 \(\mathbf{e}^u\)</td><td>9ms</td><td>17ms</td></tr>
+        <tr><td>セッション表現 \(\mathbf{e}^s\)</td><td>236ms</td><td>290ms</td></tr>
+        <tr class="sep"><td>同期実装（Synchronous）</td><td class="A">236ms</td><td class="A">290ms</td></tr>
+        <tr><td>CUPID（非同期実装）</td><td class="B">48ms（−79.7%）</td><td class="B">70ms（−75.9%）</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="src">表5　Azar 本番環境での応答遅延の比較（論文 Table V）。</p>
+
+    <figure>
+      <svg class="fig" viewBox="0 0 880 260" role="img" aria-label="論文 Table V の応答遅延を横棒グラフで比較した図。90パーセンタイルは同期実装 236ms に対し CUPID 48ms（−79.7%）、99パーセンタイルは同期実装 290ms に対し CUPID 70ms（−75.9%）。参考として特徴表現 e^u は 9ms と 17ms。">
+        <text x="20" y="28" font-size="15" font-weight="650" fill="#16202E">Azar 本番での応答遅延の比較（論文 Table V、ミリ秒・低いほど良い）</text>
+        <!-- scale: x(ms) = 240 + ms * 1.85 -> 0=240, 100=425, 200=610, 300=795 -->
+        <line x1="240" y1="48" x2="240" y2="216" stroke="#16202E" stroke-width="1.4"/>
+        <line x1="425" y1="48" x2="425" y2="216" stroke="#D9DEE6" stroke-dasharray="4 4"/>
+        <line x1="610" y1="48" x2="610" y2="216" stroke="#D9DEE6" stroke-dasharray="4 4"/>
+        <line x1="795" y1="48" x2="795" y2="216" stroke="#D9DEE6" stroke-dasharray="4 4"/>
+        <text x="240" y="238" font-size="13" fill="#5B6676" text-anchor="middle">0ms</text>
+        <text x="425" y="238" font-size="13" fill="#5B6676" text-anchor="middle">100ms</text>
+        <text x="610" y="238" font-size="13" fill="#5B6676" text-anchor="middle">200ms</text>
+        <text x="795" y="238" font-size="13" fill="#5B6676" text-anchor="middle">300ms</text>
+
+        <!-- 90th percentile -->
+        <text x="226" y="76" font-size="13.5" font-weight="600" fill="#16202E" text-anchor="end">90p：同期実装</text>
+        <rect x="240" y="59" width="436.6" height="22" rx="4" fill="#C2410C" fill-opacity="0.88"/>
+        <text x="686" y="76" font-size="13.5" font-weight="650" fill="#C2410C">236ms</text>
+
+        <text x="226" y="109" font-size="13.5" font-weight="600" fill="#16202E" text-anchor="end">90p：CUPID（非同期）</text>
+        <rect x="240" y="92" width="88.8" height="22" rx="4" fill="#1D4ED8"/>
+        <text x="338" y="109" font-size="13.5" font-weight="650" fill="#1D4ED8">48ms（−79.7%）</text>
+
+        <line x1="28" y1="128" x2="852" y2="128" stroke="#EEF0F3"/>
+
+        <!-- 99th percentile -->
+        <text x="226" y="156" font-size="13.5" font-weight="600" fill="#16202E" text-anchor="end">99p：同期実装</text>
+        <rect x="240" y="139" width="536.5" height="22" rx="4" fill="#C2410C" fill-opacity="0.88"/>
+        <text x="786" y="156" font-size="13.5" font-weight="650" fill="#C2410C">290ms</text>
+
+        <text x="226" y="189" font-size="13.5" font-weight="600" fill="#16202E" text-anchor="end">99p：CUPID（非同期）</text>
+        <rect x="240" y="172" width="129.5" height="22" rx="4" fill="#1D4ED8"/>
+        <text x="379" y="189" font-size="13.5" font-weight="650" fill="#1D4ED8">70ms（−75.9%）</text>
+      </svg>
+      <figcaption>図5　論文 Table V の数値から作図したオンライン応答遅延の比較。ユーザー特徴表現 \(\mathbf{e}^u\) 単独は 90p で 9ms・99p で 17ms であり、同期実装ではセッション表現 \(\mathbf{e}^s\) の計算時間がそのまま全体の遅延を支配していた。</figcaption>
+    </figure>
+  </section>
+
+  <section id="position">
+    <div class="kicker">位置づけと課題</div>
+    <h2>二面市場の系列推薦をリアルタイム 1 対 1 マッチングの低遅延制約へ持ち込んだ実システム事例である</h2>
+    <p>従来の相互推薦研究はオンラインデート（Neve・Palomares 2019、Tu ら 2014 など）や求人推薦（DPGNN など）を中心に進められてきた。論文は候補が動的に現れて消えるリアルタイム環境へ焦点を移している。二面市場の行動系列を扱う先行研究として Zheng ら（2023）の ReSeq があるが、論文は V 節で ReSeq がリアルタイム 1 対 1 ソーシャルディスカバリーに不可欠な極端な低遅延制約を扱っていない点を違いとして挙げている。また、別々の線形射影で類似ユーザーの過大評価を避ける設計は、ImRec（2020）や DPGNN（2022）で論じられた相互選好の非対称性ともつながっている。</p>
+    <ul class="def">
+      <li><strong>公開されていない詳細と再現性</strong>：Azar のデータセット・コード・モデル詳細（隠れ層サイズや具体的なハイパーパラメータ）、長時間・短時間マッチの閾値、スイッチバック実験の期間や有意性検定の結果は論文本文に記載されていない。</li>
+      <li><strong>マッチング層との分離</strong>：CUPID はペアごとの予測通話時間 \(\hat{y}_{ij}\) を出力するスコア推定に焦点を当てており、プール全体から誰と誰を組ませるマッチングアルゴリズムの詳細はサービス側のビジネスロジックに委ねられている。市場全体の混雑緩和や公平性最適化（<a href="../su-2022/">Su ら 2022</a>、<a href="../tomita-2023/">Tomita ら 2023</a>、<a href="../fair-reciprocal/">Tomita・Yokoyama 2024</a> など）との組み合わせは本論文の範囲外である。</li>
+      <li><strong>倫理的配慮</strong>：論文の Ethical Statement では、プライバシー保護、データセキュリティ、および意図しない差別を防ぐための公平性配慮アルゴリズムの開発と定期監査の必要性に言及している。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@inproceedings{kim2024cupid,
+  title     = {CUPID: A Real-Time Session-Based Reciprocal Recommendation System for a One-on-One Social Discovery Platform},
+  author    = {Kim, Beomsu and Kim, Sangbum and Kim, Minchan and Yi, Joonyoung and Ha, Sungjoo and Lee, Suhyun and Lee, Youngsoo and Yeom, Gihoon and Chang, Buru and Lee, Gihun},
+  booktitle = {2024 IEEE International Conference on Data Mining Workshops (ICDMW)},
+  pages     = {704--713},
+  year      = {2024},
+  doi       = {10.1109/ICDMW65004.2024.00097},
+  eprint    = {2410.18087},
+  archivePrefix = {arXiv}
+}</pre>
+    </div>
+    <p class="src">このページの数式・数値・図版は arXiv 版（arXiv:2410.18087v1、CC BY 4.0）による。IEEE ICDMW 2024 採録版（DMU2 2024 ワークショップ、pp. 704–713、DOI: 10.1109/ICDMW65004.2024.00097）の書誌情報は Crossref で確認したが、採録版 PDF 本文は未確認である。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+
+// ---------- interactive two-phase complexity explorer (Table I formula) ----------
+(function () {
+  var inN = document.getElementById('in-n');
+  var inN1 = document.getElementById('in-n1');
+  var inN2 = document.getElementById('in-n2');
+  var inS = document.getElementById('in-s');
+  var outN = document.getElementById('out-n');
+  var outN1 = document.getElementById('out-n1');
+  var outN2 = document.getElementById('out-n2');
+  var outS = document.getElementById('out-s');
+  var formulaEl = document.getElementById('lab-formula');
+  var factorEl = document.getElementById('lab-factor');
+  var stdEl = document.getElementById('lab-std');
+  var twoEl = document.getElementById('lab-two');
+  var breakEl = document.getElementById('lab-break');
+  var b1El = document.getElementById('lab-b1');
+  var b2El = document.getElementById('lab-b2');
+
+  function update() {
+    var N = parseInt(inN.value, 10);
+    var N1 = parseInt(inN1.value, 10);
+    var N2 = parseInt(inN2.value, 10);
+    var S = parseInt(inS.value, 10);
+    outN.textContent = String(N);
+    outN1.textContent = String(N1);
+    outN2.textContent = String(N2);
+    outS.textContent = String(S);
+
+    var stdCoeff = 2 * N;
+    var p1Coeff = N1 / S;
+    var p2Coeff = 2 / S;
+    var twoCoeff = p1Coeff + p2Coeff;
+    var factor = stdCoeff / twoCoeff;
+
+    formulaEl.textContent = '2·' + N + '·' + S + ' / (' + N1 + ' + 2) = ' + factor.toFixed(1) + '×';
+    factorEl.textContent = factor.toFixed(1) + ' 倍';
+    stdEl.textContent = stdCoeff.toFixed(3) + ' × |D|';
+    twoEl.textContent = twoCoeff.toFixed(3) + ' × |D|';
+    breakEl.textContent = p1Coeff.toFixed(3) + ' + ' + p2Coeff.toFixed(3) + ' × |D|';
+
+    // Ensure tiny fractions remain visible while staying proportional
+    var totalPct = Math.min(100, Math.max(2.5, (twoCoeff / stdCoeff) * 100));
+    var p1Pct = totalPct * (p1Coeff / twoCoeff);
+    var p2Pct = totalPct * (p2Coeff / twoCoeff);
+    b1El.style.width = p1Pct.toFixed(2) + '%';
+    b2El.style.width = p2Pct.toFixed(2) + '%';
+  }
+
+  [inN, inN1, inN2, inS].forEach(function (el) { el.addEventListener('input', update); });
+  update();
+})();
+</script>
+</body>
+</html>

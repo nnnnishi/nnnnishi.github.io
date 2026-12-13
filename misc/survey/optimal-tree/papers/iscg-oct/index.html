@@ -1,0 +1,690 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ISCG-OCT：再帰的プライシングと現在解中心の部分木列生成による最適分類木（論文解説）</title>
+<meta name="description" content="Recursive Pricing and Incumbent Subtree Column Generation for Solving Optimal Classification Trees（Tengmu Hu, Chen Chen, Theodore T. Allen, arXiv:2611.11578）の非公式の解説。Big-M を使わない集合パッキング・分割定式化（MSSF）、再帰的クラス境界による候補しきい値削減、現在解中心の部分木列生成と再帰的動的計画法・階層割当下界による解法をまとめる。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE — Japanese-only unofficial explainer (optimal decision tree survey)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Section: kicker label -> one-sentence claim (h2) -> short prose -> one figure.
+   Colour : two semantic accents only, used consistently in text, maths, figures and the teaser.
+            --a  (orange) = conventional exact baselines and bottlenecks (MIP formulations with
+                         tightly coupled branching/routing, dual-based path column generation,
+                         OOM under exhaustive binarization, pruned extensions)
+            --b  (blue)   = proposed ISCG-OCT framework (MSSF set-packing/partitioning, recursive
+                         class-boundary split reduction, incumbent-centered closed subtree column
+                         generation, recursive DP pricing with hierarchical assignment lower bound)
+   Lang   : Japanese only (unofficial explainer of someone else's paper). data-lang="ja" is fixed;
+            it stays only because ../../../assets/teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(1.85rem, 4.3vw, 2.95rem); font-weight: 650; line-height: 1.12; letter-spacing: -0.022em; max-width: 26ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.2rem; line-height: 1.65; max-width: 40rem; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-ja); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.2rem/1.25 var(--font-ja); }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-ja); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 24em; }
+h2, .lead, .subtitle, .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.55rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 56rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+
+/* ---------- interactive pruning lab ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: minmax(15rem, 19rem) 1fr; gap: 1.6rem; background: var(--paper); }
+.ctrl { display: flex; flex-direction: column; gap: 0.9rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.9rem; font-weight: 600; }
+.ctrl output { font: 600 0.92rem var(--font-mono); color: var(--b); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.labout { font-size: 0.9rem; color: var(--ink); line-height: 1.6; }
+.labout b { color: var(--b); }
+.labcards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.7rem; }
+.labcard { border: 1px solid var(--hair); border-radius: 10px; padding: 0.85rem 0.95rem; display: flex; flex-direction: column; gap: 0.3rem; transition: border-color 0.2s, background 0.2s; }
+.labcard.keep { border-color: var(--b); background: #F8FAFF; }
+.labcard.prune { border-color: var(--a); background: #FFF8F4; }
+.labcard .labname { font-size: 0.86rem; font-weight: 650; color: var(--ink); }
+.labcard .labval { font: 650 1.3rem/1.2 var(--font-mono); color: var(--ink); }
+.labcard.keep .labval { color: var(--b); }
+.labcard.prune .labval { color: var(--a); }
+.labcard .labbadge { display: inline-block; align-self: flex-start; font-size: 0.76rem; font-weight: 650; padding: 0.15rem 0.5rem; border-radius: 999px; }
+.labcard.keep .labbadge { background: var(--b-soft); color: var(--b); }
+.labcard.prune .labbadge { background: var(--a-soft); color: var(--a); }
+.labcard .labsub { font-size: 0.8rem; color: var(--muted); line-height: 1.45; }
+.labnote { font-size: 0.86rem; color: var(--muted); margin-top: 0.65rem; line-height: 1.6; }
+
+/* ---------- results table ---------- */
+.tblwrap { max-width: var(--wide); overflow-x: auto; }
+table.tbl { border-collapse: collapse; font-size: 0.9rem; width: 100%; max-width: var(--wide); }
+table.tbl th, table.tbl td { padding: 0.42rem 0.65rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; white-space: nowrap; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl tr.sub td { background: var(--panel); font-weight: 600; text-align: left; color: var(--muted); font-size: 0.84rem; }
+table.tbl td.A, table.tbl th.A { color: var(--a); font-weight: 600; }
+table.tbl td.B, table.tbl th.B { color: var(--b); font-weight: 600; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; font-family: var(--font-ja); }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .lab { grid-template-columns: 1fr; padding: 1rem; }
+  .labcards { grid-template-columns: 1fr; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← 最適決定木 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">arXiv:2611.11578 · 2026</div>
+  <h1>Recursive Pricing and Incumbent Subtree Column Generation for Solving Optimal Classification Trees</h1>
+  <p class="subtitle">再帰的プライシングと現在解中心の部分木列生成による最適分類木の解法</p>
+
+  <ul class="authors">
+    <li><b>Tengmu Hu</b><span>Supply Chain, Operations, and Technology, Olin Business School, Washington University in St. Louis</span></li>
+    <li><b>Chen Chen</b><span>Integrated Systems Engineering, The Ohio State University</span></li>
+    <li><b>Theodore T. Allen</b><span>Industrial and Systems Engineering, University of Massachusetts Amherst</span></li>
+  </ul>
+
+  <p class="lead">最適分類木（OCT）の厳密最適化は分岐・経路・葉クラス割当てを同時に決める必要があり、<span class="A">従来の混合整数最適化（MIP）や経路ベースの列生成</span>ではデータ数や木の深さが増えると計算負荷が急増する。本論文は Big-M を使わない<span class="B">集合パッキング・分割定式化（MSSF）</span>を導入し、現在解からの目的関数変化量で閉じた部分木列を評価する<span class="B">現在解中心の部分木列生成（ISCG-OCT）</span>と、再帰的動的計画法および階層割当下界によるプライシングを提案した。UCI の 27 データセット（深さ 2〜5）で評価したところ、深さ 2 では 27 データ中 26 データ（約 96%）で候補集合上の最適性を証明し、Thoracic Surgery（深さ 2）では 0.82 秒で解いて比較対象の MIP 手法を大きく上回る高速化を示した。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://arxiv.org/abs/2611.11578">arXiv</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。従来のMIPや経路ベース列生成の計算課題、Big-Mを使わないMSSF定式化と再帰的クラス境界による候補しきい値削減、現在解中心の部分木列生成と再帰的動的計画法・階層割当下界の仕組み、UCI 27データセットでの最適性証明数と実行時間の比較、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">26 / 27 データで最適性証明（D=2）</span><span class="d">深さ 2（制限時間 3,600 秒）で厳密版 ISCG-OCT（U=0%）は Spambase を除く 26 データ（約 96%）でギャップ 0% を達成した。BNP-OCT と OCT は 19 データ、Benders OCT は 24 データだった（候補集合上の最適性）。</span></li>
+    <li><span class="k">0.82 秒 vs 72〜3,600 秒（Thoracic）</span><span class="d">深さ 2 の Thoracic Surgery で ISCG-OCT（U=0%）は 0.82 秒で最適性を証明した。Benders OCT は 72.32 秒、BNP-OCT は 328.28 秒、OCT は 3,600 秒で打ち切りとなり、論文では MIP 手法比でそれぞれ 87 倍以上・390 倍以上・4,390 倍以上の高速化と報告している。</span></li>
+    <li><span class="k">高次元 4 データで OOM を回避</span><span class="d">全二値化すると 6,386〜19,835 個の二値特徴量になる 4 データで STreeD はメモリ超過（OOM）となったが、候補しきい値のみを使う ISCG-OCT（U=0%）は深さ 2 でそのうち 3 データの最適性を証明した。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>最適分類木の厳密解法は分岐と経路の結合により大規模データや深い木で計算時間が膨らむ</h2>
+    <p>CART のような貪欲法はノードごとに局所最適な分岐を順に選ぶため、木全体で大域最適な分類木が得られる保証がない。最適な分類木を求める問題は NP 困難であり（<a href="../hyafil-rivest/">Hyafil &amp; Rivest 1976</a>）、上位ノードの分岐が下位ノードへ到達するデータ集合を変えるため、特徴量・しきい値の選択、データの経路付け、葉のクラス割当てを同時に最適化する必要がある。</p>
+    <p>厳密解法には大きく 3 つの流れがある。<a href="../oct/">OCT</a>、<a href="../binoct/">BinOCT</a>、<a href="../strong-oct/">Benders OCT</a>、BNP-OCT などの<span class="A">混合整数最適化（MIP）</span>は制約を柔軟に書ける一方、データ数や深さが増えると計算時間が大きく伸びる。根から葉への経路を列にする<span class="A">経路ベースの列生成</span>（Firat ら 2020、Patel ら 2024）では、生成した経路の実行可能性検証が難しくプライシングに発見的手法が用いられてきた。一方、<a href="../dl85/">DL8.5</a>、<a href="../murtree/">MurTree</a>、<a href="../streed/">STreeD</a> のような<span class="A">動的計画法（DP）</span>は二値特徴量で高速だが、連続特徴量をすべて二値化すると特徴量数が急増しメモリを圧迫しやすい。</p>
+    <p>本論文は分岐と割当ての整合性を明示する定式化から出発し、LP 双対値ではなく現在の実行可能木を基準にした部分木列生成と、プライシング専用の再帰的動的計画法を組み合わせる枠組み（ISCG-OCT）を構築した。</p>
+  </section>
+
+  <section id="mssf">
+    <div class="kicker">手法 1　MSSF と候補しきい値削減</div>
+    <h2>Big-M の代わりに集合パッキング制約で経路と葉の整合性を表し、再帰的クラス境界で候補しきい値を絞る</h2>
+    <p>最大深さ \(N_D\) の固定二分木において、分岐ノード集合を \(T_B\)、葉ノード集合を \(T_L\) とする。各分岐ノード \(v \in T_B\) では候補分岐 \(q = (i,j) \in \mathcal{Q}^a\)（特徴量 \(j\) と観測値 \(x_{ij}\) のしきい値）を選ぶか、ノードを非活性化する（\(q = 0\)、到達データをすべて右の子へ送る）。観測 \(i\) の葉 \(t\)・クラス \(k\) への割当てを \(z_{ikt} \in \{0,1\}\) とし、符号つき係数 \(c^z_{ik} = -1\)（\(k=y_i\) のとき）または \(+1\)（\(k \neq y_i\) のとき）、\(c^b_{ij} = 1\)、\(c^b_0 = -1\) を用いて目的関数を最小化する。</p>
+    <div class="eq">\[ \min \quad \alpha \sum_{i \in I}\sum_{k \in K}\sum_{t \in T_L} c^z_{ik} z_{ikt} + \beta \sum_{v \in T_B}\sum_{q \in \mathcal{Q}} c^b_q b_{qv} \]</div>
+    <p><span class="B">集合パッキング・分割定式化（MSSF）</span>では、各分岐ノードで 1 つだけ選択する集合分割制約 \(\sum_{q \in \mathcal{Q}} b_{qv} = 1\) と各観測を 1 つの葉・クラスへ割り当てる制約 \(\sum_{k,t} z_{ikt} = 1\) に加え、経路と葉クラスの整合性を Big-M ではなく集合パッキング不等式で表す。分岐 \(q\) で左（右）側へ進めない観測集合を \(S_q^l, S_q^r\)、それを包含する優越候補集合を \(B_q^d = \{q' \in \mathcal{Q}\setminus\{q\} : S_q^d \subseteq S_{q'}^d\}\) とし、各クラスにつき 1 件ずつ不整合な観測を選んだ組 \(C_p^d(t;q) \in \mathcal{C}^d(t;q)\) に対して次を課す（\(P_L(t), P_R(t)\) は葉 \(t\) へ左・右に進む祖先分岐ノード）。</p>
+    <div class="eq">\[ b_{qv} + \sum_{q' \in B_q^d} b_{q'v} + \sum_{(u,k,t) \in C_p^d(t;q)} z_{ukt} \le 1 \qquad (d \in \{l, r\}) \]</div>
+    <p>この制約群と最右葉のクラス整合不等式により、整数実行可能解では経路整合性（補題 1）と各非空葉の単一クラス性（補題 2）がともに保証される。さらに単一特徴量・深さ 1 の拡張 MSSF では、この線形緩和多面体が整数実行可能解の凸包と厳密に一致することが証明されている（定理 1）。</p>
+    <p>連続特徴量のすべての観測値を候補にすると探索空間が広がるため、本論文は前処理として<span class="B">再帰的クラス境界による候補しきい値削減</span>（アルゴリズム 1）を提案している。各部分集合 \(\Omega \subseteq I\) を各特徴量で昇順に並べ、隣接する同値グループ間でクラスが切り替わる前後の値を候補として残し、そのしきい値で分割した左右の子部分集合でも全特徴量について同様に境界を探索する。この削減は深さ 1 の木および子が葉であるすべてのノードで最適性を保つ一方、上位レベルでは最適木を除外し得るため、ISCG-OCT が証明する最適性は削減後の候補しきい値集合 \(\{\mathcal{R}_j\}_{j \in J}\) 上のものになる。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 820 350" role="img" aria-label="左は深さ2の二分木テンプレートにおける分岐ノード、非活性化時の右ルート、葉への経路集合PLとPRの模式図。右は付録A.2の4観測・3特徴量による再帰的クラス境界候補抽出の例。">
+        <!-- Left panel: MSSF tree structure -->
+        <text x="20" y="26" font-size="14.5" font-weight="650" fill="#16202E">(a) MSSF の木構造と非活性化（模式図）</text>
+        <g stroke="#5B6676" stroke-width="1.6" fill="none">
+          <line x1="205" y1="68" x2="110" y2="142"/>
+          <line x1="205" y1="68" x2="300" y2="142"/>
+          <line x1="110" y1="142" x2="62" y2="218"/>
+          <line x1="110" y1="142" x2="158" y2="218"/>
+          <line x1="300" y1="142" x2="252" y2="218" stroke-dasharray="5 4" stroke="#C2410C"/>
+          <line x1="300" y1="142" x2="348" y2="218" stroke="#1D4ED8" stroke-width="2.4"/>
+        </g>
+        <g font-size="11.5" text-anchor="middle">
+          <text x="142" y="96" fill="#5B6676">x_j ≤ s</text>
+          <text x="268" y="96" fill="#5B6676">x_j &gt; s</text>
+          <text x="234" y="182" fill="#C2410C">到達なし</text>
+          <text x="366" y="182" fill="#1D4ED8" font-weight="600">全データ右へ</text>
+        </g>
+        <!-- Branch nodes -->
+        <circle cx="205" cy="68" r="19" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="2"/>
+        <text x="205" y="73" font-size="13.5" font-weight="700" fill="#1D4ED8" text-anchor="middle">v₁</text>
+        <circle cx="110" cy="142" r="19" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="2"/>
+        <text x="110" y="147" font-size="13.5" font-weight="700" fill="#1D4ED8" text-anchor="middle">v₂</text>
+        <circle cx="300" cy="142" r="19" fill="#FCEBDF" stroke="#C2410C" stroke-width="2"/>
+        <text x="300" y="147" font-size="13.5" font-weight="700" fill="#C2410C" text-anchor="middle">v₃</text>
+        <text x="325" y="138" font-size="11" font-weight="600" fill="#C2410C" text-anchor="start">非活性</text>
+        <text x="325" y="152" font-size="11" font-weight="600" fill="#C2410C" text-anchor="start">b₀,v₃=1</text>
+        <!-- Leaves -->
+        <g fill="#fff" stroke="#16202E" stroke-width="1.5">
+          <rect x="40" y="206" width="44" height="26" rx="5"/>
+          <rect x="136" y="206" width="44" height="26" rx="5"/>
+          <rect x="230" y="206" width="44" height="26" rx="5" stroke-dasharray="4 3" stroke="#94A3B8"/>
+          <rect x="326" y="206" width="44" height="26" rx="5" stroke="#1D4ED8" fill="#F8FAFF"/>
+        </g>
+        <g font-size="12.5" text-anchor="middle" fill="#16202E">
+          <text x="62" y="224">t₁</text>
+          <text x="158" y="224">t₂</text>
+          <text x="252" y="224" fill="#94A3B8">t₃</text>
+          <text x="348" y="224" fill="#1D4ED8" font-weight="650">t₄</text>
+        </g>
+        <rect x="24" y="254" width="360" height="76" rx="8" fill="#F2F4F7"/>
+        <text x="38" y="276" font-size="12.5" font-weight="650" fill="#16202E">経路集合と集合パッキング制約</text>
+        <text x="38" y="297" font-size="12" fill="#16202E">・例：t₂ は P_L(t₂) = {v₁}、P_R(t₂) = {v₂}</text>
+        <text x="38" y="317" font-size="12" fill="#5B6676">・不整合な割当て組 C_p を 1 つの不等式で同時排除</text>
+
+        <!-- Divider -->
+        <line x1="406" y1="16" x2="406" y2="334" stroke="#D9DEE6" stroke-width="1"/>
+
+        <!-- Right panel: Class-boundary example (Appendix A.2) -->
+        <text x="426" y="26" font-size="14.5" font-weight="650" fill="#16202E">(b) クラス境界からの候補抽出（付録 A.2 の例）</text>
+        <text x="426" y="48" font-size="12" fill="#5B6676">4 観測（クラス A・B）を各特徴量で並べ、クラス切替の前後を抽出</text>
+
+        <!-- Row x1 -->
+        <text x="424" y="84" font-size="13" font-weight="700" fill="#16202E">x₁ 順</text>
+        <g font-size="11.5" text-anchor="middle">
+          <rect x="470" y="64" width="56" height="30" rx="5" fill="#E7EEFC" stroke="#1D4ED8"/><text x="498" y="84" fill="#16202E">i₁(A): 1</text>
+          <rect x="534" y="64" width="56" height="30" rx="5" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="2"/><text x="562" y="84" fill="#1D4ED8" font-weight="700">i₃(A): 2</text>
+          <line x1="597" y1="58" x2="597" y2="100" stroke="#C2410C" stroke-width="2" stroke-dasharray="3 2"/>
+          <rect x="604" y="64" width="56" height="30" rx="5" fill="#FCEBDF" stroke="#C2410C" stroke-width="2"/><text x="632" y="84" fill="#C2410C" font-weight="700">i₂(B): 3</text>
+          <rect x="668" y="64" width="56" height="30" rx="5" fill="#FCEBDF" stroke="#C2410C"/><text x="696" y="84" fill="#16202E">i₄(B): 4</text>
+        </g>
+        <text x="734" y="84" font-size="12" font-weight="650" fill="#1D4ED8">→ {2, 3}</text>
+
+        <!-- Row x2 -->
+        <text x="424" y="144" font-size="13" font-weight="700" fill="#16202E">x₂ 順</text>
+        <g font-size="11.5" text-anchor="middle">
+          <rect x="470" y="124" width="56" height="30" rx="5" fill="#FCEBDF" stroke="#C2410C"/><text x="498" y="144" fill="#16202E">i₂(B): 2</text>
+          <rect x="534" y="124" width="56" height="30" rx="5" fill="#FCEBDF" stroke="#C2410C" stroke-width="2"/><text x="562" y="144" fill="#C2410C" font-weight="700">i₄(B): 5</text>
+          <line x1="597" y1="118" x2="597" y2="160" stroke="#C2410C" stroke-width="2" stroke-dasharray="3 2"/>
+          <rect x="604" y="124" width="56" height="30" rx="5" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="2"/><text x="632" y="144" fill="#1D4ED8" font-weight="700">i₃(A): 6</text>
+          <rect x="668" y="124" width="56" height="30" rx="5" fill="#E7EEFC" stroke="#1D4ED8"/><text x="696" y="144" fill="#16202E">i₁(A): 8</text>
+        </g>
+        <text x="734" y="144" font-size="12" font-weight="650" fill="#1D4ED8">→ {5, 6}</text>
+
+        <!-- Row x3 -->
+        <text x="424" y="204" font-size="13" font-weight="700" fill="#16202E">x₃ 順</text>
+        <g font-size="11.5" text-anchor="middle">
+          <rect x="470" y="184" width="56" height="30" rx="5" fill="#FCEBDF" stroke="#C2410C" stroke-width="2"/><text x="498" y="204" fill="#C2410C" font-weight="700">i₄(B): 1</text>
+          <line x1="530" y1="178" x2="530" y2="220" stroke="#C2410C" stroke-width="2" stroke-dasharray="3 2"/>
+          <rect x="534" y="184" width="56" height="30" rx="5" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="2"/><text x="562" y="204" fill="#1D4ED8" font-weight="700">i₁(A): 3</text>
+          <rect x="604" y="184" width="56" height="30" rx="5" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="2"/><text x="632" y="204" fill="#1D4ED8" font-weight="700">i₃(A): 4</text>
+          <line x1="664" y1="178" x2="664" y2="220" stroke="#C2410C" stroke-width="2" stroke-dasharray="3 2"/>
+          <rect x="668" y="184" width="56" height="30" rx="5" fill="#FCEBDF" stroke="#C2410C"/><text x="696" y="204" fill="#5B6676">i₂(B): 7</text>
+        </g>
+        <text x="734" y="204" font-size="12" font-weight="650" fill="#1D4ED8">→ {1,3,4}</text>
+
+        <!-- Note box -->
+        <rect x="426" y="242" width="376" height="88" rx="8" fill="#F8FAFF" stroke="#1D4ED8" stroke-width="1.2"/>
+        <text x="440" y="264" font-size="12.5" font-weight="650" fill="#1D4ED8">再帰展開と人工境界値</text>
+        <text x="440" y="285" font-size="12" fill="#16202E">・抽出値ごとに左右の部分集合を作り全特徴量で再探索</text>
+        <text x="440" y="304" font-size="12" fill="#16202E">・最大値（例：x₃=7）は非自明な分割を作らないため除外</text>
+        <text x="440" y="323" font-size="12" fill="#5B6676">・人工境界 min−0.001（非活性相当）と max+0.001 を付加</text>
+      </svg>
+      <figcaption>図1　MSSF における木構造・非活性化の模式図（左）と、論文付録 A.2 の 4 観測によるクラス境界候補抽出の例（右）。</figcaption>
+    </figure>
+  </section>
+
+  <section id="column-generation">
+    <div class="kicker">手法 2　現在解中心の部分木列生成</div>
+    <h2>現在解からの目的関数変化量で閉じた部分木列を評価し、LP 緩和に頼らず整数実行可能解を常に保つ</h2>
+    <p>MSSF の集合パッキング不等式は非空の除外集合ごとに \(|\mathcal{C}^d(t;q)| = |S_q^d|^{|K|}\) 本生じるため、クラス数・候補分岐・深さが増えるとそのまま解くのは現実的でない。そこで本論文は部分木 \(T(v)\) の分岐・非活性化決定と到達観測 \(I_v^*\) の葉割当てをひとまとめにした<span class="B">閉じた実行可能部分木パターン</span> \(p \in \mathcal{P}_v\) を列とし、限定主問題（RMP）で現在解の維持列 \(\lambda_v^0, \lambda_i^0\) と組み合わせる分解を導入した。</p>
+    <p>従来の列生成が LP 緩和の双対変数から被約費用を計算するのに対し、ISCG-OCT は現在の整数実行可能木（初期解は CART）を基準に目的関数を再中心化する。観測の分類とノードの活性・非活性の変化量は次の単純な離散値をとる。</p>
+    <div class="eq">\[ \begin{aligned} \Delta c^z_{ikt} &= \alpha\bigl(c^z_{ik} - c_i^{z,*}\bigr) \in \{-2\alpha, 0, +2\alpha\}, \\ \Delta c^b_{qv} &= \beta\bigl(c^b_q - c_v^{b,*}\bigr) \in \{-2\beta, 0, +2\beta\} \end{aligned} \]</div>
+    <p>再中心化した維持列のみの主問題では最適双対解が一意に \(\pi_v^* = 0, \sigma_i^* = 0\) となるため、部分木パターン \(p\) の被約費用は現在解からの厳密な目的関数変化量 \(\bar C_p = \Delta C_p = C_p - C_p^*\) と一致する（命題 2）。整数主問題で互いに重ならない改善列（\(\Delta C_p < 0\)）を組み合わせて組み立てた木は必ず MSSF 実行可能となり（命題 1）、目的値は単調に改善する。根 \(v = 1\) を対象に厳密プライシングを行って \(\min_{p \in \mathcal{P}_1} \Delta C_p \ge 0\) を確認できれば、現在解より良い整数実行可能木が存在しないことが証明される。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 820 265" role="img" aria-label="従来のLP双対値による経路列生成と、ISCG-OCTの現在解中心の閉じた部分木列生成を対比する模式図。">
+        <!-- Top row: Conventional LP CG -->
+        <rect x="16" y="16" width="788" height="96" rx="10" fill="#FFF8F4" stroke="#C2410C" stroke-width="1.4"/>
+        <text x="32" y="42" font-size="13.5" font-weight="700" fill="#C2410C">従来の経路ベース列生成（LP 双対値依存）</text>
+        <g font-size="12.5" text-anchor="middle">
+          <rect x="34" y="56" width="168" height="42" rx="7" fill="#fff" stroke="#C2410C"/>
+          <text x="118" y="81" fill="#16202E">LP 緩和の主問題</text>
+          <line x1="202" y1="77" x2="246" y2="77" stroke="#C2410C" stroke-width="1.8"/>
+          <polygon points="246,72 256,77 246,82" fill="#C2410C"/>
+          <rect x="256" y="56" width="196" height="42" rx="7" fill="#fff" stroke="#C2410C"/>
+          <text x="354" y="81" fill="#16202E">双対変数 π, σ で被約費用</text>
+          <line x1="452" y1="77" x2="496" y2="77" stroke="#C2410C" stroke-width="1.8"/>
+          <polygon points="496,72 506,77 496,82" fill="#C2410C"/>
+          <rect x="506" y="56" width="280" height="42" rx="7" fill="#FCEBDF" stroke="#C2410C"/>
+          <text x="646" y="81" fill="#C2410C" font-weight="600">経路の整合性検証が難しく発見的解法へ</text>
+        </g>
+
+        <!-- Bottom row: ISCG-OCT -->
+        <rect x="16" y="130" width="788" height="120" rx="10" fill="#F8FAFF" stroke="#1D4ED8" stroke-width="1.6"/>
+        <text x="32" y="156" font-size="13.5" font-weight="700" fill="#1D4ED8">ISCG-OCT（現在解中心の閉じた部分木列生成）</text>
+        <g font-size="12.5" text-anchor="middle">
+          <rect x="34" y="170" width="150" height="58" rx="7" fill="#fff" stroke="#1D4ED8" stroke-width="1.5"/>
+          <text x="109" y="194" fill="#16202E" font-weight="650">整数実行可能な現在解</text>
+          <text x="109" y="214" fill="#5B6676" font-size="11.5">初期解 CART（UB = 0）</text>
+
+          <line x1="184" y1="199" x2="218" y2="199" stroke="#1D4ED8" stroke-width="1.8"/>
+          <polygon points="218,194 228,199 218,204" fill="#1D4ED8"/>
+
+          <rect x="228" y="170" width="165" height="58" rx="7" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.5"/>
+          <text x="310" y="194" fill="#1D4ED8" font-weight="700">再中心化（π*=0, σ*=0）</text>
+          <text x="310" y="214" fill="#16202E" font-size="11.5">被約費用 = 変化量 ΔC_p</text>
+
+          <line x1="393" y1="199" x2="427" y2="199" stroke="#1D4ED8" stroke-width="1.8"/>
+          <polygon points="427,194 437,199 427,204" fill="#1D4ED8"/>
+
+          <rect x="437" y="170" width="168" height="58" rx="7" fill="#fff" stroke="#1D4ED8" stroke-width="1.5"/>
+          <text x="521" y="194" fill="#16202E" font-weight="650">再帰的 DP プライシング</text>
+          <text x="521" y="214" fill="#5B6676" font-size="11.5">ΔC_p &lt; 0 の閉じた部分木列</text>
+
+          <line x1="605" y1="199" x2="639" y2="199" stroke="#1D4ED8" stroke-width="1.8"/>
+          <polygon points="639,194 649,199 639,204" fill="#1D4ED8"/>
+
+          <rect x="649" y="170" width="138" height="58" rx="7" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.5"/>
+          <text x="718" y="194" fill="#1D4ED8" font-weight="700">整数 RMP で組立</text>
+          <text x="718" y="214" fill="#16202E" font-size="11.5">改善なし→最適性証明</text>
+        </g>
+      </svg>
+      <figcaption>図2　従来の経路ベース列生成と ISCG-OCT の構造比較（模式図）。現在解を基準に再中心化するため、常に実行可能な木を保ちながら直接の改善量 ΔC_p でプライシングできる。</figcaption>
+    </figure>
+  </section>
+
+  <section id="dynamic-pricing">
+    <div class="kicker">手法 3　再帰的動的計画法と階層割当下界</div>
+    <h2>分岐を固定すると部分木プライシングが左右に分離でき、階層割当下界で改善不能な部分状態を枝刈りする</h2>
+    <p>部分木プライシングの状態はノードと到達観測の組 \((v, I_v)\) で決まる。ノード \(v\) で分岐 \((i,j)\) または非活性化を固定すると左右の子ノードへ進む観測集合が確定し、残りのプライシング問題は左右の独立した子部分問題に分かれるため、厳密なベルマン方程式が成り立つ。</p>
+    <div class="eq">\[ \begin{aligned} V_v(I_v) = \min \Bigl\{ & \Delta c^b_{0v} + V_{\ell(v)}(\emptyset) + V_{r(v)}(I_v), \\ & \min_{(i,j) \in \mathcal{B}_v(I_v)} \Bigl[\Delta c^b_{ijv} + V_{\ell(v)}\bigl(I^l_{ijv}(I_v)\bigr) + V_{r(v)}\bigl(I^r_{ijv}(I_v)\bigr)\Bigr] \Bigr\} \end{aligned} \]</div>
+    <p><a href="../dl85/">DL8.5</a> や <a href="../murtree/">MurTree</a> が木全体の部分問題を広くキャッシュするのに対し、ISCG-OCT はプライシング対象の部分木に絞って再帰を適用し、現在解が与える基準 \(UB = 0\) を用いて改善が見込めない部分状態を子状態を作る前に枝刈りする。厳密に最小値が確定した状態だけをメモ化し、現在解が更新されると消去する。</p>
+    <p>枝刈りの要となるのが<span class="B">階層割当下界</span> \(L_v^z\) である（アルゴリズム 2）。途中まで分岐を固定したとき、各観測 \(i\) が到達可能な葉集合 \(\mathcal{T}_i\) は必ずある部分木の葉集合 \(T_L(u)\) と一致する（補題 3）。そこで各観測を対応するノード \(u\) に置き、部分木内で使うクラス集合 \(C \subseteq K\) ごとの最小割当コスト \(H_u(C)\) を葉から上向きに集計することで、葉の単一クラス条件を保ったまま割当て部分の厳密な下界 \(L_v^z\) を計算できる（命題 3）。計算量は \(O(|T(v)|4^{N_K} + |I_v|2^{N_K})\) であり、2 クラス分類ではノード数と観測数に線形な \(O(|T(v)| + |I_v|)\) で済む。これに固定済み分岐コスト \(\Delta C_v^B\) と未確定分岐の最小寄与 \(-2\beta|\{w \in U_v : b^*_{0w} = 0\}|\) を足した \(LB_v(I_v)\) が任意の補完に対する妥当な下界となる（命題 4）。</p>
+    <p>部分状態の展開規則は \(LB_v(I_v) < UB - \Gamma(\rho)\)（\(\Gamma(\rho) = \rho N_I \alpha\)、基準実装では \(UB = 0\)）である。\(\rho = 0\)（実験では \(U = 0\%\) と表記）なら厳密プライシングとなり、\(\rho > 0\)（同 \(U = 5\%\)）なら一定以上の改善が見込める状態だけを展開して計算時間を抑える代わりに、厳密な最適性証明は保証しない。</p>
+
+    <div class="lab" id="pruning-lab">
+      <div class="ctrl">
+        <label>
+          <span class="row"><span>改善しきい値パラメータ ρ</span><output id="rho-out">0.00</output></span>
+          <input type="range" id="rho-range" min="0" max="1" step="0.05" value="0">
+        </label>
+        <p class="labout" id="lab-summary"></p>
+        <p class="labnote">付録 C.3 の 8 観測トイデータ（\(\alpha = 1/8, \beta = 0.05\)）に基づく。初期 CART 解（根 \(x_1 \le 2\)、誤分類 4 件、活性分岐 1、\(C^* = -0.05\)）で再中心化すると \(UB = 0\)、しきい値は \(-\Gamma(\rho) = -\rho N_I \alpha = -\rho\) となる。</p>
+      </div>
+      <div>
+        <div class="labcards" id="lab-cards"></div>
+        <p class="labnote" id="lab-detail"></p>
+      </div>
+    </div>
+  </section>
+
+  <section id="experiments">
+    <div class="kicker">実験結果</div>
+    <h2>27 データセットで MIP 手法より多くの最適性証明と高速化を示し、高次元連続データでもメモリ超過を回避した</h2>
+    <p>著者らは UCI Machine Learning Repository の 27 データセット（観測数 100〜12,960、特徴量 4〜72、クラス数 2〜4）を \([0,1]\) に正規化し、70% 学習・30% テストに分割して深さ \(D = 2, 3, 4, 5\)、制限時間 3,600 秒、重み \(\alpha = 0.99, \beta = 0.01\) で評価した。比較対象は Gurobi 12.0.3 で解く MIP 手法（<a href="../oct/">OCT</a>、<a href="../strong-oct/">Benders OCT</a>、BNP-OCT）と、動的計画法ベースの <a href="../streed/">STreeD</a> である。ISCG-OCT は C++17 で実装し CART を初期解に用いた。なお STreeD は別の 70/30 分割で実行されており参考値として報告されている。</p>
+    <p>最適性ギャップ 0% を達成したデータ数は、深さ 2 で厳密版 ISCG-OCT（\(U = 0\%\)）が 27 件中 26 件（約 96%、残る Spambase もギャップ 14%）と最も多く、Benders OCT は 24 件、STreeD は 23 件（約 85%）、BNP-OCT と OCT は各 19 件だった。深さ 3・4・5 でも ISCG \(U = 0\%\) はそれぞれ 17 件（約 63%）・11 件（約 41%）・12 件（約 44%）で 0% ギャップに到達し、すべての MIP 手法（Benders OCT は 15・8・6 件、BNP-OCT と OCT は 4・4・1 件）を上回った。一方 STreeD は深さ 3〜5 で 21・15・13 件の最適性を証明したが、全二値化で 6,386〜19,835 個の二値特徴量が生じる 4 データ（Spambase、Breast Cancer Wisconsin、Biodeg、Ozone Level Detection）ではすべての深さでメモリ超過（OOM）となった。ISCG \(U = 0\%\) は深さ 2 でこの 4 件のうち 3 件の最適性を証明している。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 820 330" role="img" aria-label="深さ2から5までの各深さで最適性ギャップ0%を達成したデータセット数（全27データ中）の比較棒グラフ。ISCG U=0%は26, 17, 11, 12件で全深さにおいてOCT、BNP-OCT、Benders OCTを上回る。STreeDは23, 21, 15, 13件だが4データでメモリ超過。">
+        <text x="20" y="26" font-size="14.5" font-weight="650" fill="#16202E">深さ別の最適性ギャップ 0% 達成数（全 27 データセット、制限時間 3,600 秒）</text>
+        <!-- Legend -->
+        <g font-size="12">
+          <rect x="20" y="42" width="12" height="12" rx="2" fill="#E5A989"/><text x="37" y="52" fill="#5B6676">OCT / BNP-OCT（同数）</text>
+          <rect x="195" y="42" width="12" height="12" rx="2" fill="#C2410C"/><text x="212" y="52" fill="#5B6676">Benders OCT</text>
+          <rect x="315" y="42" width="12" height="12" rx="2" fill="#1D4ED8"/><text x="332" y="52" fill="#1D4ED8" font-weight="650">ISCG-OCT (U=0%)</text>
+          <rect x="468" y="42" width="12" height="12" rx="2" fill="#64748B"/><text x="485" y="52" fill="#5B6676">STreeD（参考・別分割、4 件 OOM）</text>
+        </g>
+
+        <!-- Y axis & grid: y=275 is 0, y=80 is 27 -> scale = 195 / 27 = 7.222 px per dataset -->
+        <g stroke="#E5E7EB" stroke-width="1">
+          <line x1="58" y1="275" x2="795" y2="275" stroke="#16202E"/>
+          <line x1="58" y1="203" x2="795" y2="203" stroke-dasharray="4 3"/>
+          <line x1="58" y1="131" x2="795" y2="131" stroke-dasharray="4 3"/>
+          <line x1="58" y1="80" x2="795" y2="80" stroke-dasharray="4 3"/>
+        </g>
+        <g font-size="11.5" fill="#5B6676" text-anchor="end">
+          <text x="50" y="279">0</text>
+          <text x="50" y="207">10</text>
+          <text x="50" y="135">20</text>
+          <text x="50" y="84">27</text>
+        </g>
+
+        <!-- D=2: center ~150; bars at x=84, 118, 152, 186 (width 28) -->
+        <!-- OCT/BNP: 19 -> h=137.2, y=137.8; Benders: 24 -> h=173.3, y=101.7; ISCG: 26 -> h=187.8, y=87.2; STreeD: 23 -> h=166.1, y=108.9 -->
+        <g>
+          <rect x="84" y="138" width="28" height="137" rx="3" fill="#E5A989"/>
+          <text x="98" y="132" font-size="11.5" text-anchor="middle" fill="#5B6676">19</text>
+          <rect x="118" y="102" width="28" height="173" rx="3" fill="#C2410C"/>
+          <text x="132" y="96" font-size="11.5" text-anchor="middle" fill="#C2410C" font-weight="600">24</text>
+          <rect x="152" y="87" width="28" height="188" rx="3" fill="#1D4ED8"/>
+          <text x="166" y="81" font-size="12" text-anchor="middle" fill="#1D4ED8" font-weight="700">26</text>
+          <rect x="186" y="109" width="28" height="166" rx="3" fill="#64748B"/>
+          <text x="200" y="103" font-size="11.5" text-anchor="middle" fill="#64748B">23</text>
+          <text x="149" y="298" font-size="13" font-weight="650" text-anchor="middle" fill="#16202E">D = 2</text>
+        </g>
+
+        <!-- D=3: x=268, 302, 336, 370 -->
+        <!-- OCT/BNP: 4 -> h=28.9, y=246.1; Benders: 15 -> h=108.3, y=166.7; ISCG: 17 -> h=122.8, y=152.2; STreeD: 21 -> h=151.7, y=123.3 -->
+        <g>
+          <rect x="268" y="246" width="28" height="29" rx="3" fill="#E5A989"/>
+          <text x="282" y="240" font-size="11.5" text-anchor="middle" fill="#5B6676">4</text>
+          <rect x="302" y="167" width="28" height="108" rx="3" fill="#C2410C"/>
+          <text x="316" y="161" font-size="11.5" text-anchor="middle" fill="#C2410C" font-weight="600">15</text>
+          <rect x="336" y="152" width="28" height="123" rx="3" fill="#1D4ED8"/>
+          <text x="350" y="146" font-size="12" text-anchor="middle" fill="#1D4ED8" font-weight="700">17</text>
+          <rect x="370" y="123" width="28" height="152" rx="3" fill="#64748B"/>
+          <text x="384" y="117" font-size="11.5" text-anchor="middle" fill="#64748B">21</text>
+          <text x="333" y="298" font-size="13" font-weight="650" text-anchor="middle" fill="#16202E">D = 3</text>
+        </g>
+
+        <!-- D=4: x=452, 486, 520, 554 -->
+        <!-- OCT/BNP: 4 -> h=28.9, y=246.1; Benders: 8 -> h=57.8, y=217.2; ISCG: 11 -> h=79.4, y=195.6; STreeD: 15 -> h=108.3, y=166.7 -->
+        <g>
+          <rect x="452" y="246" width="28" height="29" rx="3" fill="#E5A989"/>
+          <text x="466" y="240" font-size="11.5" text-anchor="middle" fill="#5B6676">4</text>
+          <rect x="486" y="217" width="28" height="58" rx="3" fill="#C2410C"/>
+          <text x="500" y="211" font-size="11.5" text-anchor="middle" fill="#C2410C" font-weight="600">8</text>
+          <rect x="520" y="196" width="28" height="79" rx="3" fill="#1D4ED8"/>
+          <text x="534" y="190" font-size="12" text-anchor="middle" fill="#1D4ED8" font-weight="700">11</text>
+          <rect x="554" y="167" width="28" height="108" rx="3" fill="#64748B"/>
+          <text x="568" y="161" font-size="11.5" text-anchor="middle" fill="#64748B">15</text>
+          <text x="517" y="298" font-size="13" font-weight="650" text-anchor="middle" fill="#16202E">D = 4</text>
+        </g>
+
+        <!-- D=5: x=636, 670, 704, 738 -->
+        <!-- OCT/BNP: 1 -> h=7.2, y=267.8; Benders: 6 -> h=43.3, y=231.7; ISCG: 12 -> h=86.7, y=188.3; STreeD: 13 -> h=93.9, y=181.1 -->
+        <g>
+          <rect x="636" y="268" width="28" height="7" rx="2" fill="#E5A989"/>
+          <text x="650" y="262" font-size="11.5" text-anchor="middle" fill="#5B6676">1</text>
+          <rect x="670" y="232" width="28" height="43" rx="3" fill="#C2410C"/>
+          <text x="684" y="226" font-size="11.5" text-anchor="middle" fill="#C2410C" font-weight="600">6</text>
+          <rect x="704" y="188" width="28" height="87" rx="3" fill="#1D4ED8"/>
+          <text x="718" y="182" font-size="12" text-anchor="middle" fill="#1D4ED8" font-weight="700">12</text>
+          <rect x="738" y="181" width="28" height="94" rx="3" fill="#64748B"/>
+          <text x="752" y="175" font-size="11.5" text-anchor="middle" fill="#64748B">13</text>
+          <text x="701" y="298" font-size="13" font-weight="650" text-anchor="middle" fill="#16202E">D = 5</text>
+        </g>
+        <text x="20" y="320" font-size="11.5" fill="#5B6676">注：ISCG-OCT の最適性は削減後の候補しきい値集合上での証明。各手法の定式化と実行可能領域の違いに留意。</text>
+      </svg>
+      <figcaption>図3　深さ 2〜5 における各手法の最適性ギャップ 0% 達成数（全 27 データセット中）。論文 6.4 節および付録 Table A.5・A.6 の数値から解説者が作図。</figcaption>
+    </figure>
+
+    <p>多くのデータセットで ISCG-OCT は MIP 手法より計算時間を大きく短縮した（表 1）。たとえば深さ 2 の Thoracic Surgery では ISCG \(U = 0\%\) が 0.82 秒で最適性を証明したのに対し、Benders OCT は 72.32 秒、BNP-OCT は 328.28 秒、OCT は 3,600 秒で打ち切りとなった。Mushroom では深さ 4 を 14.52 秒、深さ 5 を 190.41 秒で解いた一方、MIP 3 手法はいずれも 3,600 秒以内に最適性を証明できなかった。STreeD と双方が最適性を証明できた問題では、STreeD のほうが速いケースが深さ 2・3・4・5 でそれぞれ 23 件中 20 件、16 件中 13 件、10 件中 6 件、7 件中 4 件だったが、深さ 4〜5 や高次元データでは ISCG-OCT の優位が目立つ。しきい値つき版 \(U = 5\%\) はさらに多くの問題で早期終了し、深さ 4・5 の実行時間プロファイルで全倍率域にわたり最高値を示した。</p>
+
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead>
+          <tr>
+            <th>データセット（深さ）</th>
+            <th class="A">BNP-OCT</th>
+            <th class="A">Benders OCT</th>
+            <th class="A">OCT</th>
+            <th>STreeD（参考）</th>
+            <th class="B">ISCG U=0%</th>
+            <th class="B">ISCG U=5%</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Thoracic Surgery（D=2）</td>
+            <td>328.28 s</td>
+            <td>72.32 s</td>
+            <td>3600.00 s</td>
+            <td>0.03 s</td>
+            <td class="B">0.82 s</td>
+            <td class="B">0.42 s</td>
+          </tr>
+          <tr>
+            <td>Ozone Level Detection（D=2）</td>
+            <td>3600.00 s</td>
+            <td>3600.00 s</td>
+            <td>3600.00 s</td>
+            <td class="A">OOM</td>
+            <td class="B">0.97 s</td>
+            <td class="B">0.97 s</td>
+          </tr>
+          <tr>
+            <td>Tic-tac-toe（D=3）</td>
+            <td>3600.00 s</td>
+            <td>3600.00 s</td>
+            <td>3600.00 s</td>
+            <td>0.02 s</td>
+            <td class="B">10.21 s</td>
+            <td class="B">7.28 s</td>
+          </tr>
+          <tr>
+            <td>Mushroom（D=4）</td>
+            <td>3600.00 s</td>
+            <td>3600.00 s</td>
+            <td>3600.00 s</td>
+            <td>1.35 s</td>
+            <td class="B">14.52 s</td>
+            <td class="B">0.03 s</td>
+          </tr>
+          <tr>
+            <td>German（D=4）</td>
+            <td>3600.00 s</td>
+            <td>3600.00 s</td>
+            <td>3600.00 s</td>
+            <td>2076.04 s</td>
+            <td class="B">0.09 s</td>
+            <td class="B">0.09 s</td>
+          </tr>
+          <tr>
+            <td>Mushroom（D=5）</td>
+            <td>3600.00 s</td>
+            <td>3600.00 s</td>
+            <td>3600.00 s</td>
+            <td>1.16 s</td>
+            <td class="B">190.41 s</td>
+            <td class="B">0.07 s</td>
+          </tr>
+          <tr>
+            <td>Ozone Level Detection（D=5）</td>
+            <td>3600.00 s</td>
+            <td>3600.00 s</td>
+            <td>3600.00 s</td>
+            <td class="A">OOM</td>
+            <td class="B">0.95 s</td>
+            <td class="B">0.95 s</td>
+          </tr>
+        </tbody>
+      </table>
+      <p class="labnote">表1　代表的なデータセットにおける計算時間（秒、制限時間 3,600 秒）。論文 6.3 節および付録 Table A.3・A.4 の数値から抜粋。3600.00 s は制限時間到達（一部で最適性未証明）、OOM はメモリ超過。</p>
+    </div>
+
+    <p>学習精度の性能プロファイルでは、深さ 2 の \(\tau = 1\)（最良一致率）で厳密版 ISCG-OCT が約 85% と最も高く、Benders OCT（約 78%）、BNP-OCT（約 70%）、STreeD（約 67%）、OCT（約 41%）を上回った。深さ 3〜5 では全二値化を許す STreeD が \(\tau = 1\) で高い割合（約 74%〜81%）を示す一方、\(\tau = 1.1\) では ISCG \(U = 0\%\) が深さ 3・4・5 でそれぞれ 100%・約 96%・約 93% をカバーし、STreeD（81%）や MIP 手法（最大 67%）を上回った。テスト精度では単一手法が常に優位とはならないが、\(\tau = 1.05\) では ISCG \(U = 0\%\) が全深さで最高または同率最高（約 81%〜85%）となった。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">最適決定木の研究の中での位置づけ</div>
+    <h2>列生成の枠組みを整数実行可能な部分木置換と再帰的動的計画法に組み替え、従来の MIP や DP とは異なる厳密解法を示した</h2>
+    <ul class="def">
+      <li><strong>解く問題</strong>：最大深さ \(N_D\) を固定した分類木で、符号つき分類誤差と活性分岐数の重みつき和を最小にする。</li>
+      <li><strong>分岐と前提</strong>：数値・順序・符号化済み二値特徴量に対する単変量（軸平行）のしきい値分岐。名義カテゴリ特徴量は適切な符号化または候補表現の拡張で扱う。最適性証明は再帰的クラス境界で削減した候補しきい値集合 \(\{\mathcal{R}_j\}\) 上で成り立つ。</li>
+      <li><strong>位置づけと限界</strong>：Big-M を避けた MSSF 定式化と現在解中心の閉じた部分木列生成により、<a href="../oct/">OCT</a> や <a href="../strong-oct/">Benders OCT</a> といった MIP 系統のボトルネックを回避しつつ、全二値化でメモリ超過しやすい <a href="../streed/">STreeD</a> などの DP 系統とも異なる計算特性を示した。一方で、深い木（\(D = 4, 5\)）でのより強い下界の構築や、回帰木・処方木・公平性制約つき木への拡張は今後の課題とされている。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@misc{hu2026recursive,
+  title         = {Recursive Pricing and Incumbent Subtree Column Generation for Solving Optimal Classification Trees},
+  author        = {Hu, Tengmu and Chen, Chen and Allen, Theodore T.},
+  year          = {2026},
+  eprint        = {2611.11578},
+  archivePrefix = {arXiv},
+  primaryClass  = {math.OC},
+  url           = {https://arxiv.org/abs/2611.11578}
+}</pre>
+    </div>
+    <p class="src">ページの数値と数式は arXiv:2611.11578v1（2026年11月8日投稿、main.tex）にもとづく。査読付き会議・論文誌での出版情報および公開コードリポジトリは確認できていない。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- interactive pruning lab (Appendix C.3 worked example) ----------
+(function () {
+  var slider = document.getElementById('rho-range');
+  var out = document.getElementById('rho-out');
+  var sum = document.getElementById('lab-summary');
+  var cards = document.getElementById('lab-cards');
+  var detail = document.getElementById('lab-detail');
+  if (!slider) return;
+
+  var exts = [
+    { name: '分岐 x₂ ≤ 2', lb: -0.90, sub: '左 {1,3}(A)・右 {2,4}(B) で純粋葉。右部分木も x₂ ≤ 2 で誤分類 0、完成時の変化量は ΔC = −0.80。' },
+    { name: '分岐 x₂ ≤ 1', lb: -0.65, sub: '左 {1}・右 {2,3,4} に分かれ、右葉に両クラスが混在するため最小でも 1 件の誤分類が残る。' },
+    { name: '非活性化（b₀ = 1）', lb: -0.50, sub: '全観測 {1,2,3,4} を右葉へ送る。最良の単一クラス割当てでも 2 件の誤分類が生じる。' }
+  ];
+
+  function draw() {
+    var rho = parseFloat(slider.value);
+    var cutoff = -rho; // -rho * N_I * alpha with N_I=8, alpha=1/8
+    out.textContent = rho.toFixed(2) + '（基準 ' + (cutoff === 0 ? '0.00' : cutoff.toFixed(2)) + '）';
+
+    var kept = 0;
+    cards.innerHTML = exts.map(function (e) {
+      var pass = e.lb < cutoff - 1e-9;
+      if (pass) kept++;
+      return '<div class="labcard ' + (pass ? 'keep' : 'prune') + '">' +
+        '<span class="labname">' + e.name + '</span>' +
+        '<span class="labval">LB = ' + e.lb.toFixed(2) + '</span>' +
+        '<span class="labbadge">' + (pass ? '展開を継続' : '枝刈り') + '</span>' +
+        '<span class="labsub">' + e.sub + '</span>' +
+        '</div>';
+    }).join('');
+
+    if (rho === 0) {
+      sum.innerHTML = '<b>厳密プライシング（ρ = 0）</b>：LB &lt; 0.00 を満たす 3 候補すべてが残り、最適解（ΔC = −0.80）を見逃さない。';
+    } else if (kept > 0) {
+      sum.innerHTML = '展開条件 <b>LB &lt; ' + cutoff.toFixed(2) + '</b> により、3 候補のうち <b>' + kept + ' 件が展開対象</b>、' + (3 - kept) + ' 件が枝刈りされる。';
+    } else {
+      sum.innerHTML = '展開条件 <b>LB &lt; ' + cutoff.toFixed(2) + '</b> を満たす候補がなくすべて枝刈りされ、改善木（ΔC = −0.80）を取り逃がして初期 CART 解にとどまる。';
+    }
+    detail.textContent = '根で x₁ ≤ 2 を固定した後の左子状態 I_v = {1,2,3,4}（根状態の下界 LB₁ = −1.00）における 3 つの拡張候補。しきい値 ρ を上げると探索候補が減る一方、厳密な最適性保証は失われる。';
+  }
+
+  slider.addEventListener('input', draw);
+  draw();
+})();
+
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

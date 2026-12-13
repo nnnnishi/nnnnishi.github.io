@@ -1,0 +1,593 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BooleanOCT：多変量ブール規則による最適分類木の混合整数最適化（論文解説）</title>
+<meta name="description" content="BooleanOCT: Optimal Classification Trees based on multivariate Boolean Rules（Jiancheng Tu, Wenqi Fan, Zhibin Wu, arXiv:2401.16133）の非公式の解説。多変量ブール規則による分岐、OCT を拡張した MIP 定式化、誤分類コスト・均衡正解率・F1 スコアへの対応、36 個の UCI データセットでの実験結果をまとめる。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE — Japanese-only unofficial explainer (optimal decision tree survey)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Section: kicker label -> one-sentence claim (h2) -> short prose -> one figure.
+   Colour : two semantic accents only, used consistently in text, maths, figures and the teaser.
+            --a  (orange) = existing approaches and limitations (univariate split trees such as
+                         CART, OCT, FlowOCT, STreeD; replicated subtrees; black-box RF)
+            --b  (blue)   = proposed BooleanOCT (multivariate Boolean split rules, shallower trees,
+                         unified MIP/MIQCP framework for accuracy, cost, balanced accuracy, F1)
+   Lang   : Japanese only (unofficial explainer of someone else's paper). data-lang="ja" is fixed;
+            it stays only because ../../../assets/teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(1.9rem, 4.4vw, 3rem); font-weight: 650; line-height: 1.12; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.2rem; line-height: 1.65; max-width: 40rem; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-ja); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.22rem/1.25 var(--font-ja); }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-ja); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 24em; }
+h2, .lead, .subtitle, .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.55rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; max-width: var(--wide); align-items: start; }
+.pair figure { margin: 0; }
+p.src { font-size: 0.9rem; color: var(--muted); }
+
+/* ---------- interactive Boolean-rule lab ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: minmax(15rem, 19rem) 1fr; gap: 1.6rem; background: var(--paper); }
+.ctrl { display: flex; flex-direction: column; gap: 0.9rem; }
+.ctrl-title { font-size: 0.92rem; font-weight: 650; color: var(--ink); }
+.fbtns { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.45rem; }
+.fbtn {
+  font: 600 0.88rem/1.3 var(--font-ja); padding: 0.5rem 0.6rem; border-radius: 9px;
+  border: 1.5px solid var(--b); background: #F8FAFF; color: var(--b); cursor: pointer;
+  display: flex; justify-content: space-between; align-items: center;
+}
+.fbtn.off { border-color: var(--hair); background: var(--panel); color: var(--muted); }
+.fbtn small { font-weight: 600; font-size: 0.72rem; }
+.slrow { display: flex; flex-direction: column; gap: 0.3rem; }
+.slrow label { font-size: 0.88rem; font-weight: 600; color: var(--ink); display: flex; justify-content: space-between; }
+.slrow input[type="range"] { width: 100%; accent-color: var(--b); }
+.presets { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.pbtn {
+  font: 600 0.78rem/1.2 var(--font-ja); padding: 0.35rem 0.65rem; border-radius: 999px;
+  border: 1px solid var(--hair); background: var(--panel); color: var(--ink); cursor: pointer;
+}
+.pbtn:hover { border-color: var(--ink); }
+.rulebox { border: 1.5px solid var(--b); background: #F8FAFF; border-radius: 10px; padding: 0.7rem 0.9rem; }
+.rulebox .req { font: 650 0.96rem/1.4 var(--font-mono); color: var(--b); }
+.rulebox .rmeta { font-size: 0.84rem; color: var(--ink); margin-top: 0.25rem; line-height: 1.55; }
+.lab-right { display: flex; flex-direction: column; gap: 0.85rem; }
+.inst-tbl { width: 100%; border-collapse: collapse; font-size: 0.84rem; font-variant-numeric: tabular-nums; }
+.inst-tbl th, .inst-tbl td { padding: 0.32rem 0.45rem; border-bottom: 1px solid var(--hair); text-align: center; white-space: nowrap; }
+.inst-tbl th { font-weight: 600; color: var(--muted); font-size: 0.78rem; }
+.inst-tbl td.sel { background: #F0F5FF; font-weight: 650; color: var(--b); }
+.inst-tbl td.dim { color: #9AA3B0; }
+.inst-tbl td.goL { color: var(--a); font-weight: 650; }
+.inst-tbl td.goR { color: var(--b); font-weight: 650; }
+.inst-tbl td.err { background: #FCEBDF; color: var(--a); font-weight: 700; }
+.inst-tbl td.ok { color: var(--ink); }
+.leafgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.7rem; }
+.leafcard { border: 1px solid var(--hair); border-radius: 10px; padding: 0.7rem 0.9rem; display: flex; flex-direction: column; gap: 0.2rem; }
+.leafcard.left { border-color: var(--a); background: #FFF9F5; }
+.leafcard.right { border-color: var(--b); background: #F8FAFF; }
+.leafcard .ltag { font-size: 0.78rem; font-weight: 650; color: var(--muted); }
+.leafcard.left .ltag { color: var(--a); }
+.leafcard.right .ltag { color: var(--b); }
+.leafcard .lval { font-size: 0.92rem; font-weight: 650; color: var(--ink); }
+.leafcard .ldesc { font-size: 0.82rem; color: var(--muted); line-height: 1.45; }
+.labnote { font-size: 0.84rem; color: var(--muted); line-height: 1.55; }
+
+/* ---------- results table ---------- */
+.tblwrap { max-width: var(--wide); overflow-x: auto; }
+table.tbl { border-collapse: collapse; font-size: 0.9rem; width: 100%; max-width: var(--wide); }
+table.tbl th, table.tbl td { padding: 0.42rem 0.65rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; white-space: nowrap; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl tr.sub td { background: var(--panel); font-weight: 600; text-align: left; color: var(--muted); font-size: 0.84rem; }
+table.tbl td.A, table.tbl th.A { color: var(--a); font-weight: 600; }
+table.tbl td.B, table.tbl th.B { color: var(--b); font-weight: 600; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; font-family: var(--font-ja); }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  .lab { grid-template-columns: 1fr; padding: 1rem; }
+  .leafgrid { grid-template-columns: 1fr; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← 最適決定木 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">arXiv:2401.16133 · 2024</div>
+  <h1>BooleanOCT: Optimal Classification Trees based on multivariate Boolean Rules</h1>
+  <p class="subtitle">多変量ブール規則にもとづく最適分類木の混合整数最適化</p>
+
+  <ul class="authors">
+    <li><b>Jiancheng Tu</b><span>Business School, Sichuan University, Chengdu 610065, China</span></li>
+    <li><b>Wenqi Fan</b><span>Department of Computing / Department of Management and Marketing, The Hong Kong Polytechnic University</span></li>
+    <li><b>Zhibin Wu</b><span>Business School, Sichuan University, Chengdu 610065, China</span></li>
+  </ul>
+
+  <p class="lead"><span class="A">従来の単変量な最適分類木</span>は CART より高い精度を示すものの、ランダムフォレストのようなブラックボックスモデルには及ばず、複雑な規則を表すには深い木が必要になる。本論文は各分岐ノードで選んだ複数の二値特徴量のうち真の個数をしきい値と比べる<span class="B">多変量ブール規則</span>を混合整数最適化（MIP）に組み込んだ <span class="B">BooleanOCT</span> を提案し、正解率に加えて誤分類コスト・均衡正解率・F1 スコアを同じ枠組みで最適化する。UCI の 36 データで評価したところ、小規模データと中規模データでランダムフォレストの平均テスト正解率をそれぞれ 3.1 ポイント・1.5 ポイント上回り、不均衡データ向け指標でも FlowOCT や STreeD を上回った。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://arxiv.org/abs/2401.16133">arXiv</a>
+    <a class="btn" href="https://github.com/Tommytutu/BooleanOCT">Code &amp; Datasets</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。単変量木の精度限界と重複部分木問題、Example 1におけるCART深さ3とBooleanOCT深さ1の対比、多変量ブール規則のMIPと不均衡データ向け3拡張、UCI 36データと不均衡9データの実験結果、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">対 RF で小規模 +3.1pt・中規模 +1.5pt</span><span class="d">UCI の 36 データのうち、小規模 20 件（平均 0.902 vs 0.871）と中規模 11 件（平均 0.823 vs 0.808）でランダムフォレストの平均テスト正解率を上回った。CART 比ではそれぞれ +7.6pt・+3.5pt 向上した（論文 Table 7・8）。</span></li>
+    <li><span class="k">単変量 4 手法すべてに有意差</span><span class="d">小・中規模 31 データでの Friedman 検定（\(\chi^2 = 69.216,\; p = 1.492\times 10^{-13}\)）と Nemenyi 事後検定で平均順位 1.452 を得て、CART・OCT・FlowOCT・STreeD のいずれにも \(p = 0.001\) で有意差を示した（対 RF は 19 勝 2 分 10 敗、\(p = 0.341\)、Table 10）。</span></li>
+    <li><span class="k">均衡正解率 +8.0pt・F1 +2.3pt</span><span class="d">不均衡な二値データ 9 件で、均衡正解率は FlowOCT の平均 0.711 に対して 0.791（Wilcoxon \(p = 0.012\)、8 勝 1 分）、F1 スコアは STreeD の平均 0.709 に対して 0.732（\(p = 0.028\)、6 勝 2 分 1 敗）を記録した（Table 12・13）。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>既存の最適分類木は単変量分岐ゆえに精度でランダムフォレストに及ばず、木が深くなりやすい</h2>
+    <p>医療や司法のような高リスクの意思決定では、深層学習やアンサンブルを事後に説明する SHAP や LIME に不整合や操作可能性への懸念があるため、決定木のように構造自体が解釈できるモデルが求められる（<a href="../rudin-stop/">Rudin 2019</a>）。貪欲法（CART など）の局所最適性を克服するため、<a href="../oct/">OCT</a>・<a href="../binoct/">BinOCT</a>・<a href="../strong-oct/">FlowOCT</a> などの<span class="A">混合整数最適化（MIP）</span>や、<a href="../dl85/">DL8.5</a>・<a href="../gosdt/">GOSDT</a>・<a href="../murtree/">MurTree</a>・<a href="../streed/">STreeD</a> などの動的計画法による最適分類木が発展してきた。</p>
+    <p>それでも既存の最適分類木には 3 つの課題が残ると論文は指摘する。第 1 に、貪欲な木よりは高精度でも、依然として<span class="A">ランダムフォレスト（RF）</span>のようなブラックボックスモデルとの間に精度差がある。第 2 に、ほとんどの最適分類木は 1 ノードで 1 特徴量のみを見る<span class="A">単変量分岐</span>に限られるため、データ空間が細分化されて同じ部分木が複数箇所に現れる「重複部分木問題」が起き、深い木が必要になる。MIP モデルの二値変数数は深さ \(D\) と標本数 \(|\mathcal{I}|\) に対しておよそ \(\mathcal{O}(2^D |\mathcal{I}|)\) で増えるため、木が深くなるほど最適化も急激に難しくなる。第 3 に、従来の MIP モデルの多くは通常の誤分類最小化に限られ、不均衡データに適した評価指標を統一的に扱いにくい。</p>
+    <p>関連する先行研究のうち、超平面による多変量分岐を MIP で学ぶ <a href="../oct/">OCT-H</a>（Bertsimas &amp; Dunn 2017）は単変量木に比べて分岐規則の解釈性が下がる。一方、多変量ブール規則を使う bsnsing（Liu ら 2022）は再帰分割の発見的手法であり、分岐のしきい値も固定されている。本論文は解釈しやすい<span class="B">多変量ブール規則</span>の分岐と、木全体を大域最適化する MIP 定式化を組み合わせた <span class="B">BooleanOCT</span> を提案する。</p>
+  </section>
+
+  <section id="boolean-rule">
+    <div class="kicker">手法 1　多変量ブール規則による分岐</div>
+    <h2>各分岐ノードで真の特徴量数をしきい値と比べる多変量ブール規則により、浅い木で複雑な規則を表す</h2>
+    <p>BooleanOCT は各標本 \(i \in \mathcal{I}\) が二値特徴量ベクトル \(\mathbf{x}_i \in \{0,1\}^{|\mathcal{F}|}\) とクラスラベル \(y_i \in \{0,1,\ldots,|\mathcal{K}|-1\}\) を持つデータを対象とする。数値やカテゴリの特徴量は前処理として最小記述長原理（MDLP）による教師あり離散化とワンホット符号化で二値化する。各分岐ノード \(t\) では特徴量の部分集合 \(\mathcal{S}_t \subseteq \mathcal{F}\) と整数しきい値 \(b_t\)（\(0 \le b_t \le |\mathcal{S}_t|\)）を選び、次の条件で分岐する。</p>
+    <div class="eq">\[ \sum_{f \in \mathcal{S}_t} x_{if} \;\le\; b_t \;? \]</div>
+    <p>すなわち「選んだ条件群 \(\mathcal{S}_t\) のうち、満たした項目数が \(b_t\) 個以下か（言い換えると \(b_t + 1\) 個以上を満たすか）」を 1 ノードで判定する。論文は実例として中国の大学の教授昇任要件（論文 Table 1・Figure 1）を挙げ、「研究課題 2 項目のうち 1 つ以上（\(f_1+f_2 \le 0?\)）」「研究業績 3 項目のうち 2 つ以上（\(f_3+f_4+f_5 \le 1?\)）」「社会貢献 3 項目のうち 1 つ以上（\(f_6+f_7+f_8 \le 0?\)）」をそのまま各ノードの条件に書けることを示している。</p>
+    <p>この表現が木の深さを大きく縮める例が論文の Example 1（10 標本・5 特徴量、Table 2）である。正解規則は「\(f_1, f_2, f_3\) のうち 2 つ以上が真ならクラス 1、そうでなければクラス 0」であり、<span class="B">BooleanOCT</span> は根ノード 1 つ（\(f_1 + f_2 + f_3 \le 1?\)）の深さ 1 で誤りなく分類できる（図1(a)）。一方、単変量分岐の <span class="A">CART</span> は深さ 3・分岐ノード 5 個・4 特徴量を使い、木が複雑になって過学習のおそれも高まる（図1(b)）。論文の Remark 1 では、深さ \(d\) の分岐ノードで使う最大特徴量数を \(N_{\max}^d\) とすると、深さ \(D\) の BooleanOCT に対応する単変量木の深さは \(D_{\text{binary}} = \sum_{d=1}^{D} 2^{N_{\max}^d - 1}\) と表され、たとえば深さ 2 の BooleanOCT（論文 Example 2・Figure 3）は深さ 4 の単変量木（論文 Figure 5）の 8 通りの表現と等価になることを示している。</p>
+
+    <div class="pair">
+      <figure>
+        <img src="assets/fig1_example1_booleanoct.png" alt="Example 1 に対する BooleanOCT の分類木。根ノード 1 つで f1 + f2 + f3 <= 1? を判定し、Yes なら Class 0、No なら Class 1 に分ける深さ 1 の木。">
+        <figcaption>図1(a)　Example 1 に対する BooleanOCT の木構造（深さ 1、論文の Figure 2 (a)、CC BY 4.0）。</figcaption>
+      </figure>
+      <figure>
+        <img src="assets/fig2_example1_cart.png" alt="Example 1 に対する CART の分類木。深さ 3、分岐ノード 5 個、4 特徴量（f1〜f4）を使い、f2 = 0? が左右の両方に現れる。">
+        <figcaption>図1(b)　同じ Example 1 に対する CART の木構造（深さ 3・分岐 5 個、論文の Figure 2 (b)、CC BY 4.0）。</figcaption>
+      </figure>
+    </div>
+
+    <p>下の対話図では論文 Table 2（Example 1）の 10 標本・5 特徴量を使い、根ノード 1 つ（深さ 1）で選ぶ特徴量集合 \(\mathcal{S}_1\) と整数しきい値 \(b_1\) を変えたときに、各標本が左右どちらの葉へ進み何件正解するかを確認できる。</p>
+
+    <div class="lab" id="rule-lab">
+      <div class="ctrl">
+        <div class="ctrl-title">根ノードで使う特徴量 \(\mathcal{S}_1\) としきい値 \(b_1\) を選ぶ</div>
+        <div class="fbtns" id="fbtns">
+          <button type="button" class="fbtn" data-f="0"><span>f₁</span><small>選択</small></button>
+          <button type="button" class="fbtn" data-f="1"><span>f₂</span><small>選択</small></button>
+          <button type="button" class="fbtn" data-f="2"><span>f₃</span><small>選択</small></button>
+          <button type="button" class="fbtn off" data-f="3"><span>f₄</span><small>未使用</small></button>
+          <button type="button" class="fbtn off" data-f="4"><span>f₅</span><small>未使用</small></button>
+        </div>
+        <div class="slrow">
+          <label for="b-slider"><span>しきい値 \(b_1\)（\(0 \le b_1 \le |\mathcal{S}_1|-1\)）</span><b id="b-val">1</b></label>
+          <input type="range" id="b-slider" min="0" max="2" step="1" value="1">
+        </div>
+        <div class="presets">
+          <button type="button" class="pbtn" data-fset="0,1,2" data-b="1">Example 1 最適（2個以上）</button>
+          <button type="button" class="pbtn" data-fset="0,1,2" data-b="0">論理和 OR（b₁ = 0）</button>
+          <button type="button" class="pbtn" data-fset="0,1,2" data-b="2">論理積 AND（b₁ = 2）</button>
+          <button type="button" class="pbtn" data-fset="0" data-b="0">単変量（f₁ のみ）</button>
+        </div>
+        <div class="rulebox">
+          <div class="req" id="rule-eq"></div>
+          <div class="rmeta" id="rule-meta"></div>
+        </div>
+        <div class="labnote">論文 Table 2 の 10 標本（\(e_1\text{–}e_{10}\)）に対する深さ 1 の分岐。各葉は到達標本の多数決クラスを予測する（同数はクラス 0 とする）。</div>
+      </div>
+      <div class="lab-right">
+        <div class="tblwrap">
+          <table class="inst-tbl" aria-label="Example 1（論文 Table 2）の 10 標本と分岐先">
+            <thead>
+              <tr><th>標本</th><th>f₁</th><th>f₂</th><th>f₃</th><th>f₄</th><th>f₅</th><th>和</th><th>分岐先</th><th>真値</th><th>判定</th></tr>
+            </thead>
+            <tbody id="inst-body"></tbody>
+          </table>
+        </div>
+        <div class="leafgrid" id="leaf-cards"></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="formulation">
+    <div class="kicker">手法 2　MIP 定式化と不均衡データへの拡張</div>
+    <h2>OCT の構造変数を多変量ブール規則へ拡張し、誤分類コスト・均衡正解率・F1 スコアを同じ枠組みで最適化する</h2>
+    <p>最大深さ \(D\) を与えると、完全二分木は \(T = 2^{D+1}-1\) 個のノードからなり、分岐ノード集合 \(\mathcal{B} = \{1,\ldots,\lfloor T/2 \rfloor\}\) と葉ノード集合 \(\mathcal{L} = \{\lfloor T/2 \rfloor + 1,\ldots,T\}\) に分かれる。基本の定式化は <a href="../oct/">OCT</a>（Bertsimas &amp; Dunn 2017）にもとづくが、各分岐ノード \(t \in \mathcal{B}\) で複数特徴量の選択 \(a_{tf} \in \{0,1\}\) と整数しきい値 \(b_t \in \{0,\ldots,F_{\max}-1\}\) を許す点が異なる。ハイパーパラメータは最大深さ \(D\)、1 ノードあたりの最大特徴量数 \(F_{\max}\)、葉の最小標本数 \(S_{\min}\)、複雑度罰則 \(\alpha\) の 4 つである。</p>
+    <div class="eq">\[ \begin{aligned}
+      \min\;\; & \frac{1}{n} \sum_{t \in \mathcal{L}} e_t \;+\; \alpha \sum_{f \in \mathcal{F}} \sum_{t \in \mathcal{B}} a_{tf} \\
+      \text{s.t.}\;\; & \sum_{f \in \mathcal{F}} a_{tf} \le F_{\max}\, d_t, \qquad 0 \le b_t \le (F_{\max}-1)\, d_t & (\forall t \in \mathcal{B}) \\
+      & \sum_{f \in \mathcal{F}} x_{if} a_{sf} \ge b_s + d_s - F_{\max}(1 - z_{it}) & (\forall i \in \mathcal{I},\, t \in \mathcal{L},\, s \in \mathcal{A}_R(t)) \\
+      & \sum_{f \in \mathcal{F}} x_{if} a_{sf} \le b_s + F_{\max}(1 - z_{it}) & (\forall i \in \mathcal{I},\, t \in \mathcal{L},\, s \in \mathcal{A}_L(t))
+    \end{aligned} \]</div>
+    <p>ここで \(d_t \in \{0,1\}\) はノード \(t\) の分岐有無（親が分岐しない子は分岐不可 \(d_t \le d_{p(t)}\)）、\(z_{it} \in \{0,1\}\) は標本 \(i\) の葉 \(t\) への割当て（\(\sum_{t\in\mathcal{L}} z_{it} = 1\)）、\(l_t \in \{0,1\}\) は葉 \(t\) の有効化、\(c_{tk} \in \{0,1\}\) は葉 \(t\) の予測クラス、\(e_t \ge 0\) は葉 \(t\) の誤分類数である。\(\mathcal{A}_L(t), \mathcal{A}_R(t)\) はそれぞれ葉 \(t\) へ至る経路で左枝（\(\le b_s\)）・右枝（\(\ge b_s + d_s\)）を通る祖先ノード集合を表す。論文の Remark 2 が述べるように、\(\sum_f a_{tf} \le 1\) に制限すれば OCT などの単変量木に帰着し、\(b_t = 1\) に固定すれば bsnsing の分岐規則と一致する。\(b_t\) を整数決定変数としたことで、BooleanOCT は両者を包含する柔軟な分岐を表現できる。</p>
+    <p>さらに論文 4 節は二値分類（陽性数 \(n^+\)・陰性数 \(n^-\)）の不均衡データ向けに、葉 \(t\) でクラス \(k \in \{0,1\}\) と誤分類された標本数 \(e_{tk}\)（すなわち \(\mathrm{FN} = \sum_{t\in\mathcal{L}} e_{t0}\)、\(\mathrm{FP} = \sum_{t\in\mathcal{L}} e_{t1}\)）を導入し、木構造の制約を保ったまま 3 種類の評価指標へ拡張している。</p>
+    <ul class="def">
+      <li><span class="B">コスト考慮学習（CSBooleanOCT、式 9）</span>：偽陽性コスト \(C_{\mathrm{FP}}\) と偽陰性コスト \(C_{\mathrm{FN}}\) に対し、\(\frac{1}{n}\bigl(\sum_{t\in\mathcal{L}} C_{\mathrm{FP}} e_{t1} + \sum_{t\in\mathcal{L}} C_{\mathrm{FN}} e_{t0}\bigr) + \alpha \sum_{f,t} a_{tf}\) を最小化する線形 MIP。</li>
+      <li><span class="B">均衡正解率（Balanced Accuracy、式 12）</span>：真陽性率と真陰性率の平均 \(1 - \frac{1}{2}\bigl(\frac{\mathrm{FN}}{n^+} + \frac{\mathrm{FP}}{n^-}\bigr)\) から複雑度罰則を引いた目的関数を最大化する線形 MIP。</li>
+      <li><span class="B">F1 スコア（式 15）</span>：連続変数 \(F_1\) を導入し、\(F_1 = \frac{2(n^+ - \mathrm{FN})}{2n^+ - \mathrm{FN} + \mathrm{FP}}\) にもとづく二次制約 \(F_1\bigl(2n^+ + \sum_{t\in\mathcal{L}} e_{t1} - \sum_{t\in\mathcal{L}} e_{t0}\bigr) \le 2\bigl(n^+ - \sum_{t\in\mathcal{L}} e_{t0}\bigr)\) を課して \(F_1 - \alpha \sum_{f,t} a_{tf}\) を最大化する混合整数二次制約計画（MIQCP）。</li>
+    </ul>
+  </section>
+
+  <section id="exp-accuracy">
+    <div class="kicker">実験 1　正解率と深さ・データ規模の比較</div>
+    <h2>小・中規模 31 データで単変量木 4 手法を有意に上回り、ランダムフォレストも平均精度で超えた</h2>
+    <p>評価には先行研究（Aghaei ら 2021、Demirović ら 2023）から集めた 36 個の UCI 公開データを用いた。標本数により小規模（1,000 件未満、20 件）、中規模（1,000〜5,000 件、11 件）、大規模（5,000 件超、5 件：<code>Adult</code>・<code>compas</code>・<code>eeg</code>・<code>fico</code>・<code>pendigits</code>）に分け、各データを訓練 50%・検証 25%・テスト 25% に 5 回ランダム分割した平均テスト正解率を比較した。MIP 手法（OCT・FlowOCT・BooleanOCT）は Gurobi 10.1 で解き、制限時間は小規模 5 分・中規模 15 分・大規模 30 分とした。探索範囲は深さ \(D \in \{1,2,3,4\}\)、複雑度罰則 \(\alpha \in \{0.001, 0.01\}\)、BooleanOCT のノード最大特徴量数（Table 6 では \(N\) と表記）は \(\{3, 5\}\) である。</p>
+
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead>
+          <tr>
+            <th>データ規模・比較項目</th>
+            <th class="A">CART</th>
+            <th class="A">OCT</th>
+            <th class="A">FlowOCT</th>
+            <th class="A">STreeD</th>
+            <th class="A">RF</th>
+            <th class="B">BooleanOCT</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr class="sub"><td colspan="7">平均テスト正解率（論文 Table 7・8・9）</td></tr>
+          <tr><td>小規模 20 データ（\(|\mathcal{I}| &lt; 1{,}000\)）</td><td>0.826</td><td>0.851</td><td>0.850</td><td>0.849</td><td>0.871</td><td class="B">0.902</td></tr>
+          <tr><td>中規模 11 データ（\(1{,}000 \le |\mathcal{I}| \le 5{,}000\)）</td><td>0.788</td><td>0.794</td><td>0.795</td><td>0.807</td><td>0.808</td><td class="B">0.823</td></tr>
+          <tr><td>大規模 5 データ × 深さ 2・3（10 設定平均）</td><td>0.771</td><td>0.777</td><td>0.781</td><td>0.789</td><td>0.781</td><td class="B">0.791</td></tr>
+          <tr class="sub"><td colspan="7">Friedman 検定・Nemenyi 事後検定（小・中規模 31 データ、\(\chi^2 = 69.216,\; p = 1.492\times 10^{-13}\)、Table 10）</td></tr>
+          <tr><td>平均順位（小さいほど上位）</td><td>4.677</td><td>4.000</td><td>3.935</td><td>3.548</td><td>2.452</td><td class="B">1.452</td></tr>
+          <tr><td>対 BooleanOCT の Nemenyi \(p\) 値</td><td>0.001</td><td>0.001</td><td>0.001</td><td>0.001</td><td>0.341</td><td class="B">—</td></tr>
+          <tr class="sub"><td colspan="7">代表データセット抜粋</td></tr>
+          <tr><td>monk2（小規模・169 件）</td><td>0.597</td><td>0.597</td><td>0.612</td><td>0.581</td><td>0.643</td><td class="B">0.946</td></tr>
+          <tr><td>car（中規模・1,728 件）</td><td>0.791</td><td>0.783</td><td>0.799</td><td>0.810</td><td>0.800</td><td class="B">0.869</td></tr>
+          <tr><td>Adult（大規模・32,561 件・深さ 2）</td><td>0.783</td><td>0.783</td><td>0.795</td><td>0.806</td><td>0.771</td><td class="B">0.828</td></tr>
+          <tr><td>eeg（大規模・14,980 件・深さ 3）</td><td>0.752</td><td>0.750</td><td>0.748</td><td class="A">0.773</td><td>0.767</td><td>0.752</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表1　UCI 36 データセットでのテスト正解率と統計検定の結果（論文 Table 7〜10 から抜粋）。</p>
+
+    <p>小・中規模 31 データでの Friedman 検定と Nemenyi 事後検定（表1）では、<span class="B">BooleanOCT</span> が平均順位 1.452 を獲得し、単変量木 4 手法（CART・OCT・FlowOCT・STreeD）すべてに対して \(p = 0.001\) で有意に優位だった。ランダムフォレスト（RF）との差は事後検定では有意でない（\(p = 0.341\)）ものの、31 データ中 19 勝 2 分 10 敗で、小規模平均で +3.1 ポイント（0.871 → 0.902）、中規模平均で +1.5 ポイント（0.808 → 0.823）上回った。とくに <code>monk2</code> では RF の 0.643 に対して 0.946（+30.3 ポイント）と大きく引き離している。</p>
+    <p>小規模 20 データの結果から、論文は精度向上の要因を 2 つに分解している。CART（0.826）から単変量最適木の OCT（0.851、\(F_{\max}=1\) に相当）への最適化による上昇が約 2.5 ポイントであるのに対し、さらに多変量ブール分岐（\(F_{\max} \in \{3,5\}\)）を導入した BooleanOCT（0.902）の上昇は約 5 ポイントあり、分岐表現の拡張が最適化単独のおよそ 2 倍の寄与を示した。</p>
+
+    <div class="pair">
+      <figure>
+        <img src="assets/fig3_small_depth.png" alt="小規模 20 データにおける深さ D=1 から 4 の平均テスト正解率。すべての深さで BooleanOCT（黄）が CART・OCT・STreeD を大きく上回り、D=3 で頭打ちになる。">
+        <figcaption>図2(a)　小規模データでの深さ別平均正解率（論文の Figure 7 (a)、CC BY 4.0）。</figcaption>
+      </figure>
+      <figure>
+        <img src="assets/fig4_medium_depth.png" alt="中規模 11 データにおける深さ D=1 から 4 の平均テスト正解率。BooleanOCT（黄）は深さ 2 でほぼ最高値に達する一方、OCT や STreeD、CART は深さ 4 で最高値となる。">
+        <figcaption>図2(b)　中規模データでの深さ別平均正解率（論文の Figure 7 (b)、CC BY 4.0）。</figcaption>
+      </figure>
+    </div>
+
+    <p>深さの影響（図2）を見ると、中規模データでは OCT・FlowOCT・STreeD・CART が深さ 4 で最高精度に達する一方、BooleanOCT は深さ 2 でほぼ最高精度に到達する。MIP の二値変数数は深さに対して指数的に増えるため、深さ 2 の BooleanOCT は深さ 4 の OCT の約 4 分の 1 の変数数で済む計算になり、結果として単変量 MIP より解きやすい。一方、標本数が増えると BooleanOCT と STreeD の精度差は小規模 5% → 中規模 1.6% → 大規模ではほぼ同等（0.791 vs 0.789）へと縮まり、計算速度では STreeD や RF が大きく勝る。このため著者は小・中規模データでは BooleanOCT を、大規模データでは STreeD を推奨している。</p>
+  </section>
+
+  <section id="exp-imbalanced">
+    <div class="kicker">実験 2　不均衡データの 3 指標評価</div>
+    <h2>誤分類コスト・均衡正解率・F1 スコアのいずれでも既存手法を上回るか同等の性能を示した</h2>
+    <p>不均衡な二値分類に対する柔軟性を確かめるため、9 個の不均衡データセット（<code>anneal</code>・<code>appendicitis</code>・<code>breast</code>・<code>IndiansDiabetes</code>・<code>Ionosphere</code>・<code>spambase</code>・<code>spect</code>・<code>vehicle</code>・<code>yeast</code>）で 3 種類の評価指標を実験した（表2）。コスト考慮分類では多数派と少数派の標本比にもとづいて誤分類コストを与え、CSBooleanOCT をコスト考慮版 CART（CSDT）とコスト考慮版ランダムフォレスト（CSRF）と比較した。均衡正解率では FlowOCT、F1 スコアではオープンソース実装のある STreeD を比較対象としている。</p>
+
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead>
+          <tr>
+            <th>データセット（\(|\mathcal{I}^+|\) / \(|\mathcal{I}^-|\)）</th>
+            <th class="A">CSDT</th>
+            <th class="A">CSRF</th>
+            <th class="B">CSBooleanOCT</th>
+            <th class="A">FlowOCT</th>
+            <th class="B">BooleanOCT (BA)</th>
+            <th class="A">STreeD</th>
+            <th class="B">BooleanOCT (F1)</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr class="sub"><td colspan="8">テスト誤分類コスト（小さいほど良い、Table 11）／ 均衡正解率（Table 12）／ F1 スコア（Table 13）</td></tr>
+          <tr><td>anneal（625 / 187）</td><td>66.807</td><td>49.930</td><td class="B">44.141</td><td>0.782</td><td class="B">0.870</td><td>0.909</td><td class="B">0.918</td></tr>
+          <tr><td>appendicitis（21 / 85）</td><td>22.175</td><td>21.921</td><td class="B">20.571</td><td>0.500</td><td class="B">0.524</td><td>0.169</td><td>0.169</td></tr>
+          <tr><td>breast（81 / 196）</td><td>36.531</td><td>38.284</td><td class="B">33.724</td><td>0.656</td><td>0.656</td><td>0.490</td><td class="B">0.519</td></tr>
+          <tr><td>IndiansDiabetes（268 / 500）</td><td>64.204</td><td class="A">52.786</td><td>58.318</td><td>0.760</td><td class="B">0.770</td><td class="A">0.688</td><td>0.681</td></tr>
+          <tr><td>Ionosphere（25 / 326）</td><td>43.787</td><td>45.120</td><td class="B">0.000</td><td>0.637</td><td class="B">1.000</td><td>0.872</td><td class="B">1.000</td></tr>
+          <tr><td>spambase（1,913 / 2,687）</td><td>181.937</td><td class="A">126.088</td><td>153.063</td><td>0.778</td><td class="B">0.891</td><td>0.872</td><td>0.872</td></tr>
+          <tr><td>spect（212 / 55）</td><td>32.564</td><td>29.418</td><td class="B">25.230</td><td>0.715</td><td class="B">0.749</td><td>0.882</td><td class="B">0.894</td></tr>
+          <tr><td>vehicle（218 / 628）</td><td>21.856</td><td class="A">10.174</td><td>16.523</td><td>0.891</td><td class="B">0.960</td><td>0.920</td><td class="B">0.932</td></tr>
+          <tr><td>yeast（463 / 1,021）</td><td>165.147</td><td>145.130</td><td class="B">139.489</td><td>0.677</td><td class="B">0.703</td><td>0.581</td><td class="B">0.602</td></tr>
+          <tr class="sub"><td colspan="8">9 データ平均（論文 Table 12・13 に記載のある項目）</td></tr>
+          <tr><td><strong>9 データ平均</strong></td><td>—</td><td>—</td><td>—</td><td>0.711</td><td class="B">0.791</td><td>0.709</td><td class="B">0.732</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表2　不均衡な 9 データセットでのコスト考慮分類（Table 11）・均衡正解率（Table 12）・F1 スコア（Table 13）のテスト評価。左 3 列の誤分類コストは低いほど良く、論文 Table 11 に平均行はない。</p>
+
+    <p>コスト考慮分類では、CSBooleanOCT が 9 データすべてで CSDT を下回る低コストを達成し、ブラックボックスの CSRF よりも 6 データで低いコストとなった（<code>Ionosphere</code> ではテストコスト 0.000）。均衡正解率では FlowOCT に対して 8 勝 1 分、平均で 0.711 から 0.791 へ +8.0 ポイント向上し、Wilcoxon 符号順位検定の \(p = 0.012\) で有意差を示した。F1 スコアでも STreeD に対して 6 勝 2 分 1 敗、平均で 0.709 から 0.732 へ +2.3 ポイント向上し、Wilcoxon 検定の \(p = 0.028\) で有意に優位だった。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">最適決定木の研究の中での位置づけ</div>
+    <h2>単変量 MIP の枠組みに解釈しやすい多変量ブール規則を組み込み、浅い木と不均衡指標対応を両立した</h2>
+    <ul class="def">
+      <li><strong>解く問題</strong>：最大深さ \(D\)・1 ノード最大特徴量数 \(F_{\max}\)・葉の最小標本数 \(S_{\min}\)・複雑度罰則 \(\alpha\) のもとで、正解率・誤分類コスト・均衡正解率・F1 スコアのいずれかを最適化する分類木を求める。</li>
+      <li><strong>分岐と前提</strong>：多変量ブール規則 \(\sum_{f\in\mathcal{S}_t} x_{if} \le b_t\)（入力は MDLP とワンホット符号化で二値化した特徴量）。不均衡データの 3 拡張は二値分類を対象とする。</li>
+      <li><strong>位置づけと限界</strong>：<a href="../oct/">OCT</a> の MIP 定式化を多変量ブール規則へ広げ、超平面分岐（OCT-H）のような解釈性の低下を避けながら、単変量木より浅い深さで高い精度を得た。また bsnsing の発見的なブール規則分岐を、可変しきい値 \(b_t\) を持つ大域最適化へ一般化している。一方、定式化は NP 困難であり大規模データでは計算時間が課題になるため、論文は今後の課題としてベンダーズ分解、列生成法、多分岐への拡張を挙げている。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@misc{tu2024booleanoct,
+  title         = {BooleanOCT: Optimal Classification Trees based on multivariate Boolean Rules},
+  author        = {Tu, Jiancheng and Fan, Wenqi and Wu, Zhibin},
+  year          = {2024},
+  eprint        = {2401.16133},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.LG},
+  url           = {https://arxiv.org/abs/2401.16133}
+}</pre>
+    </div>
+    <p class="src">ページの数値と数式は arXiv:2401.16133v1（2024年1月29日投稿、CC BY 4.0、sss.tex）にもとづく。査読付き会議・論文誌での出版情報は確認できていない。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- interactive Boolean-rule lab (Example 1, Table 2) ----------
+(function () {
+  var lab = document.getElementById('rule-lab');
+  if (!lab) return;
+
+  var samples = [
+    { id: 'e1',  x: [0, 0, 0, 1, 0], y: 0 },
+    { id: 'e2',  x: [0, 0, 1, 0, 1], y: 0 },
+    { id: 'e3',  x: [0, 1, 0, 0, 0], y: 0 },
+    { id: 'e4',  x: [0, 1, 1, 0, 1], y: 1 },
+    { id: 'e5',  x: [1, 0, 0, 1, 0], y: 0 },
+    { id: 'e6',  x: [1, 1, 0, 1, 1], y: 1 },
+    { id: 'e7',  x: [1, 0, 1, 0, 0], y: 1 },
+    { id: 'e8',  x: [1, 1, 1, 0, 1], y: 1 },
+    { id: 'e9',  x: [1, 1, 1, 0, 0], y: 1 },
+    { id: 'e10', x: [1, 1, 1, 1, 1], y: 1 }
+  ];
+  var sel = [true, true, true, false, false];
+  var bVal = 1;
+
+  var fbtns = Array.prototype.slice.call(lab.querySelectorAll('.fbtn'));
+  var pbtns = Array.prototype.slice.call(lab.querySelectorAll('.pbtn'));
+  var slider = document.getElementById('b-slider');
+  var bDisp = document.getElementById('b-val');
+  var ruleEq = document.getElementById('rule-eq');
+  var ruleMeta = document.getElementById('rule-meta');
+  var tbody = document.getElementById('inst-body');
+  var leafCards = document.getElementById('leaf-cards');
+
+  function render() {
+    var active = [];
+    fbtns.forEach(function (btn, idx) {
+      btn.classList.toggle('off', !sel[idx]);
+      btn.querySelector('small').textContent = sel[idx] ? '選択' : '未使用';
+      if (sel[idx]) active.push(idx);
+    });
+
+    var maxB = Math.max(0, active.length - 1);
+    if (bVal > maxB) bVal = maxB;
+    slider.max = String(maxB);
+    slider.disabled = active.length === 0;
+    slider.value = String(bVal);
+    bDisp.textContent = active.length === 0 ? '—' : String(bVal);
+
+    // Partition samples
+    var left = [], right = [];
+    var rows = samples.map(function (s) {
+      var sum = active.reduce(function (acc, j) { return acc + s.x[j]; }, 0);
+      var goLeft = active.length === 0 ? true : (sum <= bVal);
+      if (goLeft) left.push(s); else right.push(s);
+      return { s: s, sum: sum, goLeft: goLeft };
+    });
+
+    function majority(arr) {
+      if (arr.length === 0) return { pred: null, c0: 0, c1: 0, ok: 0 };
+      var c0 = arr.filter(function (r) { return r.y === 0; }).length;
+      var c1 = arr.length - c0;
+      var pred = c1 > c0 ? 1 : 0;
+      return { pred: pred, c0: c0, c1: c1, ok: pred === 1 ? c1 : c0 };
+    }
+    var mL = majority(left), mR = majority(right);
+    var totalOk = mL.ok + mR.ok;
+
+    if (active.length === 0) {
+      ruleEq.textContent = '特徴量未選択（分岐なし）';
+      ruleMeta.textContent = '全 10 標本が単一の葉へ進み、多数決でクラス ' + mL.pred + ' を予測（正解 ' + totalOk + ' / 10 件）。';
+    } else {
+      var expr = active.map(function (j) { return 'f' + (j + 1); }).join(' + ');
+      ruleEq.textContent = expr + ' ≤ ' + bVal + ' ?';
+      var meaning = bVal === 0
+        ? '選択した特徴量がすべて 0 なら左、1 つ以上が 1（OR）なら右へ進む。'
+        : (bVal === active.length - 1
+          ? '選択した特徴量がすべて 1（AND）なら右、そうでなければ左へ進む。'
+          : '選択した ' + active.length + ' 特徴量のうち ' + (bVal + 1) + ' 個以上が 1 なら右、' + bVal + ' 個以下なら左へ進む。');
+      ruleMeta.textContent = meaning + '深さ 1 の正解数：' + totalOk + ' / 10 件（正解率 ' + (totalOk * 10) + '%）。';
+    }
+
+    tbody.innerHTML = rows.map(function (r) {
+      var pred = r.goLeft ? mL.pred : mR.pred;
+      var isOk = pred === r.s.y;
+      var cells = r.s.x.map(function (v, j) {
+        return '<td class="' + (sel[j] ? 'sel' : 'dim') + '">' + v + '</td>';
+      }).join('');
+      return '<tr>' +
+        '<td><b>' + r.s.id + '</b></td>' + cells +
+        '<td><b>' + r.sum + '</b></td>' +
+        '<td class="' + (r.goLeft ? 'goL' : 'goR') + '">' + (r.goLeft ? '左（≤ ' + bVal + '）' : '右（> ' + bVal + '）') + '</td>' +
+        '<td>' + r.s.y + '</td>' +
+        '<td class="' + (isOk ? 'ok' : 'err') + '">' + (isOk ? '正解' : '誤り') + '</td>' +
+      '</tr>';
+    }).join('');
+
+    function leafHtml(cls, title, arr, m) {
+      var list = arr.length ? arr.map(function (s) { return s.id; }).join(', ') : 'なし';
+      var predTxt = m.pred === null ? '該当なし' : ('予測クラス ' + m.pred + '（正解 ' + m.ok + ' / ' + arr.length + ' 件）');
+      return '<div class="leafcard ' + cls + '">' +
+        '<span class="ltag">' + title + '</span>' +
+        '<span class="lval">' + predTxt + '</span>' +
+        '<span class="ldesc">内訳：Class 0 が ' + m.c0 + ' 件、Class 1 が ' + m.c1 + ' 件（' + list + '）</span>' +
+      '</div>';
+    }
+    leafCards.innerHTML =
+      leafHtml('left', '左の葉（条件を満たす：≤ ' + bVal + '）', left, mL) +
+      leafHtml('right', '右の葉（条件を満たさない：> ' + bVal + '）', right, mR);
+  }
+
+  fbtns.forEach(function (btn, idx) {
+    btn.addEventListener('click', function () { sel[idx] = !sel[idx]; render(); });
+  });
+  slider.addEventListener('input', function () { bVal = parseInt(slider.value, 10); render(); });
+  pbtns.forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var list = btn.getAttribute('data-fset').split(',');
+      sel = [false, false, false, false, false];
+      list.forEach(function (s) { sel[parseInt(s, 10)] = true; });
+      bVal = parseInt(btn.getAttribute('data-b'), 10);
+      render();
+    });
+  });
+  render();
+})();
+
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

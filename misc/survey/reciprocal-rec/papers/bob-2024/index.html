@@ -1,0 +1,510 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Goda ら（2024）：求人検索の相互推薦を改善する Best-of-Both 手法（論文解説）</title>
+<meta name="description" content="A Best-of-Both Approach to Improve Match Predictions and Reciprocal Recommendations for Job Search（arXiv:2409.10992）の非公式の解説。真のマッチラベルと両方向の予測値を加重平均した擬似マッチスコアでメタモデルを学習し、企業の活動度別に重みを調整する BoB 手法を紹介する。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = existing approaches (Direct Match Prediction &
+                           Predict-then-Aggregate) and their tradeoffs
+                           (extreme label sparsity, error propagation)
+            --b (blue)   = proposed Best-of-Both (BoB) approach:
+                           pseudo-match scores, segment-level personalized
+                           weights, meta-model training, and test gains
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because
+            teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-ja); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.3rem/1.15 var(--font-ja); }
+.points .k .katex { font-size: 1.05em; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-ja); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 24em; }
+h2, .lead, .subtitle, .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figure img { display: block; width: 100%; max-width: 44rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.75rem; }
+figure.wide-img img { max-width: var(--wide); }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+p.src { font-size: 0.9rem; color: var(--muted); }
+
+/* ---------- interactive pseudo-match score explorer ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: minmax(15rem, 19rem) 1fr; gap: 1.6rem; background: var(--paper); }
+.ctrl { display: flex; flex-direction: column; gap: 0.95rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); color: var(--b); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl .mix { height: 10px; border-radius: 999px; overflow: hidden; display: flex; background: var(--a); }
+.ctrl .mix i { display: block; background: var(--b); height: 100%; }
+.ctrl .legend { display: flex; justify-content: space-between; font-size: 0.82rem; color: var(--muted); }
+.presets { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.preset { font: 600 0.78rem/1.2 var(--font-ja); border: 1px solid var(--hair); background: var(--paper); color: var(--ink); border-radius: 999px; padding: 0.35rem 0.7rem; cursor: pointer; }
+.preset:hover { background: var(--panel); }
+.preset.active { border-color: var(--b); background: var(--b-soft); color: var(--b); }
+.ctrl .formula { font: 500 0.84rem/1.5 var(--font-mono); color: var(--ink); background: var(--panel); border-radius: 8px; padding: 0.55rem 0.75rem; }
+.pairlist { display: flex; flex-direction: column; gap: 0.55rem; }
+.pairhead { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; font-size: 0.82rem; font-weight: 600; color: var(--muted); padding: 0 0.2rem; }
+.pairhead span:last-child { white-space: nowrap; }
+.pairitem { border: 1px solid var(--hair); border-radius: 10px; padding: 0.6rem 0.8rem; display: grid; grid-template-columns: 1fr auto; gap: 0.35rem 0.8rem; align-items: center; background: var(--paper); }
+.pairitem.matched { border-color: var(--b); background: var(--b-soft); }
+.pairinfo { display: flex; flex-direction: column; gap: 0.25rem; }
+.pairname { font-size: 0.92rem; font-weight: 600; display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem; }
+.tag { font-size: 0.74rem; font-weight: 600; padding: 0.1rem 0.45rem; border-radius: 999px; }
+.tag.m1 { background: var(--b); color: #fff; }
+.tag.m0 { background: var(--panel); color: var(--muted); }
+.pairmeta { font-size: 0.8rem; color: var(--muted); font-family: var(--font-mono); }
+.sbar { height: 8px; background: var(--panel); border-radius: 999px; overflow: hidden; display: flex; }
+.sbar i.pt { display: block; height: 100%; background: var(--a); }
+.sbar i.tr { display: block; height: 100%; background: var(--b); }
+.pairscore { font: 650 0.95rem var(--font-mono); text-align: right; white-space: nowrap; color: var(--ink); }
+.pairitem.matched .pairscore { color: var(--b); }
+.pairscore small { display: block; font-size: 0.76rem; font-weight: 500; color: var(--muted); }
+.note { font-size: 0.88rem; color: var(--muted); grid-column: 1 / -1; line-height: 1.6; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: var(--wide); height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+svg.fig text.val { paint-order: stroke; stroke: #fff; stroke-width: 4px; stroke-linejoin: round; }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.45rem 0.75rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl tr.grouphead td { font-weight: 650; background: var(--panel); text-align: left; color: var(--ink); padding-top: 0.5rem; padding-bottom: 0.5rem; }
+table.tbl td.B { color: var(--b); font-weight: 650; }
+table.tbl td.A { color: var(--a); font-weight: 600; }
+table.tbl tr.best td { background: var(--b-soft); }
+.tblwrap { max-width: var(--prose); overflow-x: auto; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; font-family: var(--font-ja); }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .lab { grid-template-columns: 1fr; padding: 1rem; }
+  table.tbl { font-size: 0.86rem; }
+  table.tbl th, table.tbl td { padding: 0.4rem 0.5rem; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← 双方向市場の推薦 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">arXiv · 2024</div>
+  <h1>A Best-of-Both Approach to Improve Match Predictions and Reciprocal Recommendations for Job Search</h1>
+  <p class="subtitle">求人検索におけるマッチ予測と相互推薦を改善する Best-of-Both 手法</p>
+
+  <ul class="authors">
+    <li><b>Shuhei Goda</b><span>Wantedly, Inc.</span></li>
+    <li><b>Yudai Hayashi</b><span>Wantedly, Inc.</span></li>
+    <li><b>Yuta Saito</b><span>Cornell University</span></li>
+  </ul>
+
+  <p class="lead">求人サービスの相互推薦では、過去のマッチ結果から直接学習する方法は<span class="A">ラベルが極端に疎</span>で精度が出にくく、両側の行動を別々のモデルで予測して集約する方法は<span class="A">モデル間の誤差伝播</span>が課題になる。Goda らは正確だが疎な真のマッチラベルと、誤差を含むが密な予測値を加重平均した<span class="B">擬似マッチスコア</span>を作り、それを予測するメタモデルを学習する Best-of-Both（BoB）手法を提案した。Wantedly Visit の実データでは、企業の活動度ごとに重みを変える個人化 BoB が NDCG@10 で 0.1050 を達成し、最良の既存集約手法（0.0979）と全体共通の重み（0.1021）を上回った。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://arxiv.org/abs/2409.10992">arXiv</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。直接マッチ予測と予測後集約の2つの既存手法、真のラベルの疎らさと2モデルの誤差伝播という対照的な限界、両者を加重平均した擬似マッチスコアでメタモデルを学ぶBoB手法、Wantedly Visitの実データにおけるNDCG@10の比較結果、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">真のラベル × 予測値の加重平均</span><span class="d">疎だが正確な真のマッチラベル \(m\) と、密だが誤差を含む予測値 \(\hat{p}^{c \rightarrow j}\hat{p}^{j \rightarrow c}\) を \(\alpha\) で混ぜた擬似マッチスコアでメタモデルを学習する。</span></li>
+    <li><span class="k">NDCG@10：0.0979 → 0.1050</span><span class="d">Wantedly Visit の実データで、セグメント別の \(\alpha\) が最良のベースライン（調和平均 0.0979）と全体共通の BoB（\(\alpha = 0.25\) で 0.1021）を上回った。</span></li>
+    <li><span class="k">活動度で変わる最適 \(\alpha\)</span><span class="d">活動度の高い企業は低い \(\alpha\)（0.0、0.25）で予測値を活かし、低い企業は高い \(\alpha\)（0.75）で真のラベルを重視するほうが有効だった。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景と問題設定</div>
+    <h2>求人マッチングの相互推薦では真のラベルの疎らさと 2 モデル集約の誤差伝播が課題になる</h2>
+    <p>企業集合を \(\mathcal{C}\)、求職者集合を \(\mathcal{J}\) とする。企業 \(c \in \mathcal{C}\) が求職者 \(j \in \mathcal{J}\) にスカウトを送る確率を \(p^{c \rightarrow j}\)、求職者 \(j\) が企業 \(c\) に返信する確率を \(p^{j \rightarrow c}\) と表すと、組 \((c, j)\) でマッチが成立する確率は \(m(c, j) = p^{c \rightarrow j} \cdot p^{j \rightarrow c}\) になる。各企業 \(c\) に対して真のマッチ確率の降順で求職者リスト \(\sigma_c^* := \mathrm{argsort}_{j \in \mathcal{J}}\; m(c, j)\) を提示できればマッチ数を最大化できる（論文 式 1、逆方向の求人推薦にも同様に適用できる）。なお論文は混雑の最適化は扱わず、未知の \(m(c, j)\) の推定精度を高める問題に焦点を当てている。</p>
+    <figure>
+      <img src="assets/fig1_problem.png" alt="企業 c に求職者の推薦順位 σ_c（j1, j2, j3）を提示し、企業からスカウト（y^{c→j}=1）が送られ、求職者から返信（y^{j→c}=1）があった j1 のみ Match となり、返信のない j2 やスカウトのない j3 は No match となる流れを示す図。" loading="lazy">
+      <figcaption>図1　求人サービスにおける相互推薦の設定（論文の Figure 1、CC BY 4.0）。プラットフォームが企業 \(c\) に求職者ランキング \(\sigma_c\) を提示し、企業からのスカウトと求職者からの返信がそろったときにマッチが成立する。</figcaption>
+    </figure>
+    <p>マッチ確率の推定には従来 2 つのアプローチがあるが、それぞれ対照的な弱点を持つ。</p>
+    <ul class="def">
+      <li><strong class="A">直接マッチ予測（DMP：Direct Match Prediction）</strong>：観測された二値のマッチラベル \(m_i \in \{0, 1\}\) から予測モデル \(\hat{m} = \mathrm{argmin}_{\hat{m}'} \sum_{i=1}^n \ell(\hat{m}'(c_i, j_i), m_i)\) を直接学習する（論文 式 3）。目的と一致した正確なラベルを使える一方、両側の行動がそろわなければ正例にならないため、ラベルが通常の暗黙的フィードバック以上に極端に疎になり、精度が出にくい。</li>
+      <li><strong class="A">予測後集約（PtA：Predict-then-Aggregate）</strong>：企業側の行動 \(y_i^{c \rightarrow j}\) と求職者側の行動 \(y_i^{j \rightarrow c}\) を 2 つの独立したモデル \(\hat{p}^{c \rightarrow j}\)、\(\hat{p}^{j \rightarrow c}\) で学習し、積や調和平均などの集約関数 \(M(\hat{p}^{c \rightarrow j}, \hat{p}^{j \rightarrow c})\) で順位づける（論文 式 6・7）。片側ごとの密なデータを使える一方、集約の設計が経験的になりやすく、先に起こる行動（スカウト）のほうが後続の行動（返信）より密なため 1 つ目のモデルの予測はばらつきが大きくなりやすく、その誤差が最終順位に大きく影響する（偏った誤差伝播）。</li>
+    </ul>
+  </section>
+
+  <section id="method">
+    <div class="kicker">提案手法</div>
+    <h2>真のマッチラベルと予測値の加重平均を擬似マッチスコアとし、メタモデルに学習させる</h2>
+    <p>真のマッチラベルは正確だが疎で、PtA のマッチ予測値は誤差を含むが密という正反対の性質を持つ。Goda らの Best-of-Both（BoB）手法は、この 2 つを重み \(\alpha \in [0, 1]\) で加重平均した<strong class="B">擬似マッチスコア（pseudo-match score）</strong>を教師信号として作る（論文 式 8）。</p>
+    <div class="eq">\[ s_{\mathrm{pseudo}}(c, j; \alpha) = \alpha \cdot m + (1 - \alpha) \cdot \left(\hat{p}^{c \rightarrow j} \cdot \hat{p}^{j \rightarrow c}\right) \]</div>
+    <p>重み \(\alpha\) が大きいほど真のマッチラベル \(m\) を重視し、小さいほど PtA による予測値 \(\hat{p}^{c \rightarrow j} \cdot \hat{p}^{j \rightarrow c}\) を重視する。さらに、全組に共通の \(\alpha\) を使う代わりに、組 \((c, j)\) や利用者セグメントごとに異なる重み \(\alpha_{c, j}\) を割り当てる<strong class="B">個人化擬似マッチスコア</strong>へ拡張できる（論文 式 9）。</p>
+    <div class="eq">\[ s_{\mathrm{pseudo}}(c, j; \alpha_{c,j}) = \alpha_{c,j} \cdot m(c, j) + (1 - \alpha_{c,j}) \cdot \hat{p}^{c \rightarrow j} \cdot \hat{p}^{j \rightarrow c} \]</div>
+    <p>この擬似マッチスコアを予測目標としてメタモデル \(\hat{f}\) を学習し、推論時は \(\hat{f}(c, j)\) の降順で推薦リスト \(\sigma_c^{bob} = \mathrm{argsort}_j\, f(c, j)\) を作る（論文 式 10・11）。</p>
+    <div class="eq">\[ \hat{f} = \mathrm{argmin}_{f'} \sum_{(c, j)} \ell\bigl(f'(c, j),\; s_{\mathrm{pseudo}}(c, j; \alpha)\bigr) \]</div>
+    <ul class="def">
+      <li><strong>手順 1（PtA モデルの学習）</strong>：学習データ \(\mathcal{D}\) から企業側モデル \(\hat{p}^{c \rightarrow j}\) と求職者側モデル \(\hat{p}^{j \rightarrow c}\) を別々に学習する（論文 Algorithm 1）。</li>
+      <li><strong>手順 2（擬似マッチスコアの算出）</strong>：真のマッチラベル、両モデルの積による予測値、重み \(\alpha_{c, j}\) から擬似マッチスコアを計算する。</li>
+      <li><strong>手順 3（メタモデルの学習と推薦）</strong>：擬似マッチスコアを目的変数にメタモデル \(\hat{f}\) を学習し、その予測値の降順で企業へ求職者を推薦する。</li>
+    </ul>
+
+    <div class="lab" id="bob-lab" aria-label="擬似マッチスコアの重み α を試す模式図">
+      <div class="ctrl">
+        <label>
+          <span class="row"><span>真のラベルの重み \(\alpha\)</span><output id="out-alpha">0.25</output></span>
+          <input type="range" id="in-alpha" min="0" max="1" step="0.05" value="0.25">
+        </label>
+        <div class="mix" aria-hidden="true"><i id="mix-true" style="width:25%"></i></div>
+        <div class="legend"><span>真のマッチラベル \(\alpha\)</span><span>PtA 予測値 \(1 - \alpha\)</span></div>
+        <div class="presets" role="group" aria-label="実験で報告された代表的な重み">
+          <button type="button" class="preset" data-a="0">High 最適 0.00</button>
+          <button type="button" class="preset active" data-a="0.25">全体最適 0.25</button>
+          <button type="button" class="preset" data-a="0.75">Low 最適 0.75</button>
+          <button type="button" class="preset" data-a="1">DMP 相当 1.00</button>
+        </div>
+        <div class="formula" id="lab-formula">s_pseudo = 0.25 × m + 0.75 × (p̂_c→j · p̂_j→c)</div>
+      </div>
+      <div class="pairlist" id="lab-list"></div>
+      <p class="note">模式図。論文の式 8 に従い、架空の 4 組について \(\alpha\) が教師信号 \(s_{\mathrm{pseudo}}\) をどう変えるかを示す。\(\alpha = 1.00\) ではマッチ実績のある組だけが 1 になり残りは 0 になる（疎な DMP 相当）。\(\alpha\) を下げると未マッチの組にも PtA 予測値に応じた連続的な教師信号が入る。ボタンの数値（0.00、0.25、0.75、1.00）は論文の実験で検証・選択された設定である。</p>
+    </div>
+  </section>
+
+  <section id="results">
+    <div class="kicker">実験設計と全体の比較</div>
+    <h2>Wantedly Visit の実データで BoB は単一方向や既存集約手法を上回る NDCG@10 を示した</h2>
+    <p>評価には日本の求人プラットフォーム Wantedly Visit で 2023 年 11 月〜2024 年 2 月に収集された本番データを用いた。企業が求職者にスカウトを送り、求職者が前向きに返信した場合をマッチ（\(m(c, j) = 1\)）、それ以外を非マッチ（\(m(c, j) = 0\)）と定義した。特徴量には求職者のプロフィール（学歴、職種、職歴、自己紹介、将来の志向、スキル）、企業の情報と求人内容、双方の行動ログを使用している。</p>
+    <p>メタモデル \(f\) には勾配ブースティング決定木（GBDT）を採用し、時系列分割で学習データとテストデータを分け、ハイパーパラメータは 5 分割交差検証で調整した。評価指標はテストデータの真のマッチラベルで計算した NDCG@10 で、論文はこのオフライン評価パイプラインが同サービスのオンライン実験の結果と整合することを検証済みだとしている。</p>
+
+    <div class="tblwrap">
+    <table class="tbl">
+      <thead>
+        <tr><th>手法</th><th>NDCG@10（テストデータ）</th></tr>
+      </thead>
+      <tbody>
+        <tr class="grouphead"><td colspan="2">ベースライン（予測後集約・単一方向）</td></tr>
+        <tr><td>Scout-Only（\(\hat{p}^{c \rightarrow j}\)）</td><td>0.0592</td></tr>
+        <tr><td>Reply-Only（\(\hat{p}^{j \rightarrow c}\)）</td><td>0.0886</td></tr>
+        <tr><td>Multiplication（\(\hat{p}^{c \rightarrow j} \cdot \hat{p}^{j \rightarrow c}\)）</td><td>0.0969</td></tr>
+        <tr><td>Harmonic Mean（\(\frac{2\hat{p}^{c \rightarrow j}\hat{p}^{j \rightarrow c}}{\hat{p}^{c \rightarrow j}+\hat{p}^{j \rightarrow c}}\)）</td><td class="A">0.0979</td></tr>
+        <tr class="grouphead"><td colspan="2">提案手法 BoB（全体共通の \(\alpha\)）</td></tr>
+        <tr><td>BoB（Global \(\alpha = 0.00\)）</td><td>0.1017</td></tr>
+        <tr><td><strong>BoB（Global \(\alpha = 0.25\)）</strong></td><td class="B">0.1021</td></tr>
+        <tr><td>BoB（Global \(\alpha = 0.50\)）</td><td>0.0926</td></tr>
+        <tr><td>BoB（Global \(\alpha = 0.75\)）</td><td>0.0944</td></tr>
+        <tr><td>BoB（Global \(\alpha = 1.00\)）</td><td>0.0932</td></tr>
+        <tr class="grouphead"><td colspan="2">提案手法 BoB（セグメント別の個人化 \(\alpha\)）</td></tr>
+        <tr class="best"><td><strong>BoB（Personalized \(\alpha\)）</strong></td><td class="B">0.1050</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="src">表1　Wantedly Visit テストデータにおける各手法の NDCG@10（論文 Table 1）。</p>
+
+    <figure>
+      <svg class="fig" viewBox="0 0 880 390" role="img" aria-label="論文 Table 1 の NDCG@10 を比較する横棒グラフ。Scout-Only が 0.0592、Reply-Only が 0.0886、Multiplication が 0.0969、最良ベースラインの Harmonic Mean が 0.0979。BoB の全体共通 α では α=0.00 が 0.1017、α=0.25 が 0.1021、α=0.50 が 0.0926、α=0.75 が 0.0944、α=1.00 が 0.0932。個人化 α の BoB が最高の 0.1050 を記録した。">
+        <text x="20" y="28" font-size="15" font-weight="650" fill="#16202E">テストデータの NDCG@10 の比較（論文 Table 1 の数値から作図）</text>
+        <!-- scale: x(v) = 250 + (v / 0.115) * 560 -->
+        <line x1="250" y1="48" x2="250" y2="352" stroke="#16202E" stroke-width="1.2"/>
+        <line x1="493.5" y1="48" x2="493.5" y2="352" stroke="#D9DEE6"/>
+        <line x1="639.6" y1="48" x2="639.6" y2="352" stroke="#D9DEE6"/>
+        <line x1="726.7" y1="48" x2="726.7" y2="352" stroke="#C2410C" stroke-width="1.4" stroke-dasharray="5 4"/>
+        <line x1="737.0" y1="48" x2="737.0" y2="352" stroke="#D9DEE6"/>
+        <text x="250" y="372" font-size="13" fill="#5B6676" text-anchor="middle">0.00</text>
+        <text x="493.5" y="372" font-size="13" fill="#5B6676" text-anchor="middle">0.05</text>
+        <text x="639.6" y="372" font-size="13" fill="#5B6676" text-anchor="middle">0.08</text>
+        <text x="737.0" y="372" font-size="13" fill="#5B6676" text-anchor="middle">0.10</text>
+        <text x="726.7" y="44" font-size="12" font-weight="600" fill="#C2410C" text-anchor="middle">最良ベースライン 0.0979</text>
+
+        <!-- Baselines -->
+        <text x="238" y="69" font-size="13" fill="#5B6676" text-anchor="end">Scout-Only</text>
+        <rect x="250" y="55" width="288.3" height="17" rx="3" fill="#C2410C" fill-opacity="0.45"/>
+        <text class="val" x="546" y="69" font-size="13" fill="#5B6676">0.0592</text>
+
+        <text x="238" y="97" font-size="13" fill="#5B6676" text-anchor="end">Reply-Only</text>
+        <rect x="250" y="83" width="431.4" height="17" rx="3" fill="#C2410C" fill-opacity="0.55"/>
+        <text class="val" x="689" y="97" font-size="13" fill="#5B6676">0.0886</text>
+
+        <text x="238" y="125" font-size="13" fill="#16202E" text-anchor="end">Multiplication</text>
+        <rect x="250" y="111" width="471.9" height="17" rx="3" fill="#C2410C" fill-opacity="0.72"/>
+        <text class="val" x="730" y="125" font-size="13" fill="#16202E">0.0969</text>
+
+        <text x="238" y="153" font-size="13" font-weight="650" fill="#C2410C" text-anchor="end">Harmonic Mean</text>
+        <rect x="250" y="139" width="476.7" height="17" rx="3" fill="#C2410C"/>
+        <text class="val" x="735" y="153" font-size="13" font-weight="650" fill="#C2410C">0.0979</text>
+
+        <line x1="28" y1="167" x2="852" y2="167" stroke="#EEF0F3"/>
+
+        <!-- BoB Global -->
+        <text x="238" y="189" font-size="13" fill="#16202E" text-anchor="end">BoB (Global α = 0.00)</text>
+        <rect x="250" y="175" width="495.2" height="17" rx="3" fill="#1D4ED8" fill-opacity="0.72"/>
+        <text class="val" x="753" y="189" font-size="13" fill="#1D4ED8">0.1017</text>
+
+        <text x="238" y="217" font-size="13" font-weight="650" fill="#1D4ED8" text-anchor="end">BoB (Global α = 0.25)</text>
+        <rect x="250" y="203" width="497.2" height="17" rx="3" fill="#1D4ED8" fill-opacity="0.9"/>
+        <text class="val" x="755" y="217" font-size="13" font-weight="650" fill="#1D4ED8">0.1021</text>
+
+        <text x="238" y="245" font-size="13" fill="#5B6676" text-anchor="end">BoB (Global α = 0.50)</text>
+        <rect x="250" y="231" width="450.9" height="17" rx="3" fill="#5B6676" fill-opacity="0.5"/>
+        <text class="val" x="709" y="245" font-size="13" fill="#5B6676">0.0926</text>
+
+        <text x="238" y="273" font-size="13" fill="#5B6676" text-anchor="end">BoB (Global α = 0.75)</text>
+        <rect x="250" y="259" width="459.7" height="17" rx="3" fill="#5B6676" fill-opacity="0.5"/>
+        <text class="val" x="718" y="273" font-size="13" fill="#5B6676">0.0944</text>
+
+        <text x="238" y="301" font-size="13" fill="#5B6676" text-anchor="end">BoB (Global α = 1.00)</text>
+        <rect x="250" y="287" width="453.8" height="17" rx="3" fill="#5B6676" fill-opacity="0.5"/>
+        <text class="val" x="712" y="301" font-size="13" fill="#5B6676">0.0932</text>
+
+        <line x1="28" y1="315" x2="852" y2="315" stroke="#EEF0F3"/>
+
+        <!-- BoB Personalized -->
+        <text x="238" y="338" font-size="13.5" font-weight="700" fill="#1D4ED8" text-anchor="end">BoB (Personalized α)</text>
+        <rect x="250" y="323" width="511.3" height="19" rx="3" fill="#1D4ED8"/>
+        <text class="val" x="769" y="338" font-size="13.5" font-weight="700" fill="#1D4ED8">0.1050</text>
+      </svg>
+      <figcaption>図2　論文 Table 1 の NDCG@10 の比較。単一方向の Scout-Only（0.0592）と Reply-Only（0.0886）は低く、両方向を使う調和平均がベースライン中最良（0.0979）だった。全体共通の BoB では \(\alpha = 0.25\) が 0.1021、セグメント別に \(\alpha\) を選んだ個人化 BoB が 0.1050 を達成した。</figcaption>
+    </figure>
+
+    <p>単一方向の Scout-Only（0.0592）と Reply-Only（0.0886）は性能が低く、双方向の選好を考慮する必要性が裏づけられた。全体共通の \(\alpha\) では \(\alpha = 0.25\) が 0.1021 で最良ベースラインの調和平均（0.0979）を上回った一方、\(\alpha = 0.50\) 以上では 0.0926〜0.0944 に低下しており、交差検証による \(\alpha\) の調整が重要であることが分かる。</p>
+  </section>
+
+  <section id="segments">
+    <div class="kicker">セグメント別の傾向と個人化</div>
+    <h2>企業の活動度によって最適な \(\alpha\) は大きく異なり、セグメント別の設定で NDCG@10 は 0.1050 まで伸びた</h2>
+    <p>企業を活動度に応じて High、Middle、Low の 3 セグメントに分け、各セグメントで \(\alpha\) を変えたときの調和平均（最良ベースライン）に対する NDCG@10 の相対性能を比較した（論文の Figure 2）。個人化 BoB では経験的に常に性能悪化を招いた \(\alpha = 1.0\) を除き、各セグメントで \(\{0.0, 0.25, 0.5, 0.75\}\) の 4 値を探索した。</p>
+    <figure class="wide-img">
+      <img src="assets/fig2_segments.png" alt="企業の活動度別（High、Middle、Low Segment）に横軸 α（0.0〜1.0）、縦軸を最良ベースライン（Harmonic Mean、赤破線 1.0）に対する NDCG@10 の相対性能で示した 3 枚の折れ線グラフ。High では α=0.0 と 0.25 で大きく 1.0 を上回り、Middle は全 α で 1.0 をわずかに下回り、Low では α=0.75 で最も大きく 1.0 を上回る。" loading="lazy">
+      <figcaption>図3　企業活動度セグメント別の \(\alpha\) と相対 NDCG@10 の関係（論文の Figure 2、CC BY 4.0）。赤破線の 1.0 は最良ベースライン（Harmonic Mean）を表す。</figcaption>
+    </figure>
+    <ul class="def">
+      <li><strong>High Activity セグメント</strong>：低い \(\alpha\)（0.0 と 0.25）でベースラインを大きく上回った。論文は、データ量が豊富なため個別のマッチ予測の質が高いこと、メタモデルが PtA の集約で生じる誤差伝播を抑えうること、豊富な真のラベルと擬似ラベルの組み合わせがアンサンブルに近い効果をもたらしうることを要因の候補に挙げている。</li>
+      <li><strong>Low Activity セグメント</strong>：対照的に高い \(\alpha\)（0.75）で最も良い性能を示した。データが少ない層ではマッチラベルだけでなく応募や返信のラベルも乏しいため、個別モデルの予測精度が低くなりやすい。不正確な予測値に頼るより、少数でも正確な真のマッチラベルを重視するほうが有効である可能性を論文は指摘している。</li>
+      <li><strong>Middle Activity セグメント</strong>：論文の Figure 2 の分析（RQ2）では低い \(\alpha\)（0.0 と 0.25）が相対的にやや良いものの、いずれの \(\alpha\) でもベースラインをわずかに下回った。予測の精度も真のラベルの量も High ほど十分とはいえず、両方の長所を引き出しにくい可能性があると考察されている。</li>
+    </ul>
+    <p>セグメント別に \(\alpha\) を選んだ個人化 BoB（RQ3）では、（High、Middle、Low）の最適 \(\alpha\) がそれぞれ 0.0、0.75、0.75 となり、全体の NDCG@10 は 0.1050 に達して、最良ベースライン（0.0979）と全体共通の BoB（0.1021）をともに上回った。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">双方向市場の推薦研究の中での位置づけ</div>
+    <h2>混雑の最適化とは役割を分け、実務で導入しやすいマッチ予測の精度改善に焦点を当てている</h2>
+    <p>双方向市場の推薦研究には両側の選好を別々に推定して調和平均や積で集約する相互推薦（RECON、Xia ら 2015、Neve・Palomares 2019 など）と、推薦が一部に集中する混雑をランキング全体で最適化する流れ（<a href="../su-2022/">Su ら 2022</a>、<a href="../tomita-2023/">Tomita ら 2023</a> など）がある。この論文は混雑の最適化は扱わず、その前段となるマッチ確率の予測精度を実務で導入しやすい擬似ラベルとメタモデルの枠組みで高める点に焦点を当てている。</p>
+    <ul class="def">
+      <li><strong>実務上の利点</strong>：既存の PtA モデルから得られる予測値と真のマッチラベルを混ぜるだけで構成でき、メタモデルには GBDT などの標準的な教師あり学習器をそのまま使える。</li>
+      <li><strong>確認された限界</strong>：Middle Activity セグメントではベースラインに対する改善が見られず、わずかに性能が低下した。また、評価は単一の求人サービス（Wantedly Visit）のオフライン実験に限られる（オフライン評価とオンライン実験の整合性は確認済みと述べる）。</li>
+      <li><strong>関連研究とのつながりと今後の課題</strong>：論文は <a href="../su-2022/">Su ら（2022）</a>や Tomita ら（2022）の混雑を考慮する枠組みと BoB のマッチ予測を組み合わせる方向性、オンラインデートやメンター・メンティーのマッチングなど他領域への適用、行動やフィードバックに応じた \(\alpha\) の動的調整を今後の課題に挙げている。同じ Wantedly Visit の実データを用いた関連研究には、オフ方策評価を扱う <a href="../ope-matching/">Hayashi ら（2025）</a>や継続率重視の後処理をオンライン検証した <a href="../ute-2026/">Ute ら（2026）</a>がある。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@misc{goda2024bestofboth,
+  title         = {A Best-of-Both Approach to Improve Match Predictions and Reciprocal Recommendations for Job Search},
+  author        = {Goda, Shuhei and Hayashi, Yudai and Saito, Yuta},
+  year          = {2024},
+  eprint        = {2409.10992},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.IR},
+  url           = {https://arxiv.org/abs/2409.10992}
+}</pre>
+    </div>
+    <p class="src">ページの数式・数値・図版は arXiv 版（2409.10992v2、2024 年 9 月 18 日）による。論文 1 ページ目および arXiv ページに CC BY 4.0 ライセンスの記載がある。DOI や公開コードの URL は論文本文に記載がない。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+
+// ---------- interactive pseudo-match score explorer (schematic based on Eq. 8) ----------
+(function () {
+  var pairs = [
+    { name: '組 A（マッチ成立）', m: 1, pcj: 0.70, pjc: 0.50 },
+    { name: '組 B（高予測・未マッチ）', m: 0, pcj: 0.80, pjc: 0.60 },
+    { name: '組 C（中予測・未マッチ）', m: 0, pcj: 0.50, pjc: 0.40 },
+    { name: '組 D（低予測・未マッチ）', m: 0, pcj: 0.25, pjc: 0.20 }
+  ];
+  var inAlpha = document.getElementById('in-alpha');
+  var outAlpha = document.getElementById('out-alpha');
+  var mixTrue = document.getElementById('mix-true');
+  var formulaEl = document.getElementById('lab-formula');
+  var listEl = document.getElementById('lab-list');
+  var presets = Array.prototype.slice.call(document.querySelectorAll('.preset'));
+
+  function update() {
+    var a = parseFloat(inAlpha.value);
+    outAlpha.textContent = a.toFixed(2);
+    mixTrue.style.width = Math.round(a * 100) + '%';
+    formulaEl.textContent = 's_pseudo = ' + a.toFixed(2) + ' × m + ' + (1 - a).toFixed(2) + ' × (p̂_c→j · p̂_j→c)';
+
+    presets.forEach(function (btn) {
+      var v = parseFloat(btn.getAttribute('data-a'));
+      btn.classList.toggle('active', Math.abs(v - a) < 0.001);
+    });
+
+    var html = '<div class="pairhead"><span>架空の企業・求職者ペア（式 8 の計算例）</span><span>擬似マッチスコア</span></div>';
+    pairs.forEach(function (p) {
+      var pred = p.pcj * p.pjc;
+      var truePart = a * p.m;
+      var predPart = (1 - a) * pred;
+      var score = truePart + predPart;
+      var cls = 'pairitem' + (p.m === 1 ? ' matched' : '');
+      var badge = p.m === 1 ? '<span class="tag m1">m = 1</span>' : '<span class="tag m0">m = 0</span>';
+      html += '<div class="' + cls + '">' +
+        '<div class="pairinfo">' +
+          '<div class="pairname"><span>' + p.name + '</span>' + badge + '</div>' +
+          '<div class="pairmeta">p̂_c→j=' + p.pcj.toFixed(2) + ', p̂_j→c=' + p.pjc.toFixed(2) + ' → 積 ' + pred.toFixed(2) + '</div>' +
+          '<div class="sbar"><i class="tr" style="width:' + Math.round(truePart * 100) + '%"></i><i class="pt" style="width:' + Math.round(predPart * 100) + '%"></i></div>' +
+        '</div>' +
+        '<div class="pairscore">' + score.toFixed(3) + '<small>' + truePart.toFixed(2) + ' + ' + predPart.toFixed(2) + '</small></div>' +
+      '</div>';
+    });
+    listEl.innerHTML = html;
+  }
+
+  inAlpha.addEventListener('input', update);
+  presets.forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      inAlpha.value = btn.getAttribute('data-a');
+      update();
+    });
+  });
+  update();
+})();
+</script>
+</body>
+</html>

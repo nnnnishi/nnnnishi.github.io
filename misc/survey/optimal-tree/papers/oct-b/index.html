@@ -1,0 +1,730 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OCT-B：バギング標本全体で学習する単一の最適分類木（論文解説）</title>
+<meta name="description" content="Robust Interpretable Learning via a Single Optimal Classification Tree Trained Across Bagged Samples（Nolan Alexander, Henning Mortveit, arXiv:2612.07988）の非公式の解説。単一の最適分類木の目的関数に B 個のブートストラップ標本上の平均正規化誤分類損失を組み込む OCT-B の MIO 定式化、ベンダーズ分解、理論的根拠を整理する（実験結果は今後公開予定）。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE — Japanese-only unofficial explainer (optimal decision tree survey)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Section: kicker label -> one-sentence claim (h2) -> short prose -> one figure.
+   Colour : two semantic accents only, used consistently in text, maths, figures and the teaser.
+            --a  (orange) = existing approaches & pitfalls (single-sample OCT, uninterpretable
+                            random forest ensemble, bag-indexed c_kt^(b) underestimation,
+                            OCT upper-bound infeasibility collision, O(n*|T_L|*B) full MIP growth)
+            --b  (blue)   = proposed OCT-B (single interpretable tree trained over B bootstrap bags,
+                            shared original-data majority c_kt, Benders decomposition with
+                            B-independent master & subtree-level cuts, Propositions 1-2)
+   Lang   : Japanese only (unofficial explainer of someone else's paper). data-lang="ja" is fixed;
+            it stays only because ../../../assets/teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(1.85rem, 4.2vw, 2.95rem); font-weight: 650; line-height: 1.14; letter-spacing: -0.022em; max-width: 26ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.18rem; line-height: 1.68; max-width: 41rem; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-ja); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.18rem/1.25 var(--font-ja); }
+.points span.d { font-size: 0.92rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-ja); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 24em; }
+h2, .lead, .subtitle, .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.55rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+svg.fig { display: block; width: 100%; max-width: 58rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+
+/* ---------- interactive shared-c_kt & upper-bound lab ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: 1fr; gap: 1.4rem; background: var(--paper); }
+@media (min-width: 761px) {
+  .lab { grid-template-columns: minmax(17rem, 20.5rem) 1fr; }
+}
+.ctrl { display: flex; flex-direction: column; gap: 0.95rem; }
+.ctrl-title { font-size: 0.92rem; font-weight: 650; color: var(--ink); }
+.presets { display: flex; flex-direction: column; gap: 0.45rem; }
+.pbtn {
+  font: 600 0.85rem/1.38 var(--font-ja); padding: 0.52rem 0.85rem; border-radius: 10px; text-align: left;
+  border: 1.5px solid var(--hair); background: var(--panel); color: var(--ink); cursor: pointer;
+}
+.pbtn:hover { border-color: var(--ink); }
+.pbtn.on { border-color: var(--b); background: var(--b-soft); color: var(--b); }
+.pbtn.warn.on { border-color: var(--a); background: var(--a-soft); color: var(--a); }
+.sbox { display: flex; flex-direction: column; gap: 0.4rem; background: #FAFBFC; border: 1px solid var(--hair); border-radius: 10px; padding: 0.7rem 0.85rem; }
+.sbox label { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; font-size: 0.86rem; font-weight: 600; color: var(--ink); }
+.sbox label span:last-child { white-space: nowrap; }
+.sbox input[type="range"] { width: 100%; accent-color: var(--b); }
+.sbox .shint { font-size: 0.79rem; color: var(--muted); line-height: 1.45; }
+.labnote { font-size: 0.86rem; color: var(--muted); line-height: 1.6; }
+.lab-right { display: flex; flex-direction: column; gap: 0.9rem; }
+.lab-plot { border: 1px solid var(--hair); border-radius: 10px; background: #FAFBFC; padding: 0.45rem; }
+.lab-plot svg { display: block; width: 100%; height: auto; }
+.statgrid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0.7rem; }
+.statcard { border: 1px solid var(--hair); border-radius: 10px; padding: 0.7rem 0.9rem; display: flex; flex-direction: column; gap: 0.18rem; background: var(--paper); }
+.statcard.hi { border-color: var(--b); background: #F8FAFF; }
+.statcard.warn { border-color: var(--a); background: #FFF8F5; }
+.statcard .stag { font-size: 0.78rem; font-weight: 650; color: var(--muted); }
+.statcard.hi .stag { color: var(--b); }
+.statcard.warn .stag { color: var(--a); }
+.statcard .sval { font: 700 1.08rem/1.25 var(--font-en); color: var(--ink); font-variant-numeric: tabular-nums; }
+.statcard.hi .sval { color: var(--b); }
+.statcard.warn .sval { color: var(--a); }
+.statcard .sdesc { font-size: 0.8rem; color: var(--muted); line-height: 1.45; }
+
+/* ---------- tables ---------- */
+.tblwrap { max-width: var(--wide); overflow-x: auto; }
+table.tbl { border-collapse: collapse; font-size: 0.92rem; width: 100%; max-width: var(--wide); }
+table.tbl th, table.tbl td { padding: 0.58rem 0.75rem; text-align: left; border-bottom: 1px solid var(--hair); vertical-align: top; line-height: 1.55; }
+table.tbl thead th { font-weight: 650; border-bottom: 1.5px solid var(--ink); white-space: nowrap; }
+table.tbl td.col-name { font-weight: 600; white-space: nowrap; }
+table.tbl td.B, table.tbl th.B { color: var(--b); font-weight: 600; }
+table.tbl td.A, table.tbl th.A { color: var(--a); font-weight: 600; }
+
+/* ---------- callout ---------- */
+.callout { max-width: var(--prose); border: 1px solid var(--hair); border-left: 4px solid var(--a); border-radius: 10px; background: #FFFBF8; padding: 0.85rem 1.05rem; font-size: 0.94rem; line-height: 1.65; }
+.callout b { color: var(--a); }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; font-family: var(--font-ja); }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .lab { padding: 1rem; }
+  .statgrid { grid-template-columns: 1fr; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← 最適決定木 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">arXiv:2612.07988 · 2026</div>
+  <h1>Robust Interpretable Learning via a Single Optimal Classification Tree Trained Across Bagged Samples</h1>
+  <p class="subtitle">バギング標本全体で学習する単一の最適分類木による頑健で解釈可能な学習</p>
+
+  <ul class="authors">
+    <li><b>Nolan Alexander</b><span>Systems and Information Engineering, University of Virginia</span></li>
+    <li><b>Henning Mortveit</b><span>Systems and Information Engineering, University of Virginia</span></li>
+  </ul>
+
+  <p class="lead">混合整数最適化による最適分類木（OCT）は 1 つの訓練標本上で大域最適解を得るが、<span class="A">単一標本の損失のみを最小化するため汎化精度で一般にランダムフォレストに及ばない</span>。一方、ランダムフォレストは多数の木を束ねるため単一木の解釈性を失う。本論文は単一の決定木と葉の予測クラスを共有したまま \(B\) 個のブートストラップ標本上の平均正規化誤分類損失を最小化する <span class="B">OCT-B</span> を定式化し、バッグ別経路変数を主問題から除くベンダーズ分解と部分木レベルのカット、実行可能性および \(B \to \infty\) での収束を示す。なお、このプレプリントは定式化・解法・理論的根拠をまとめた段階であり、数値実験の結果は今後公開予定とされている。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://arxiv.org/abs/2612.07988">arXiv</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。OCTとランダムフォレストの対比、バギングを素朴にMIOへ入れたときの3つの障壁、葉クラス共有と緩和上界を備えたOCT-Bの定式化、バッグ数Bに非依存な主問題と部分木カットによるベンダーズ分解および命題1・2の要旨、論文タイトルの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">単一の木にバギングを組み込む</span><span class="d">\(B\) 個のブートストラップ標本にわたる平均正規化誤分類損失を 1 本の最適分類木で最小化し、葉クラス \(c_{kt}\) を元データの多数決で共有する（論文 3 節）。</span></li>
+    <li><span class="k">主問題の変数を \(B\) に非依存へ</span><span class="d">ベンダーズ分解で \(O(n \cdot |\mathcal{T}_\text{L}| \cdot B)\) 個のバッグ別経路変数を除き、部分問題で \(O(n \cdot D \cdot B)\) の解析評価と部分木レベルのカットを行う（論文 4 節）。</span></li>
+    <li><span class="k">命題 1・2 を証明（実験は今後）</span><span class="d">OCT 最適解の実行可能性（命題 1）と \(B \to \infty\) でのブートストラップ期待配備損失への収束（命題 2）を示す一方、54 データでの実証は今後報告予定である（論文 5・6 節）。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景と問題</div>
+    <h2>単一の最適分類木は単一標本への依存からランダムフォレストに及ばず、複数木のアンサンブルは解釈性を失う</h2>
+    <p>臨床診断や不正検知、融資審査のように予測の根拠を監査できることが求められる領域では、分岐経路を人がたどれる決定木が中心的な役割を担う。古典的な CART は各ノードで局所的に不純度を下げる貪欲法であるため、下位の分岐を見通せず大域最適でない木を作りやすい。これに対し <a href="../oct/">Bertsimas と Dunn（2017）</a>は木全体の分岐を混合整数最適化（MIO）で同時に決める最適分類木（OCT）を提案し、ベンチマークデータでの平均的な汎化精度で CART を上回ることを示した。</p>
+    <p>しかし Bertsimas と Dunn（2017）自身が報告しているとおり、OCT の汎化精度は一般に<span class="A">ランダムフォレスト</span>に及ばない。ランダムフォレストはブートストラップ標本ごとに多数の木を学習して集計することで予測の分散を抑えるが、単一の決定木が持つ透明な解釈性を失う。一方、OCT は単一の訓練標本 \(\mathcal{D}\) 上での誤分類損失のみを最小化するため、その 1 回の標本の雑音に適合して未知データへの汎化が弱くなりうる（論文 1 節）。</p>
+    <p>ランダムフォレストを 1 本の木で近似する先行研究には、人工データを生成する方法（Domingos 1998、Ferri ら 2002、Zhou &amp; Hooker 2016）、再標本化を使いつつ貪欲分割にとどまる方法（Pérez ら 2006）、既存アンサンブルに現れた分岐だけへ探索空間を絞る方法（Van Assche &amp; Blockeel 2007）がある。また、Adaptive Forests（Bertsimas &amp; Cui 2025）、MoDT（Brüggenjürgen ら 2022）、WOCF（Blanco ら 2024）のように入力依存の重みや最適化で複数木を束ねる研究もあるが、いずれも最終モデルは複数木のアンサンブルである。本論文の <span class="B">OCT-B</span> は人工データの生成も貪欲分割も探索空間の制限も使わず、バギングをモデル構造ではなく単一木の学習目的関数へ直接組み込む（論文 1 節・3 節）。</p>
+
+    <figure>
+      <svg class="fig" viewBox="0 0 900 315" role="img" aria-label="OCT、ランダムフォレスト、OCT-B の構造を対比する 3 パネルの模式図。左の OCT は元データ D から 1 本の最適分類木を学習し、中央のランダムフォレストは B 個のブートストラップ標本から B 本の別々の木を学習して多数決で統合する。右の OCT-B は B 個のブートストラップ標本すべてを 1 本の共通の木に通し、元データ多数決の葉ラベルのもとで平均正規化損失を最小化する。">
+        <text x="18" y="25" font-size="14.5" font-weight="650" fill="#16202E">OCT・ランダムフォレスト・OCT-B の構造比較（模式図、論文 3 節の議論にもとづく）</text>
+
+        <!-- Panel 1: OCT -->
+        <rect x="18" y="42" width="272" height="252" rx="10" fill="#FAFBFD" stroke="#D9DEE6"/>
+        <text x="34" y="66" font-size="13.5" font-weight="700" fill="#C2410C">OCT（単一標本・単一木）</text>
+        <rect x="78" y="84" width="152" height="32" rx="7" fill="#FCEBDF" stroke="#C2410C" stroke-width="1.4"/>
+        <text x="154" y="105" font-size="12.5" font-weight="600" fill="#16202E" text-anchor="middle">元の訓練標本 D（1 組）</text>
+        <line x1="154" y1="116" x2="154" y2="142" stroke="#5B6676" stroke-width="1.6"/>
+        <polygon points="149,137 154,145 159,137" fill="#5B6676"/>
+        <!-- Mini tree -->
+        <line x1="154" y1="164" x2="112" y2="204" stroke="#C2410C" stroke-width="2"/>
+        <line x1="154" y1="164" x2="196" y2="204" stroke="#C2410C" stroke-width="2"/>
+        <circle cx="154" cy="160" r="11" fill="#FCEBDF" stroke="#C2410C" stroke-width="1.8"/>
+        <rect x="97" y="200" width="30" height="20" rx="5" fill="#FFFFFF" stroke="#C2410C" stroke-width="1.5"/>
+        <rect x="181" y="200" width="30" height="20" rx="5" fill="#FFFFFF" stroke="#C2410C" stroke-width="1.5"/>
+        <text x="154" y="248" font-size="12" fill="#16202E" text-anchor="middle">単一の最適分類木（解釈可能）</text>
+        <text x="154" y="270" font-size="11.5" fill="#C2410C" text-anchor="middle">1 標本のみ最小化し過学習の恐れ</text>
+
+        <!-- Panel 2: Random Forest -->
+        <rect x="314" y="42" width="272" height="252" rx="10" fill="#FAFBFD" stroke="#D9DEE6"/>
+        <text x="330" y="66" font-size="13.5" font-weight="700" fill="#C2410C">ランダムフォレスト（複数木）</text>
+        <rect x="332" y="84" width="70" height="30" rx="6" fill="#FCEBDF" stroke="#C2410C" stroke-width="1.3"/>
+        <text x="367" y="104" font-size="11.5" fill="#16202E" text-anchor="middle">D^(1)</text>
+        <rect x="415" y="84" width="70" height="30" rx="6" fill="#FCEBDF" stroke="#C2410C" stroke-width="1.3"/>
+        <text x="450" y="104" font-size="11.5" fill="#16202E" text-anchor="middle">D^(2)</text>
+        <rect x="498" y="84" width="70" height="30" rx="6" fill="#FCEBDF" stroke="#C2410C" stroke-width="1.3"/>
+        <text x="533" y="104" font-size="11.5" fill="#16202E" text-anchor="middle">… D^(B)</text>
+        <!-- 3 mini trees -->
+        <g stroke="#5B6676" stroke-width="1.4">
+          <line x1="367" y1="114" x2="367" y2="140"/>
+          <line x1="450" y1="114" x2="450" y2="140"/>
+          <line x1="533" y1="114" x2="533" y2="140"/>
+        </g>
+        <g>
+          <line x1="367" y1="154" x2="346" y2="184" stroke="#5B6676" stroke-width="1.6"/>
+          <line x1="367" y1="154" x2="388" y2="184" stroke="#5B6676" stroke-width="1.6"/>
+          <circle cx="367" cy="152" r="8" fill="#FFFFFF" stroke="#5B6676" stroke-width="1.6"/>
+          <line x1="450" y1="154" x2="429" y2="184" stroke="#5B6676" stroke-width="1.6"/>
+          <line x1="450" y1="154" x2="471" y2="184" stroke="#5B6676" stroke-width="1.6"/>
+          <circle cx="450" cy="152" r="8" fill="#FFFFFF" stroke="#5B6676" stroke-width="1.6"/>
+          <line x1="533" y1="154" x2="512" y2="184" stroke="#5B6676" stroke-width="1.6"/>
+          <line x1="533" y1="154" x2="554" y2="184" stroke="#5B6676" stroke-width="1.6"/>
+          <circle cx="533" cy="152" r="8" fill="#FFFFFF" stroke="#5B6676" stroke-width="1.6"/>
+        </g>
+        <rect x="366" y="198" width="168" height="24" rx="6" fill="#F2F4F7" stroke="#CBD2DC"/>
+        <text x="450" y="214" font-size="11.5" fill="#16202E" text-anchor="middle">B 本の別々の木を投票で集計</text>
+        <text x="450" y="248" font-size="12" fill="#16202E" text-anchor="middle">分散を抑え汎化精度が高い</text>
+        <text x="450" y="270" font-size="11.5" fill="#C2410C" text-anchor="middle">単一木の解釈性を失う</text>
+
+        <!-- Panel 3: OCT-B -->
+        <rect x="610" y="42" width="272" height="252" rx="10" fill="#F8FAFF" stroke="#1D4ED8" stroke-width="1.7"/>
+        <text x="626" y="66" font-size="13.5" font-weight="700" fill="#1D4ED8">OCT-B（提案：バギング目的＋単一木）</text>
+        <rect x="628" y="84" width="70" height="30" rx="6" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.3"/>
+        <text x="663" y="104" font-size="11.5" fill="#16202E" text-anchor="middle">D^(1)</text>
+        <rect x="711" y="84" width="70" height="30" rx="6" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.3"/>
+        <text x="746" y="104" font-size="11.5" fill="#16202E" text-anchor="middle">D^(2)</text>
+        <rect x="794" y="84" width="70" height="30" rx="6" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.3"/>
+        <text x="829" y="104" font-size="11.5" fill="#16202E" text-anchor="middle">… D^(B)</text>
+        <!-- Arrows converging into 1 tree -->
+        <g stroke="#1D4ED8" stroke-width="1.5">
+          <line x1="663" y1="114" x2="736" y2="146"/>
+          <line x1="746" y1="114" x2="746" y2="144"/>
+          <line x1="829" y1="114" x2="756" y2="146"/>
+        </g>
+        <!-- Single blue tree -->
+        <line x1="746" y1="164" x2="704" y2="204" stroke="#1D4ED8" stroke-width="2.2"/>
+        <line x1="746" y1="164" x2="788" y2="204" stroke="#1D4ED8" stroke-width="2.2"/>
+        <circle cx="746" cy="160" r="11" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="2"/>
+        <rect x="684" y="200" width="40" height="22" rx="5" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="1.6"/>
+        <text x="704" y="215" font-size="11" font-weight="700" fill="#1D4ED8" text-anchor="middle">c_kt</text>
+        <rect x="768" y="200" width="40" height="22" rx="5" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="1.6"/>
+        <text x="788" y="215" font-size="11" font-weight="700" fill="#1D4ED8" text-anchor="middle">c_kt</text>
+        <text x="746" y="248" font-size="12" font-weight="600" fill="#16202E" text-anchor="middle">1 本の最適分類木＋共有葉ラベル</text>
+        <text x="746" y="270" font-size="11.5" fill="#1D4ED8" text-anchor="middle">B バッグの平均正規化損失を最小化</text>
+      </svg>
+      <figcaption>図1　OCT・ランダムフォレスト・OCT-B の構造の違い（解説者による模式図。論文 Figure 1 の議論にもとづき独自に作成）。</figcaption>
+    </figure>
+  </section>
+
+  <section id="formulation">
+    <div class="kicker">OCT-B の定式化</div>
+    <h2>元データ多数決の葉ラベルを全バッグで共有し、上界制約を緩めることで配備時損失に一致する MIO を作る</h2>
+    <p>訓練データ \(\mathcal{D} = \{(\bm{x}_i, y_i)\}_{i=1}^n\)（特徴量 \(\bm{X} \in [0,1]^{n \times p}\)、ラベル \(y_i \in \{1,\dots,K\}\)）から復元抽出で \(B\) 個のブートストラップ標本 \(\mathcal{D}^{(b)} = \{(\bm{x}_i^{(b)}, y_i^{(b)})\}_{i=1}^n\) を作り、各バッグの多数決ベースライン誤分類数を \(\hat{L}^{(b)}\) とおく。最大深さ \(D\) の木に対し、分岐ノード集合 \(\mathcal{T}_\text{B}\)（\(2^D-1\) 個）と葉ノード集合 \(\mathcal{T}_\text{L}\)（\(2^D\) 個）を用意し、分岐特徴量 \(a_{jt}\)、分岐活性フラグ \(d_t\)、しきい値 \(\tau_t \in [0,1]\)、および葉の予測クラス \(c_{kt}\) を全バッグで共有する。そのうえで <span class="B">OCT-B</span> は全バッグにわたる正規化誤分類損失の平均と複雑さ罰則の和を最小化する（論文 Eq. (2)・Eq. (6)）。</p>
+    <div class="eq">
+      \[
+      \min \left( \frac{1}{B} \sum_{b=1}^B \frac{1}{\hat{L}^{(b)}} \sum_{t \in \mathcal{T}_\text{L}} L_t^{(b)} \right) + \alpha \sum_{t \in \mathcal{T}_\text{B}} d_t
+      \]
+    </div>
+    <p>なお本論文は基礎となる OCT の経路制約自体にも Bertsimas と Dunn（2017）から 2 点の修正を加えている（論文 2.2 節）。第 1 に、特徴量別の左分岐スラック \(\varepsilon_j\) ではなく単一のスカラー \(\delta\)（隣接特徴量値の最小非ゼロ差の半分を全特徴量で最小化した値）を右分岐側 \(\bm{a}_m^\top \bm{x}_i \geq \tau_m + d_m \delta - M_{\mathrm{R}}(1-z_{it})\)（\(M_{\mathrm{R}}=1+\delta\)）へ移し、左分岐規則 \(\bm{a}_m^\top \bm{x}_i \leq \tau_m\) を学習時と配備時で一致させた。第 2 に、非活性ノード（\(d_m=0\)）で全標本が確実に右へ送られるよう、左分岐制約に \(+M_{\mathrm{L}}(1-d_m)\)（\(M_{\mathrm{L}}=1\)）を補った。</p>
+    <p>バギングを目的関数へ組み込むうえで中心となる設計は 3 つある（論文 3.1 節・3.2 節）。</p>
+    <ul class="def">
+      <li><b>共有葉ラベル \(c_{kt}\) と元データ多数決の argmax 制約：</b>バッグ別の葉ラベル <span class="A">\(c_{kt}^{(b)}\)</span> を許すと、最適化器は各バッグの多数決クラスを独立に選んでしまい、配備時に 1 つしか持てない葉ラベルの損失を過小評価する。そこで \(c_{kt}\) を全バッグで共有し、元データの葉内クラス件数 \(N_{kt}\) に対して \(N_{k't} - N_{kt} \leq n(1-c_{kt})\)（\(M=n\) で厳密にタイト）と \(\sum_{k=1}^K c_{kt} = \ell_t\) を課して元データの多数決クラスに固定する（Eq. (4)）。各バッグの損失下界 \(L_t^{(b)} \geq N_t^{(b)} - N_{kt}^{(b)} - n(1-c_{kt})\)（Eq. (5)）は選ばれた \(k^*\) で配備時損失と一致する。</li>
+      <li><b>対称上界の衝突回避：</b>通常の OCT にある対称上界 <span class="A">\(L_t^{(b)} \leq N_t^{(b)} - N_{kt}^{(b)} + n\, c_{kt}\)</span> をそのまま持ち込むと、ブートストラップの変動でバッグ \(b\) の多数クラス \(k\) が元データの多数クラス \(k^*\) と入れ替わった（\(N_{kt}^{(b)} > N_{k^*,t}^{(b)}\)）瞬間に、\(k^*\) の下界と \(k\) の上界が矛盾して定式化が実行不能になる。OCT-B はこれをより弱い妥当不等式 <span class="B">\(L_t^{(b)} \leq N_t^{(b)}\)</span> へ置き換える（論文 3.2.2 節）。目的関数が \(L_t^{(b)}\) を最小化するため、整数最適解では下界に一致する。</li>
+      <li><b>最小葉サイズ \(N_\mathrm{min}\) の元データ適用：</b>各バッグに個別に \(N_\mathrm{min}\) を課すとリサンプリングのばらつきで制約が破れやすく配備時にも対応しないため、元の訓練データの経路変数 \(z_{it}, \ell_t\) を保持して \(\sum_{i=1}^n z_{it} \geq N_\mathrm{min}\ell_t\) を元データ側でのみ課す（論文 3.1 節）。</li>
+    </ul>
+
+    <figure>
+      <div class="lab" id="leaf-lab">
+        <div class="ctrl">
+          <div class="ctrl-title">設計パターンの切替え（論文 3.2 節の例）</div>
+          <div class="presets" id="lab-modes">
+            <button type="button" class="pbtn on" data-mode="octb">1. OCT-B：共有 c_kt ＋ 緩和上界 L_t^(b) ≤ N_t^(b)</button>
+            <button type="button" class="pbtn warn" data-mode="bagc">2. 比較：バッグ別 c_kt^(b)（過小評価）</button>
+            <button type="button" class="pbtn warn" data-mode="tight">3. 比較：共有 c_kt ＋ OCT 対称上界（衝突）</button>
+          </div>
+
+          <div class="sbox">
+            <label for="bag2-b"><span>バッグ 2 のクラス B 割合</span><span id="bag2-val">60%（6 / 10）</span></label>
+            <input type="range" id="bag2-b" min="1" max="9" step="1" value="6">
+            <span class="shint">元データはこの葉で（A: 60%, B: 40%）固定。バッグ 2 のクラス B が 50% を超えると多数クラスが逆転する。</span>
+          </div>
+
+          <p class="labnote" id="lab-note"></p>
+        </div>
+
+        <div class="lab-right">
+          <div class="lab-plot">
+            <svg id="lab-svg" viewBox="0 0 560 250" role="img" aria-label="元データのクラス構成が A 60%・B 40% の葉において、バッグ 2 のクラス構成を動かしたときの配備時損失・最適化上の L_t^(b)・上下界の挙動を示す模式図。"></svg>
+          </div>
+          <div class="statgrid">
+            <div class="statcard" id="card-deployed">
+              <span class="stag">配備時の真の損失（葉ラベル A）</span>
+              <span class="sval" id="out-deployed"></span>
+              <span class="sdesc" id="out-deployed-sub"></span>
+            </div>
+            <div class="statcard" id="card-mip">
+              <span class="stag">MIO 上の最適値 L_t^(2)</span>
+              <span class="sval" id="out-mip"></span>
+              <span class="sdesc" id="out-mip-sub"></span>
+            </div>
+            <div class="statcard" id="card-lb">
+              <span class="stag">下界（Eq. 5、k = A）</span>
+              <span class="sval" id="out-lb"></span>
+              <span class="sdesc" id="out-lb-sub"></span>
+            </div>
+            <div class="statcard" id="card-ub">
+              <span class="stag">上界（k = B または緩和上界）</span>
+              <span class="sval" id="out-ub"></span>
+              <span class="sdesc" id="out-ub-sub"></span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <figcaption>図2　論文 3.2.1 節の具体例（元データの葉内比率 60% A・40% B、標本の総数を \(N_t^{(2)}=10\) とした模式図）に基づく葉ラベル設計と上下界の確認ツール。バッグ 2 でクラス B が過半数を超えると、バッグ別 \(c_{kt}^{(b)}\) では配備時損失を過小評価し、OCT の対称上界では下界と上界が矛盾して実行不能になることが式（Eq. 5 および 3.2.2 節）から直接確認できる。</figcaption>
+    </figure>
+  </section>
+
+  <section id="benders">
+    <div class="kicker">スケーラビリティとベンダーズ分解</div>
+    <h2>しきい値離散化と部分木レベルのベンダーズカットにより、バッグ数 \(B\) に依存しない主問題で厳密に解く</h2>
+    <p>完全な OCT-B 定式化（Eq. 6）はバッグ別経路変数 \(z_{it}^{(b)}\) を <span class="A">\(O(n \cdot |\mathcal{T}_\text{L}| \cdot B)\)</span> 個含むため、\(B\) を増やすほど MIO の規模が膨らむ。しかし木の構造 \((\bm{a}, \bm{d}, \bm{\tau})\) を 1 つ決めれば、元データの経路と葉ラベル \(c_t^*\)、さらに各バッグの経路と損失 \(L_t^{(b)}\) は最適化を解かずに一意に決まる。本論文はこの分離構造に着目し、完全定式化と同じ最適解を与える<span class="B">ベンダーズ分解</span>と 4 つの補助技法を組み合わせている（論文 4 節）。</p>
+    <p>まず連続しきい値 \(\tau_t \in [0,1]\) のままでは、微小に異なるしきい値へ移動するだけで既存のカットが効かなくなり \(\eta=0\) のまま未評価の木を最適解と誤認する恐れがある。そこで特徴量 \(j\) の隣接する固有値の中点集合 \(\Theta_j\)（要素数 \(|\Theta_j| = m_j - 1\)）を事前計算し、二値選択変数 \(\theta_{jtk} \in \{0,1\}\) で \(\tau_t = \sum_j \sum_k \theta_j^{(k)}\theta_{jtk}\) と離散化する（論文 4.2.1 節）。最適木は必ず隣接値の中点で実現できるため最適性を失わない。</p>
+    <p>主問題（Eq. 9）はすべてのバッグ別変数と \(c_{kt}\) を除き、木構造・離散しきい値・元データの経路（\(N_\mathrm{min}\) を分枝限定の各ノードで構造的に維持するため保持）および正規化バギング損失の下界変数 \(\eta \geq 0\) のみで \(\min \eta + \alpha \sum_{t \in \mathcal{T}_\text{B}} d_t\) を解く。主問題の二値変数数は \(B\) に一切依存しない。分枝限定の途中で整数実行可能解 \((\hat{\bm{a}}, \hat{\bm{d}}, \hat{\bm{\tau}})\) が見つかるたびに、Gurobi のコールバックが部分問題を呼び出し、元データの 1 パス \(O(n \cdot D)\) で葉ラベル \(c_t^*\) を求め、続けて \(B\) 個のバッグを \(O(n \cdot D \cdot B)\) で通して真の損失 \(\hat{\mathcal{L}}\) を解析的に計算する（最適化なし、論文 4.2.3 節）。</p>
+    <p>もし \(\eta < \hat{\mathcal{L}}\) であれば、評価済みの木の活性しきい値集合 \(\hat{\Theta}\) と非活性分岐ノード集合 \(\mathcal{U}\) を使って木全体の最適性カットを遅延制約（lazy constraint）として追加する（Eq. 11）。さらに本論文は各分岐ノード \(t \in \mathcal{T}_\text{B}\) について、根から親までの祖先 \(A(t)\) と \(t\) を根とする部分木 \(\mathcal{B}(t)\) の和集合 \(A(t) \cup \mathcal{B}(t)\) 上での一致を条件とする<span class="B">部分木レベルのベンダーズカット</span>（Eq. 13）を導出した（論文 4.3 節）。</p>
+    <div class="eq">
+      \[
+      \eta \geq \mathcal{L}_t(\hat{\bm{a}}, \hat{\bm{d}}, \hat{\bm{\tau}}) \!\left( 1 - |\hat{\Theta}_t| + \sum_{(j,s,k) \in \hat{\Theta}_t} \theta_{jsk} \right) - \mathcal{L}_t(\hat{\bm{a}}, \hat{\bm{d}}, \hat{\bm{\tau}}) \sum_{s \in \mathcal{U}_t} d_s
+      \]
+    </div>
+    <p>ここで \(\mathcal{L}_t\) は部分木の葉集合 \(\Lambda(t)\) のみに制限した正規化バギング損失であり、部分問題の同じ経路計算から \(O(n \cdot B)\) で得られる。祖先 \(A(t)\) を含めることで部分木 \(t\) へ届く標本集合の一致が保証され、残りの葉の損失は非負なので \(\mathcal{L}_t\) は同値類に属するすべての木の総損失に対する妥当な下界になる。根 \(t=1\) のカットは木全体のカット（Eq. 11）と一致し、1 回の評価につき最大 \(|\mathcal{T}_\text{B}|\) 本のカット（コールバック内で重複除去）が生成される。さらにカットの増加で LP が重くなるのを防ぐため、1 反復の追加カット数が既定値 500 を超えると再起動し、損失値の大きい上位 200 本を保持して上位 50 本を通常の LP 制約、残り 150 本を遅延制約として再投入する（論文 4.4 節）。</p>
+
+    <figure>
+      <svg class="fig" viewBox="0 0 900 310" role="img" aria-label="OCT-B のベンダーズ分解ループを示す模式図。左の主問題はバッグ数 B に非依存な変数と下界変数 η を持ち、OCT ウォームスタートから分枝限定探索を行う。整数候補木が見つかると右の部分問題が O(n・D・B) の解析評価で損失 L と各部分木損失 L_t を計算し、A(t)∪B(t) 上の部分木カットを最大 |T_B| 本生成して遅延制約として返す。カット数が既定 500 を超えると上位 200 本（通常 LP 50 本＋遅延 150 本）を残して再起動する。">
+        <text x="18" y="25" font-size="14.5" font-weight="650" fill="#16202E">OCT-B のベンダーズ分解とカット管理の流れ（模式図、論文 4 節）</text>
+
+        <!-- Warm start badge -->
+        <rect x="18" y="44" width="230" height="44" rx="8" fill="#F2F4F7" stroke="#CBD2DC"/>
+        <text x="133" y="64" font-size="12" font-weight="700" fill="#16202E" text-anchor="middle">OCT ウォームスタート（4.1 節）</text>
+        <text x="133" y="80" font-size="11" fill="#5B6676" text-anchor="middle">CART → OCT → 中点 Θ_j へ丸めて初期解</text>
+        <line x1="133" y1="88" x2="133" y2="112" stroke="#1D4ED8" stroke-width="1.6"/>
+        <polygon points="128,107 133,115 138,107" fill="#1D4ED8"/>
+
+        <!-- Master problem box -->
+        <rect x="18" y="116" width="320" height="174" rx="10" fill="#F8FAFF" stroke="#1D4ED8" stroke-width="1.8"/>
+        <text x="34" y="142" font-size="14" font-weight="700" fill="#1D4ED8">主問題（変数は B に非依存）</text>
+        <text x="34" y="166" font-size="12.5" font-weight="600" fill="#16202E">min  η ＋ α Σ d_t</text>
+        <text x="34" y="192" font-size="11.8" fill="#16202E">・木構造 a_jt, d_t と中点選択 θ_jtk</text>
+        <text x="34" y="214" font-size="11.8" fill="#16202E">・元データ経路 z_it, ℓ_t（N_min を保持）</text>
+        <text x="34" y="236" font-size="11.8" fill="#5B6676">・バッグ別変数 z_it^(b) と c_kt は削除</text>
+        <text x="34" y="266" font-size="11.5" font-weight="600" fill="#1D4ED8">η = L̂ となる整数解で最適性を証明</text>
+
+        <!-- Top arrow: Master -> Subproblem -->
+        <line x1="338" y1="158" x2="544" y2="158" stroke="#1D4ED8" stroke-width="2"/>
+        <polygon points="538,152 548,158 538,164" fill="#1D4ED8"/>
+        <text x="441" y="148" font-size="11.5" font-weight="600" fill="#16202E" text-anchor="middle">整数候補木 (â, d̂, τ̂)</text>
+        <text x="441" y="174" font-size="11" fill="#5B6676" text-anchor="middle">Gurobi コールバック</text>
+
+        <!-- Subproblem box -->
+        <rect x="550" y="44" width="332" height="156" rx="10" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="1.8"/>
+        <text x="566" y="70" font-size="14" font-weight="700" fill="#1D4ED8">部分問題（最適化なし・解析評価）</text>
+        <text x="566" y="96" font-size="12" fill="#16202E">1. 元データを通し c*_t を決定：O(n・D)</text>
+        <text x="566" y="120" font-size="12" fill="#16202E">2. B バッグを通して L̂ を算出：O(n・D・B)</text>
+        <text x="566" y="144" font-size="12" fill="#16202E">3. 各分岐ノード t の部分木損失 L_t を算出</text>
+        <text x="566" y="174" font-size="11.5" font-weight="600" fill="#5B6676">同じ経路計算から O(n・B) で L_t を取得</text>
+
+        <!-- Bottom arrow: Subproblem -> Master -->
+        <line x1="550" y1="242" x2="344" y2="242" stroke="#C2410C" stroke-width="2"/>
+        <polygon points="350,236 340,242 350,248" fill="#C2410C"/>
+        <text x="447" y="232" font-size="11.5" font-weight="600" fill="#C2410C" text-anchor="middle">η &lt; L̂ ならカット追加</text>
+        <text x="447" y="258" font-size="11" fill="#5B6676" text-anchor="middle">最大 |T_B| 本（重複除去）</text>
+
+        <!-- Cut management box -->
+        <rect x="550" y="212" width="332" height="78" rx="10" fill="#FCEBDF" stroke="#C2410C" stroke-width="1.4"/>
+        <text x="566" y="234" font-size="12.5" font-weight="700" fill="#C2410C">カット管理と再起動（4.4 節）</text>
+        <text x="566" y="254" font-size="11.5" fill="#16202E">追加カット &gt; 500 で再起動し上位 200 本を保持</text>
+        <text x="566" y="274" font-size="11.5" fill="#5B6676">強い 50 本＝通常 LP 制約 ／ 残り 150 本＝遅延制約</text>
+      </svg>
+      <figcaption>図3　OCT-B のベンダーズ分解とカット管理の仕組み（解説者による模式図。論文 4 節の記述にもとづく）。</figcaption>
+    </figure>
+
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead>
+          <tr>
+            <th>計算技法</th>
+            <th>対象と仕組み（論文 Table 4・4 節）</th>
+            <th>規模・既定値</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="col-name">OCT ウォームスタート</td>
+            <td>CART で初期化した OCT を元データ \(\mathcal{D}\) で解き、しきい値を \(\Theta_j\) へ丸めて初期実行可能解と初期上界 \(J_{\mathrm{OCT\text{-}B}}(T^*_{\mathrm{OCT}})\) を与える。</td>
+            <td>元データ 1 回のみ</td>
+          </tr>
+          <tr>
+            <td class="col-name B">ベンダーズ分解</td>
+            <td>バッグ別経路変数 \(z_{it}^{(b)}\) を主問題から除き、部分問題で元データと全バッグの経路を解析的に評価する。元データ経路は \(N_\mathrm{min}\) 維持のため主問題に残す。</td>
+            <td>削除：\(O(n|\mathcal{T}_\text{L}|B)\)<br>部分問題：\(O(nDB)\)</td>
+          </tr>
+          <tr>
+            <td class="col-name">しきい値離散化</td>
+            <td>連続変数 \(\tau_t\) を隣接固有値の中点集合 \(\Theta_j\) 上の二値変数 \(\theta_{jtk}\) に置き換え、有限の木空間でカットが確実に効くようにする（最適性の損失なし）。</td>
+            <td>\(O(\sum_j |\Theta_j| \cdot |\mathcal{T}_\text{B}|)\)</td>
+          </tr>
+          <tr>
+            <td class="col-name B">部分木レベルカット</td>
+            <td>祖先＋部分木ノード集合 \(A(t) \cup \mathcal{B}(t)\) 上の一致を条件に部分木損失 \(\mathcal{L}_t\) を下界として課し、木全体カットより広い同値類へ効かせる（コールバック内で重複除去）。</td>
+            <td>評価木ごとに最大 \(|\mathcal{T}_\text{B}|\) 本</td>
+          </tr>
+          <tr>
+            <td class="col-name">カット管理と再起動</td>
+            <td>追加カット数がしきい値を超えたらモデルを再構築し、損失値の高い上位カットのみを保持して最良解のウォームスタートを引き継ぐ。</td>
+            <td>既定：500 で再起動<br>保持 200（LP 50＋遅延 150）</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="theory">
+    <div class="kicker">理論的根拠と留保</div>
+    <h2>OCT の最適解は OCT-B で常に実行可能であり、損失項は \(B \to \infty\) でブートストラップ期待配備損失へ収束する</h2>
+    <p>論文 5 節は、OCT-B が OCT と同等以上の汎化性能を達成しうる理論的動機として 2 つの命題を証明している。木のパラメータ \((\bm{a}, \bm{d}, \bm{\tau})\) で定まる木 \(T\) に対する OCT-B 目的関数を \(J_{\mathrm{OCT\text{-}B}}(T)\) と書く。</p>
+    <ul class="def">
+      <li><b>命題 1（実行可能性と優越性）：</b>元データ \(\mathcal{D}\) 上で得た OCT 最適木 \(T^*_{\mathrm{OCT}}\) は、その構造変数 \((\bm{a}^*, \bm{d}^*, \bm{\tau}^*)\) から元データ経路 \(z_{it}, \ell_t\)、共有葉ラベル \(c^*_{kt}\)、各バッグの経路 \(z_{it}^{(b)}\) と損失 \(L_t^{(b)}\) を順に構成することで OCT-B（Eq. 6）の実行可能解となる。したがって OCT-B 最適解 \(T^*_{\mathrm{OCT\text{-}B}}\) は必ず \(J_{\mathrm{OCT\text{-}B}}(T^*_{\mathrm{OCT\text{-}B}}) \leq J_{\mathrm{OCT\text{-}B}}(T^*_{\mathrm{OCT}})\) を満たす。</li>
+      <li><b>命題 2（ブートストラップ近似と極限収束）：</b>葉ラベル \(c_{kt}\) を全バッグで共有して元データの多数決に結んでいるため、整数最適解では各バッグの合計損失変数 \(\sum_t L_t^{(b)}\) が配備時の確定的な誤分類数 \(\mathrm{loss}(T, \mathcal{D}^{(b)})\) と厳密に一致する。各バッグ \(\mathcal{D}^{(b)}\) は経験分布 \(\hat{\mathcal{P}}_n\) からの独立同分布なサイズ \(n\) 標本であり、正規化損失は有界であるため、大数の法則により \(B \to \infty\) でブートストラップ期待配備損失へ収束する（複雑さ項 \(\alpha \sum_t d_t\) は \(B\) によらず定数）。</li>
+    </ul>
+    <div class="eq">
+      \[
+      \frac{1}{B} \sum_{b=1}^B \frac{\mathrm{loss}(T, \mathcal{D}^{(b)})}{\hat{L}^{(b)}} \xrightarrow{B \to \infty} \mathbb{E}_{\mathcal{D}^{(b)} \sim \hat{\mathcal{P}}_n^n}\!\left[\frac{\mathrm{loss}(T, \mathcal{D}^{(b)})}{\hat{L}^{(b)}}\right]
+      \]
+    </div>
+    <p>論文はこの結果をもとに、真のデータ生成分布 \(\mathcal{P}\) での期待損失 \(J_{\mathrm{pop}}(T) = \mathbb{E}_{\mathcal{D}' \sim \mathcal{P}^n}[\mathrm{loss}(T, \mathcal{D}')/\hat{L}']\) に対し、OCT の損失項 \(J_{\mathrm{OCT}}(T)\) は観測標本 \(\mathcal{D}\) での 1 点推定にとどまる一方、OCT-B の大 \(B\) 極限 \(J_{\mathrm{boot}}(T)\) はノンパラメトリック推定量 \(\hat{\mathcal{P}}_n^n\) 上の平均として \(J_{\mathrm{pop}}(T)\) に近い近似を与えると論じる。リサンプリング変動のもとでも低い損失を保つ木が選ばれるため、単一標本に過剰適合した木を避けやすいという見通しである。</p>
+    <p>同時に、論文 5 節は次の 3 点の留保を明示している。第 1 に、真の目的関数の代わりに近似目的関数を最適化することはヒューリスティックであり、より良い近似であっても \(J_{\mathrm{pop}}\) での優位性を保証する定理ではない。第 2 に、\(J_{\mathrm{boot}}\) と \(J_{\mathrm{pop}}\) の差は元の訓練標本サイズ \(n\) に依存し、モンテカルロ誤差が小さくなったあとは \(B\) だけを増やしても近似精度自体は上がらない。第 3 に、OCT-B の MIO は OCT より規模が大きいため、有限の計算時間内では準最適解にとどまり、近似上の利点が実務で相殺される可能性がある。</p>
+  </section>
+
+  <section id="empirical">
+    <div class="kicker">予定されている実験と位置づけ</div>
+    <h2>数値実験は未公開であり、54 の UCI データセットで CART・OCT・ランダムフォレストと比較する計画が示されている</h2>
+    <div class="callout">
+      <b>重要（プレプリントの進捗）：</b>本論文（arXiv:2612.07988v1）の 6 節は「Empirical results are forthcoming（実験結果は今後公開予定）」と明記しており、実データ・合成データの数値結果はまだ掲載されていない。実験の実装コードも実証研究の完了後に公開 Git リポジトリで配布される予定とされている。
+    </div>
+    <p>論文 6 節が示す今後の評価計画では、<a href="../oct/">Bertsimas と Dunn（2017）</a>のベンチマーク設計にならい、54 個の UCI データセット上で OCT-B を CART・OCT・ランダムフォレストと比較する予定である（注：Bertsimas &amp; Dunn 2017 の要旨では 53 データセットと記されているが、本論文 6 節は 54 と記載している）。主な比較基準は直接の改変元である OCT であり、ランダムフォレストは解釈性制約を外したときの汎化精度の参照点として位置づけられる。</p>
+    <p>評価指標としてはブートストラップ標本数 \(B\)、木の深さ \(D\)、複雑さパラメータ \(\alpha\) に応じたテスト精度・訓練時間・MIP 最適性ギャップに加え、\(n, p, D, B\) に対する計算スケーラビリティを計測する計画である。完全な MIO ではバッグ数 \(B\) に対し計算コストが概ね線形に増えると見込まれる一方、ベンダーズ分解ではバッグ別変数を具現化しないため \(B\) に対して劣線形な増加にとどまると述べている（論文 6 節）。</p>
+    <p>最適決定木の文献全体の中で見ると、OCT の定式化を高速化する <a href="../binoct/">BinOCT</a> やフロー定式化＋ベンダーズ分解の <a href="../strong-oct/">FlowOCT / BendersOCT</a>、分布変化への頑健性を扱う <a href="../robust-oct/">Justin ら（2025）</a>に対し、OCT-B は「単一の決定木のままブートストラップ集約を学習目的関数へ直接埋め込む」方向で頑健化を図る点が特徴である。論文 7 節は今後の課題として、ベンチマークデータでの実証検証、ブートストラップ期待損失近似の理論的収束率の解析、回帰木および生存時間解析への拡張を挙げている。</p>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <p class="src">このページの記述と数式は arXiv プレプリント（arXiv:2612.07988v1、2026 年 6 月 29 日提出、arXiv 非独占配布ライセンス）の原稿にもとづく。原典に数値実験結果はない。</p>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@misc{alexander2026robust,
+  title         = {Robust Interpretable Learning via a Single Optimal Classification Tree Trained Across Bagged Samples},
+  author        = {Alexander, Nolan and Mortveit, Henning},
+  year          = {2026},
+  eprint        = {2612.07988},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.LG},
+  url           = {https://arxiv.org/abs/2612.07988}
+}</pre>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+
+// ---------- interactive shared c_kt & upper-bound walkthrough (Section 3.2) ----------
+(function () {
+  var NS = 'http://www.w3.org/2000/svg';
+  var svg = document.getElementById('lab-svg');
+  var slider = document.getElementById('bag2-b');
+  var mode = 'octb';
+  var nLeaf = 10; // toy count at leaf t so 60% A / 40% B -> 6 A, 4 B
+
+  function el(tag, attrs, parent) {
+    var e = document.createElementNS(NS, tag);
+    for (var k in attrs) e.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(e);
+    return e;
+  }
+  function txt(parent, x, y, str, attrs) {
+    var t = el('text', Object.assign({ x: x, y: y }, attrs || {}), parent);
+    t.textContent = str;
+    return t;
+  }
+
+  function drawBar(x, y, w, h, nA, nB, title, sub, highlightCol) {
+    txt(svg, x, y - 10, title, { 'font-size': 12.5, 'font-weight': 700, fill: '#16202E' });
+    el('rect', { x: x, y: y, width: w, height: h, rx: 6, fill: '#FFFFFF', stroke: highlightCol || '#D9DEE6', 'stroke-width': highlightCol ? 1.8 : 1.2 }, svg);
+    var wA = (nA / nLeaf) * w;
+    var wB = (nB / nLeaf) * w;
+    if (wA > 0) el('rect', { x: x, y: y, width: wA, height: h, rx: 5, fill: '#1D4ED8', opacity: 0.85 }, svg);
+    if (wB > 0) el('rect', { x: x + wA, y: y, width: wB, height: h, rx: 5, fill: '#C2410C', opacity: 0.85 }, svg);
+    if (wA >= 36) txt(svg, x + wA / 2, y + h / 2 + 4.5, 'A: ' + nA, { 'font-size': 11.5, 'font-weight': 700, fill: '#FFFFFF', 'text-anchor': 'middle' });
+    if (wB >= 36) txt(svg, x + wA + wB / 2, y + h / 2 + 4.5, 'B: ' + nB, { 'font-size': 11.5, 'font-weight': 700, fill: '#FFFFFF', 'text-anchor': 'middle' });
+    txt(svg, x, y + h + 16, sub, { 'font-size': 11, fill: '#5B6676' });
+  }
+
+  function render() {
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+    var nB = +slider.value;
+    var nA = nLeaf - nB;
+    var flipped = nB > nA;
+
+    document.getElementById('bag2-val').textContent = (nB * 10) + '%（' + nB + ' / ' + nLeaf + '）';
+
+    // Left: Original data & Bag 2 bars
+    drawBar(20, 38, 220, 32, 6, 4, '元データ D の葉 t（固定）', '多数決クラス k* = A（c_At = 1, c_Bt = 0）', '#1D4ED8');
+    drawBar(20, 126, 220, 32, nA, nB, 'バッグ 2（D^(2)）の葉 t', flipped ? 'バッグ内の多数クラスが B に逆転' : (nB === nA ? 'バッグ内は A・B 同数' : 'バッグ内の多数クラスも A'), flipped ? '#C2410C' : '#5B6676');
+
+    // Right: Inequality interval diagram on [0, 10]
+    var rx = 278, rw = 260, ry = 112;
+    txt(svg, rx, 28, 'バッグ 2 の損失変数 L_t^(2) の許容区間', { 'font-size': 12.5, 'font-weight': 700, fill: '#16202E' });
+    el('rect', { x: rx, y: 40, width: rw, height: 150, rx: 8, fill: '#FFFFFF', stroke: '#D9DEE6' }, svg);
+
+    // Axis [0..10]
+    var ax0 = rx + 22, ax1 = rx + rw - 22, aw = ax1 - ax0;
+    function xpos(v) { return ax0 + (v / nLeaf) * aw; }
+    el('line', { x1: ax0, y1: ry, x2: ax1, y2: ry, stroke: '#CBD2DC', 'stroke-width': 2.5 }, svg);
+    [0, 2, 4, 6, 8, 10].forEach(function (v) {
+      var xx = xpos(v);
+      el('line', { x1: xx, y1: ry - 5, x2: xx, y2: ry + 5, stroke: '#94A3B8', 'stroke-width': 1.3 }, svg);
+      txt(svg, xx, ry + 20, String(v), { 'font-size': 11, fill: '#5B6676', 'text-anchor': 'middle' });
+    });
+
+    var deployedLoss = nB; // predicting A -> B points are misclassified
+    var lb, ub, mipVal, feasible = true;
+    var lbLabel, ubLabel, statusText, statusCol;
+
+    if (mode === 'octb') {
+      lb = nB; // N_t^(2) - N_{A,t}^(2)
+      ub = nLeaf; // L_t^(2) <= N_t^(2)
+      mipVal = lb;
+      lbLabel = '下界 ≥ ' + lb;
+      ubLabel = '緩和上界 ≤ ' + ub;
+      statusText = '整数最適解 L_t^(2) = ' + mipVal + '（配備時損失と一致）';
+      statusCol = '#1D4ED8';
+    } else if (mode === 'bagc') {
+      lb = Math.min(nA, nB); // optimizer picks bag-majority class
+      ub = nLeaf;
+      mipVal = lb;
+      lbLabel = 'バッグ多数決の下界 ≥ ' + lb;
+      ubLabel = '上界 ≤ ' + ub;
+      statusText = flipped ? 'L_t^(2) = ' + mipVal + ' ＜ 配備時損失 ' + deployedLoss + '（過小評価）' : '今回はバッグ多数決も A のため一致（L_t^(2) = ' + mipVal + '）';
+      statusCol = flipped ? '#C2410C' : '#1D4ED8';
+    } else {
+      // tight OCT upper bound with shared c_At = 1, c_Bt = 0
+      lb = nB; // from k = A (c_At = 1)
+      ub = nA; // from k = B (c_Bt = 0): L <= N_t^(2) - N_{B,t}^(2) = nA
+      feasible = lb <= ub;
+      mipVal = feasible ? lb : null;
+      lbLabel = '下界(k=A) ≥ ' + lb;
+      ubLabel = '上界(k=B) ≤ ' + ub;
+      statusText = feasible ? '衝突なし（N_B ≤ N_A の範囲では実行可能）' : '下界 ' + lb + ' ＞ 上界 ' + ub + '（矛盾：実行不能！）';
+      statusCol = feasible ? '#1D4ED8' : '#C2410C';
+    }
+
+    // Draw feasible range or conflict zone
+    if (feasible) {
+      el('rect', { x: xpos(lb), y: ry - 10, width: Math.max(4, xpos(ub) - xpos(lb)), height: 20, rx: 4, fill: mode === 'bagc' && flipped ? '#FCEBDF' : '#E7EEFC', stroke: statusCol, 'stroke-width': 1.5 }, svg);
+      el('circle', { cx: xpos(mipVal), cy: ry, r: 6.5, fill: statusCol, stroke: '#FFFFFF', 'stroke-width': 1.8 }, svg);
+    } else {
+      // Conflict gap
+      el('line', { x1: xpos(ub), y1: ry, x2: xpos(lb), y2: ry, stroke: '#C2410C', 'stroke-width': 4, 'stroke-dasharray': '4 3' }, svg);
+      el('circle', { cx: xpos(ub), cy: ry, r: 5.5, fill: '#FFFFFF', stroke: '#C2410C', 'stroke-width': 2 }, svg);
+      el('circle', { cx: xpos(lb), cy: ry, r: 5.5, fill: '#C2410C', stroke: '#FFFFFF', 'stroke-width': 1.5 }, svg);
+    }
+
+    // Deployed loss reference tick
+    el('line', { x1: xpos(deployedLoss), y1: ry - 26, x2: xpos(deployedLoss), y2: ry - 10, stroke: '#16202E', 'stroke-width': 1.6 }, svg);
+    txt(svg, xpos(deployedLoss), ry - 30, '配備損失=' + deployedLoss, { 'font-size': 10.5, 'font-weight': 700, fill: '#16202E', 'text-anchor': 'middle' });
+
+    txt(svg, rx + rw / 2, 160, lbLabel + '　／　' + ubLabel, { 'font-size': 11.2, fill: '#5B6676', 'text-anchor': 'middle' });
+    txt(svg, rx + rw / 2, 180, statusText, { 'font-size': 11.5, 'font-weight': 700, fill: statusCol, 'text-anchor': 'middle' });
+
+    // Bottom caption inside SVG
+    var foot = mode === 'octb'
+      ? 'OCT-B：共有 c_kt と緩和上界 L_t^(b) ≤ N_t^(b) により、どのバッグ構成でも配備時損失に一致'
+      : (mode === 'bagc'
+        ? 'バッグ別 c_kt^(b)：バッグ 2 が B 多数になるとラベルを B に替え、損失を過小評価する'
+        : 'OCT 対称上界：バッグ 2 で N_B^(2) > N_A^(2) になると下界と上界が逆転し実行不能になる');
+    txt(svg, 280, 232, foot, { 'font-size': 11.2, fill: '#5B6676', 'text-anchor': 'middle' });
+
+    // Update cards
+    var cDep = document.getElementById('card-deployed');
+    var cMip = document.getElementById('card-mip');
+    var cLb = document.getElementById('card-lb');
+    var cUb = document.getElementById('card-ub');
+
+    cDep.className = 'statcard';
+    cMip.className = 'statcard ' + ((!feasible || (mode === 'bagc' && flipped)) ? 'warn' : 'hi');
+    cLb.className = 'statcard';
+    cUb.className = 'statcard ' + (!feasible ? 'warn' : '');
+
+    document.getElementById('out-deployed').textContent = deployedLoss + ' / ' + nLeaf;
+    document.getElementById('out-deployed-sub').textContent = '配備木は葉で常に A を予測するためクラス B の ' + nB + ' 点が誤分類';
+
+    if (feasible) {
+      document.getElementById('out-mip').textContent = mipVal + ' / ' + nLeaf;
+      document.getElementById('out-mip-sub').textContent = (mode === 'bagc' && flipped)
+        ? 'バッグ 2 でラベルを B に付け替え、配備時より ' + (deployedLoss - mipVal) + ' 点少なく見積もる'
+        : '最小化により下界に張り付き、配備時損失 ' + deployedLoss + ' と厳密に一致する';
+    } else {
+      document.getElementById('out-mip').textContent = '実行不能';
+      document.getElementById('out-mip-sub').textContent = 'L_t^(2) ≥ ' + lb + ' と L_t^(2) ≤ ' + ub + ' を同時に満たす実数が存在しない';
+    }
+
+    document.getElementById('out-lb').textContent = 'L_t^(2) ≥ ' + lb;
+    document.getElementById('out-lb-sub').textContent = mode === 'bagc'
+      ? 'c_kt^(2) がバッグ多数クラス（' + (flipped ? 'B' : 'A') + '）を選ぶため N_t^(2) − max_k N_kt^(2)'
+      : 'c_At = 1 より N_t^(2) − N_{A,t}^(2) = ' + nLeaf + ' − ' + nA + ' = ' + lb;
+
+    document.getElementById('out-ub').textContent = 'L_t^(2) ≤ ' + ub;
+    document.getElementById('out-ub-sub').textContent = mode === 'tight'
+      ? 'OCT 対称上界（k=B, c_Bt=0）：N_t^(2) − N_{B,t}^(2) = ' + nLeaf + ' − ' + nB + ' = ' + ub
+      : '緩和した妥当不等式 L_t^(2) ≤ N_t^(2) = ' + nLeaf + '（衝突しない）';
+
+    var notes = {
+      octb: '元データ多数決の共有ラベル c_At = 1 と緩和上界 L_t^(b) ≤ N_t^(b) を組み合わせることで、バッグ 2 でクラス B が逆転しても矛盾せず、目的関数の最小化で L_t^(2) は配備時損失に一致する。',
+      bagc: 'バッグ別の c_kt^(b) を許すと、バッグ 2 でクラス B が過半数のときにモデルがバッグ 2 の葉ラベルを B へ切り替える。配備時の木は A を予測し続けるため、訓練目的が配備時損失を過小評価する。',
+      tight: 'OCT の対称上界 L_t^(b) ≤ N_t^(b) − N_kt^(b) + n・c_kt をそのまま使うと、c_Bt = 0 のクラス B がバッグ内で多数になった瞬間に下界 N_B^(2) と上界 N_A^(2) が逆転し、MIO が実行不能になる。'
+    };
+    document.getElementById('lab-note').textContent = notes[mode];
+  }
+
+  document.querySelectorAll('#lab-modes .pbtn').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      mode = btn.getAttribute('data-mode');
+      document.querySelectorAll('#lab-modes .pbtn').forEach(function (b) {
+        b.classList.toggle('on', b === btn);
+      });
+      render();
+    });
+  });
+  slider.addEventListener('input', render);
+  render();
+})();
+</script>
+</body>
+</html>

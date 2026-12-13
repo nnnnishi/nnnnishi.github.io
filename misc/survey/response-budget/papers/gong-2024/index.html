@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gong ら（2024）：店舗ごとの因果構造と持ち越し・飽和を同時に学ぶ CausalMMM（論文解説）</title>
+<meta name="description" content="CausalMMM: Learning Causal Structure for Marketing Mix Modeling（WSDM 2024 / arXiv 2406.16728）の非公式の解説。店舗ごとに異なるチャネル間のグレンジャー因果構造をグラフ変分オートエンコーダで推定し、RNN による持ち越し効果と文脈変数で形が変わる S 字飽和曲線で GMV を予測する仕組みと実験結果を紹介する。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = existing MMM assumptions (independent channels, fixed causal graph, linear regression); --b (blue) = CausalMMM (shop-specific causal structure learning + carryover and context-dependent saturation decoder)
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+html[data-lang="en"] .lead { line-height: 1.45; letter-spacing: -0.005em; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-en); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+html[data-lang="ja"] .tb { font-family: var(--font-ja); }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.5rem/1.15 var(--font-en); letter-spacing: -0.02em; }
+html[data-lang="ja"] .points .k { font-family: var(--font-ja); font-size: 1.3rem; letter-spacing: 0; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+html[data-lang="ja"] .kicker { letter-spacing: 0.08em; }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 30ch; }
+html[data-lang="en"] h2 { line-height: 1.2; letter-spacing: -0.018em; }
+html[data-lang="ja"] h2 { max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.75rem; }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 48rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+.points .k .katex { font-size: 1.1em; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+  .notice a { white-space: normal; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.92rem; max-width: var(--wide); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.42rem 0.65rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; white-space: nowrap; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; white-space: normal; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+table.tbl tr.hl td { font-weight: 600; color: var(--b); }
+.tblwrap { max-width: var(--wide); overflow-x: auto; }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← 推定された売上反応関数のもとでの予算配分最適化 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">WSDM 2024 · arXiv 2406.16728</div>
+  <h1>CausalMMM: Learning Causal Structure for Marketing Mix Modeling</h1>
+  <p class="subtitle">CausalMMM：マーケティング・ミックス・モデルのための因果構造の学習</p>
+
+  <ul class="authors">
+    <li><b>Chang Gong</b><span>Institute of Computing Technology, Chinese Academy of Sciences / University of Chinese Academy of Sciences</span></li>
+    <li><b>Di Yao</b><span>Institute of Computing Technology, Chinese Academy of Sciences</span></li>
+    <li><b>Lei Zhang</b><span>Independent Researcher</span></li>
+    <li><b>Sheng Chen</b><span>Independent Researcher</span></li>
+    <li><b>Wenbin Li</b><span>Institute of Computing Technology, Chinese Academy of Sciences / University of Chinese Academy of Sciences</span></li>
+    <li><b>Yueyang Su</b><span>Institute of Computing Technology, Chinese Academy of Sciences / University of Chinese Academy of Sciences</span></li>
+    <li><b>Jingping Bi</b><span>Institute of Computing Technology, Chinese Academy of Sciences</span></li>
+  </ul>
+
+  <p class="lead">従来のマーケティング・ミックス・モデル（MMM）は、<span class="A">広告チャネルが互いに独立に売上へ効くという前提や、あらかじめ固定した因果構造</span>を用いてきた。Gong らは店舗ごとに異なるチャネル間の因果関係をデータから自動発見し、同時に流通総額（GMV）を予測する課題「causal MMM」を定義した。提案手法 <span class="B">CausalMMM</span> はグラフ変分オートエンコーダで店舗別のグレンジャー因果構造を推定し、持ち越し効果と文脈変数に応じて形が変わる S 字飽和曲線をデコーダに組み込む。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://doi.org/10.1145/3616855.3635766">論文（ACM）</a>
+    <a class="btn" href="https://arxiv.org/abs/2406.16728">arXiv</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。チャネルが独立に GMV へ効くとみなす従来の MMM、店舗の種類によって因果構造が異なる様子、グラフ変分オートエンコーダで因果グラフを推定し RNN と S 字飽和で予測する CausalMMM の仕組み、合成データでの AUROC と実データ AirMMM での MSE の比較、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">AUROC 0.935 / 0.903</span><span class="d">合成データ Simulation 1 と Simulation 2 での因果構造の復元（10 試行の平均）。論文は比較法に対し AUROC で 5.7%〜7.1% の改善と述べる（論文の Table 3）。</span></li>
+    <li><span class="k">7日先 MSE 1.80</span><span class="d">EC プラットフォームの実データ AirMMM（50 店舗、676 日）で 7 日先の GMV 予測誤差が最小。1 日先（0.29）と 30 日先（9.55）は 2 位だった（論文の Table 7）。</span></li>
+    <li><span class="k">ブランド広告 → PV → 効果広告</span><span class="d">AirMMM の美容店舗で、ファネルに沿う因果の辺と、動画サイトのブランド広告から EC 内検索広告への影響を発見した（論文の 4.3 節）。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>既存の MMM は<span class="A">チャネル間の独立性や固定した因果構造</span>を仮定しており、店舗ごとの違いを捉えにくい</h2>
+    <p>オンライン広告では検索広告やフィード広告など複数チャネルの支出からブランド店舗の GMV を予測し、予算配分の判断材料にするのが MMM の役割である。論文は既存の MMM を、チャネル支出の回帰で予測する手法（<a href="../jin-2017/">Jin ら 2017</a>、<a href="../sun-2017/">Sun ら 2017</a>、<a href="../ng-2021/">Ng ら 2021</a> など）と、事前に定めた因果グラフを使う手法（<a href="../chen-2018/">Chen ら 2018</a>）の二つに分ける。</p>
+    <p>回帰に基づく手法は、すべてのチャネルが互いに独立に GMV へ直接効くと暗黙に仮定する。しかし実際にはディスプレイ広告で認知が高まり、検索広告経由の購入が増えるといったチャネル間の波及がある。一方、事前に因果グラフを固定する手法では店舗ごとの違いを扱えない。論文は店舗ごとに異なる因果構造を動的に発見しつつ GMV を予測する課題「causal MMM」を定義し、次の二つの難しさを挙げる。</p>
+    <ul class="def">
+      <li><strong>因果構造の異質性（Causal Heterogeneity）</strong>：店舗の属性や時期によって売上の因果構造と反応曲線が異なる。たとえば美容店舗ではブランド広告からページビュー（PV）への影響が決定的になりやすいが、紳士服店舗では構造が異なる。</li>
+      <li><strong>マーケティング反応パターン（Marketing Response Patterns）</strong>：広告支出の効果には時間遅れと減衰を伴う持ち越し効果（carryover effect）と、支出が増えるほど効果が頭打ちになる飽和効果（shape / saturation effect）がある。さらに景気やイベントなどの文脈変数も GMV 曲線を左右するため、予測器はこれらの事前知見に従う必要がある。</li>
+    </ul>
+  </section>
+
+  <section id="problem">
+    <div class="kicker">問題の定式化</div>
+    <h2>店舗ごとの支出と GMV の時系列から、因果グラフの推定と複数ステップ先の予測を同時に解く</h2>
+    <p>論文は、時系列 \(i\) の過去値 \(\mathbf{x}_i^{1:t}\) が非線形関数 \(g_j\) を通じて時系列 \(j\) の次期値 \(\mathbf{x}_j^{t+1}\) に影響するとき「\(i\) が \(j\) を非線形グレンジャー因果する」と定義し（Definition 1）、その関係を頂点集合 \(\mathcal{V}\) と有向辺集合 \(\mathcal{E}\) からなる要約グラフ \(\mathcal{G} = (\mathcal{V}, \mathcal{E})\) で表す。</p>
+    <p>マーケティング・ミックス・データセット \(\mathcal{D}\) は \(N\) 店舗の記録 \(\{(\mathbf{X}_n, \mathbf{y}_n, \mathbf{C}_n)\}_{n=1}^N\) からなる（Definition 2）。ここで \(\mathbf{X}_n \in \mathbb{R}^{T \times d}\) は \(d\) チャネルの \(T\) 日間の広告支出、\(\mathbf{y}_n \in \mathbb{R}^T\) は GMV などの目標値、\(\mathbf{C}_n\) は店舗種別・景気指標・イベントなどの文脈変数ベクトルである。各店舗 \(n\) の背後に因果グラフ \(\mathcal{G}_n\) があるとみなし、\(\mathcal{D}\) から各店舗の因果構造 \(\{\mathcal{G}_1, \dots, \mathcal{G}_N\}\) を推定すると同時に、\(M\) ステップ先の目標値 \(\{\mathbf{y}_n^{T+1:T+M}\}_{n=1}^N\) を予測することが目的となる。</p>
+  </section>
+
+  <section id="method">
+    <div class="kicker">提案手法</div>
+    <h2><span class="B">グラフ変分オートエンコーダ</span>で店舗ごとの因果構造を抽出し、持ち越しと飽和をデコーダに組み込む</h2>
+    <p>店舗ごとに因果グラフは異なっても、因果の仕組み自体は店舗間で共有できるという考えに基づき、CausalMMM は「因果関係エンコーダ」と「マーケティング反応デコーダ」の二つのモジュールを end-to-end で同時学習する。</p>
+    <ul class="def">
+      <li><strong>因果関係エンコーダ（\(q_\phi(\mathbf{z} \mid \mathbf{X}, \mathbf{y})\)）</strong>：未知の因果構造を推定するため、\(d\) チャネルと目標値 \(y\) の計 \(d+1\) 頂点からなる完全グラフから出発する。まず各頂点の時系列を MLP で埋め込んでペアの表現 \(\mathbf{h}_{ij}^1\) を作り（pairwise embedding）、次に他頂点からの集約を挟んで大域的な関係表現 \(\mathbf{h}_{ij}^2\) を得る（relational interaction）。最後に温度 \(\tau\) の Gumbel-Softmax サンプリングで微分可能に離散構造を近似し、有向辺 \(i \to j\) の存在を表す潜在変数 \(z_{ij}\) を得る。</li>
+      <li><strong>時間反応モジュール（持ち越し効果）</strong>：デコーダは <a href="../jin-2017/">Jin ら（2017）</a>の知見にならい、各期の支出が累積支出より小さいことから、時間パターン（持ち越し）の後に飽和パターンを適用する。各時点 \(t\) で、推定した因果構造 \(z_{ij}\) を重みにして親頂点からのメッセージを集約し、RNN（\(f_{\mathrm{seq}}\)）と MLP（\(f_{\mathrm{pre}}\)）で過去の隠れ状態を更新しながら次期の時間効果を計算する。</li>
+      <li><strong>飽和反応モジュール（S 字曲線）</strong>：目標値（\(j = d+1\)）の予測では、時間反応モジュールの出力に S 字（Hill）変換を掛ける。曲線の形を決める \(\alpha\) と変曲点に関わる \(\gamma\) を固定パラメータにするのではなく文脈変数 \(\mathbf{C}\) を入力とするニューラルネット \(f_\alpha(\mathbf{C})\)、\(f_\gamma(\mathbf{C})\) で計算する。</li>
+    </ul>
+    <div class="eq">\[ \mathrm{MSG}_j^t = \sum_{i \neq j} z_{ij}\,\tilde{\mathbf{h}}_{ij}^t, \qquad \tilde{\mathbf{h}}_j^{t+1} = f_{\mathrm{seq}}\!\left(\mathrm{MSG}_j^t,\; \tilde{\mathbf{h}}_j^{1:t}\right) \]</div>
+    <div class="eq">\[ \boldsymbol{\mu}_{d+1}^{t+1} = \frac{f_{\mathrm{pre}}\!\left(\tilde{\mathbf{h}}_{d+1}^{t+1},\, (\mathbf{X}, \mathbf{y})_{d+1}^t\right)^{f_\alpha(\mathbf{C})}}{f_{\mathrm{pre}}\!\left(\tilde{\mathbf{h}}_{d+1}^{t+1},\, (\mathbf{X}, \mathbf{y})_{d+1}^t\right)^{f_\alpha(\mathbf{C})} + f_\gamma(\mathbf{C})} \]</div>
+    <p>出力分布は分散 \(\sigma^2 \mathbf{I}\) を固定した正規分布 \(\mathcal{N}(\boldsymbol{\mu}_{1:d+1}^{t+1}, \sigma^2 \mathbf{I})\) とし、複数ステップ先の予測（\(m = 2, \dots, M\)）では直前の予測値 \(\boldsymbol{\mu}^{t+m-1}\) を再帰的に入力する。学習目標は変分下界に基づく損失関数で、データへの当てはまり項（対数尤度の期待値）と、構造の事前分布 \(p(\mathbf{z})\) に対する KL ダイバージェンスの正則化項を重み \(\lambda\) で組み合わせる。</p>
+    <div class="eq">\[ \mathcal{L} = \mathbb{E}_{q_\phi(\mathbf{z} \mid (\mathbf{X}, \mathbf{y}))}\!\left[\log p_\theta\big((\mathbf{X}, \mathbf{y}) \mid \mathbf{z}\big)\right] - \lambda \cdot \mathrm{KL}\!\left[q_\phi\big(\mathbf{z} \mid (\mathbf{X}, \mathbf{y})\big) \,\|\, p(\mathbf{z})\right] \]</div>
+
+    <figure>
+      <svg class="fig" viewBox="0 0 820 270" role="img" aria-label="CausalMMM の全体構成の模式図。左の因果関係エンコーダが店舗の支出 X と目標 y から GNN と Gumbel-Softmax で因果構造 z を推定し、右のマーケティング反応デコーダが z を重みとするメッセージパッシングと RNN で持ち越し効果を計算したうえで、文脈変数 C から形を決める S 字飽和モジュールを通して次期の GMV を予測する。">
+        <defs>
+          <marker id="arr-b" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#1D4ED8"/>
+          </marker>
+          <marker id="arr-k" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#5B6676"/>
+          </marker>
+        </defs>
+        <!-- input box -->
+        <rect x="16" y="72" width="118" height="96" rx="10" fill="#F2F4F7" stroke="#D9DEE6" stroke-width="1.5"/>
+        <text x="75" y="106" font-size="14" font-weight="600" fill="#16202E" text-anchor="middle">店舗の履歴</text>
+        <text x="75" y="130" font-size="13" fill="#5B6676" text-anchor="middle">広告支出 X</text>
+        <text x="75" y="150" font-size="13" fill="#5B6676" text-anchor="middle">目標値 y (GMV)</text>
+
+        <!-- encoder block -->
+        <rect x="168" y="28" width="194" height="184" rx="12" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.5"/>
+        <text x="265" y="54" font-size="14" font-weight="650" fill="#1D4ED8" text-anchor="middle">因果関係エンコーダ</text>
+        <rect x="184" y="68" width="162" height="36" rx="7" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="1"/>
+        <text x="265" y="91" font-size="13" fill="#16202E" text-anchor="middle">ペア埋め込み・関係集約</text>
+        <rect x="184" y="116" width="162" height="36" rx="7" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="1"/>
+        <text x="265" y="139" font-size="13" fill="#16202E" text-anchor="middle">Gumbel-Softmax (τ)</text>
+        <text x="265" y="182" font-size="13" font-weight="600" fill="#1D4ED8" text-anchor="middle">店舗別の因果構造 z</text>
+        <text x="265" y="200" font-size="12" fill="#5B6676" text-anchor="middle">KL 正則化 (重み λ)</text>
+
+        <!-- decoder block -->
+        <rect x="404" y="28" width="276" height="184" rx="12" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="1.5"/>
+        <text x="542" y="54" font-size="14" font-weight="650" fill="#1D4ED8" text-anchor="middle">マーケティング反応デコーダ</text>
+        <rect x="420" y="68" width="114" height="92" rx="8" fill="#F2F4F7" stroke="#D9DEE6" stroke-width="1"/>
+        <text x="477" y="94" font-size="13" font-weight="600" fill="#16202E" text-anchor="middle">時間反応</text>
+        <text x="477" y="114" font-size="12" fill="#5B6676" text-anchor="middle">z 重み付き集約</text>
+        <text x="477" y="132" font-size="12" fill="#5B6676" text-anchor="middle">+ RNN (持ち越し)</text>
+        <text x="477" y="150" font-size="12" fill="#5B6676" text-anchor="middle">→ f_pre</text>
+
+        <rect x="556" y="68" width="110" height="92" rx="8" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1"/>
+        <text x="611" y="94" font-size="13" font-weight="600" fill="#1D4ED8" text-anchor="middle">飽和反応</text>
+        <text x="611" y="114" font-size="12" fill="#16202E" text-anchor="middle">S 字 (Hill) 変換</text>
+        <text x="611" y="134" font-size="12" fill="#5B6676" text-anchor="middle">α = f_α(C)</text>
+        <text x="611" y="152" font-size="12" fill="#5B6676" text-anchor="middle">γ = f_γ(C)</text>
+
+        <text x="542" y="192" font-size="12" fill="#5B6676" text-anchor="middle">各チャネルの次期予測と GMV の予測を出力</text>
+
+        <!-- context input -->
+        <rect x="556" y="224" width="110" height="34" rx="8" fill="#F2F4F7" stroke="#D9DEE6" stroke-width="1.2"/>
+        <text x="611" y="246" font-size="13" fill="#16202E" text-anchor="middle">文脈変数 C</text>
+
+        <!-- output box -->
+        <rect x="712" y="76" width="92" height="88" rx="10" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.5"/>
+        <text x="758" y="112" font-size="14" font-weight="650" fill="#1D4ED8" text-anchor="middle">次期予測</text>
+        <text x="758" y="134" font-size="13" fill="#16202E" text-anchor="middle">μ^(t+1)</text>
+        <text x="758" y="152" font-size="12" fill="#5B6676" text-anchor="middle">(再帰予測可)</text>
+
+        <!-- arrows -->
+        <line x1="134" y1="120" x2="164" y2="120" stroke="#1D4ED8" stroke-width="1.8" marker-end="url(#arr-b)"/>
+        <line x1="362" y1="114" x2="416" y2="114" stroke="#1D4ED8" stroke-width="1.8" marker-end="url(#arr-b)"/>
+        <line x1="534" y1="114" x2="552" y2="114" stroke="#1D4ED8" stroke-width="1.8" marker-end="url(#arr-b)"/>
+        <line x1="666" y1="114" x2="708" y2="114" stroke="#1D4ED8" stroke-width="1.8" marker-end="url(#arr-b)"/>
+        <line x1="611" y1="224" x2="611" y2="164" stroke="#5B6676" stroke-width="1.5" marker-end="url(#arr-k)"/>
+        <path d="M 75 168 L 75 236 L 477 236 L 477 164" fill="none" stroke="#5B6676" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#arr-k)"/>
+        <text x="276" y="252" font-size="12" fill="#5B6676" text-anchor="middle">過去の観測値 (X, y) をデコーダへ入力</text>
+      </svg>
+      <figcaption>図1　CausalMMM の構成の模式図（論文の Figure 2・Figure 3 の説明をもとに解説者が作成）。エンコーダが店舗ごとの因果構造 \(\mathbf{z}\) を推定し、デコーダが持ち越し効果と文脈依存の S 字飽和を順に計算する。</figcaption>
+    </figure>
+  </section>
+
+  <section id="theory">
+    <div class="kicker">理論的な性質</div>
+    <h2>辺の重みが 0 ならデコーダの予測はその変数に依存せず、計算量は系列長に比例する</h2>
+    <p>論文は、CausalMMM で推定した構造がグレンジャー因果の定義と整合することを示す主張を置いている（Claim 1、証明は付録 A.1.1）。店舗 \(n\) についてエンコーダが \(z_{n,ij} = 0\) と推定したとき、デコーダのメッセージ集約 \(\mathrm{MSG}_j^t = \sum_{i \neq j} z_{ij}\tilde{\mathbf{h}}_{ij}^t\) から頂点 \(i\) の情報が遮断されるため、頂点 \(j\) の予測は \(\mathbf{x}_{n,i}^{1:t}\) に対して不変になる。つまり、学習したデコーダのもとで \(\mathbf{x}_{n,i}\) は \(\mathbf{x}_{n,j}\) をグレンジャー因果しない。</p>
+    <p>ニューラルネットの重み数を \(W\)、1 店舗の日数を \(T\) とすると、時間計算量はエンコーダによる因果構造の推論が \(\mathcal{O}(W)\)、全時点の反応を計算する学習が \(\mathcal{O}(WT)\) になる（3.4 節・付録 A.1.2）。付録 A.3.2 の実行時間の比較（NVIDIA GTX 3090 GPU 2 基）では、データ量に比例して学習時間が伸び、同じように店舗間で情報を共有する比較法 InGRA より短時間で学習できた。</p>
+  </section>
+
+  <section id="exp-causal">
+    <div class="kicker">実験：因果構造の復元</div>
+    <h2>合成データではチャネル数や系列長を変えても比較法を上回り、店舗数が増えるほど精度が伸びる</h2>
+    <p>真の因果グラフと照合するため、\(R\) 個の有向グラフから店舗ごとの構造を抽出し、NARMA モデルでチャネル支出を生成する合成データを 2 種類作った（付録 A.2.1）。Simulation 1（50 店舗）は持ち越しパターンのみを含み、Simulation 2（100 店舗、文脈変数 2 個）は文脈変数で形が決まる S 字の飽和パターンも加えている。評価指標は自己ループを除いた辺の正解率（ACC）と AUROC で、10 回の試行の平均を報告している。</p>
+
+    <div class="tblwrap">
+    <table class="tbl">
+      <thead>
+        <tr>
+          <th rowspan="2">手法</th>
+          <th colspan="2">Simulation 1（飽和なし）</th>
+          <th colspan="2">Simulation 2（文脈つき飽和）</th>
+        </tr>
+        <tr>
+          <th>ACC</th><th>AUROC</th><th>ACC</th><th>AUROC</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td>Linear Granger</td><td>0.630 ± 0.101</td><td>0.628 ± 0.147</td><td>0.624 ± 0.196</td><td>0.661 ± 0.020</td></tr>
+        <tr><td>NGC</td><td>0.667 ± 0.251</td><td>0.694 ± 0.170</td><td>0.596 ± 0.235</td><td>0.639 ± 0.265</td></tr>
+        <tr><td>GVAR</td><td>0.839 ± 0.110</td><td>0.847 ± 0.092</td><td>0.784 ± 0.148</td><td>0.859 ± 0.149</td></tr>
+        <tr><td>InGRA</td><td>0.877 ± 0.096</td><td>0.863 ± 0.082</td><td>0.856 ± 0.098</td><td>0.854 ± 0.083</td></tr>
+        <tr><td>CM-rw（飽和なし）</td><td>0.921 ± 0.037</td><td>0.924 ± 0.049</td><td>0.858 ± 0.053</td><td>0.871 ± 0.071</td></tr>
+        <tr><td>CM-markov（直前1期のみ）</td><td>0.872 ± 0.039</td><td>0.887 ± 0.051</td><td>0.832 ± 0.087</td><td>0.865 ± 0.062</td></tr>
+        <tr class="hl"><td>CausalMMM</td><td>0.923 ± 0.020</td><td>0.935 ± 0.012</td><td>0.892 ± 0.033</td><td>0.903 ± 0.015</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="src">表1　合成データにおける因果構造の復元精度（論文の Table 3）。10 試行の平均 ± 標準偏差。</p>
+
+    <p>Simulation 2 の条件を変えた実験でも、CausalMMM はすべての設定で比較法を上回った。チャネル数 \(d = 5, 10, 20\)（\(R=5, T=120\)）での AUROC は順に 0.910、0.903、0.905（論文の Table 4）、系列長 \(T = 30, 120, 720\)（\(R=5, d=10\)）では 0.852、0.903、0.952 だった（Table 5）。潜在構造の種類数 \(R = 5, 10, 20\)（\(d=10, T=120\)）では、事前定義のプロトタイプ数に縛られる InGRA が \(R\) の増加とともに AUROC 0.874 → 0.865 → 0.820 と低下したのに対し、CausalMMM は 0.903、0.925、0.882 を維持した（Table 6）。</p>
+    <p>店舗数 \(N\) を増やした実験（論文の Figure 4、\(d=10, T=120\)）では、データが少ない範囲では GVAR や InGRA に及ばないものの、\(N\) の増加に伴って精度が着実に伸び、\(N \ge 100\) で比較法を大きく上回った。アブレーション（Table 3）では飽和を外した CM-rw より時間反応を直前 1 期に制限した CM-markov のほうが AUROC の低下が大きく、因果構造の復元には時間パターンがより大きく寄与していると分析している。ハイパーパラメータの検証（4.4 節・論文の Figure 7）では、KL 正則化の重み \(\lambda\) は \(\lambda = 10^2\) 付近で AUROC が最大になり、温度 \(\tau\) は極端に小さくしなければ安定した。</p>
+  </section>
+
+  <section id="exp-real">
+    <div class="kicker">実験：実データでの予測と構造の可視化</div>
+    <h2>EC プラットフォームの実データで 7 日先の予測が最小になり、ファネルに沿う因果の辺を見つけた</h2>
+    <p>実データの評価では EC プラットフォームから集めた AirMMM データセットを用いる。期間は 2021 年 1 月 30 日から 2022 年 12 月 6 日までの 22 か月（676 日）で、50 店舗の 11 の広告チャネル支出、ページビュー（PV、グラフ上ではチャネルと合わせて 12 ノード）、GMV、および 5 つの文脈変数を含む。11 チャネルは認知・関心を高める 6 つのブランドチャネル（動画サイトのブランド広告 x-brand-0/1、EC 内のブランド広告 x-brand-2、外部サイトのブランド広告 x-brand-3、インタラクティブ広告 x-interact、フィード広告 x-feed）と、行動・購買に近い 5 つの効果チャネル（ライブ配信広告 x-live、外部検索広告 x-search-0、EC 内検索広告 x-search-1/2、効果広告 x-effect）に分かれる（付録 A.2.2）。</p>
+
+    <div class="tblwrap">
+    <table class="tbl">
+      <thead>
+        <tr>
+          <th>手法</th>
+          <th>\(M = 1\)（1日先）</th>
+          <th>\(M = 7\)（7日先）</th>
+          <th>\(M = 30\)（30日先）</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td>Linear Granger</td><td>0.60</td><td>5.96</td><td>21.65</td></tr>
+        <tr><td>NGC</td><td>0.55</td><td>–</td><td>–</td></tr>
+        <tr><td>GVAR</td><td>0.37</td><td>1.91</td><td>12.41</td></tr>
+        <tr><td>InGRA</td><td>0.48</td><td>–</td><td>–</td></tr>
+        <tr><td>LSTM</td><td>0.58</td><td>3.31</td><td>15.78</td></tr>
+        <tr><td>Wide &amp; Deep</td><td>0.25</td><td>–</td><td>–</td></tr>
+        <tr><td>BTVC（<a href="../ng-2021/">Ng ら 2021</a>）</td><td>0.47</td><td>2.07</td><td>9.43</td></tr>
+        <tr><td>CM-full（完全グラフ固定）</td><td>0.37</td><td>2.65</td><td>14.63</td></tr>
+        <tr><td>CM-markov（直前1期のみ）</td><td>0.32</td><td>2.85</td><td>12.92</td></tr>
+        <tr><td>CM-rw（飽和なし）</td><td>0.38</td><td>3.09</td><td>12.74</td></tr>
+        <tr class="hl"><td>CausalMMM</td><td>0.29</td><td>1.80</td><td>9.55</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="src">表2　AirMMM における GMV 予測の平均二乗誤差（MSE、論文の Table 7）。「–」は元の実装が複数ステップ先の予測に対応しないことを示す。</p>
+
+    <p>GMV 予測では、1 日先で Wide &amp; Deep（0.25）、30 日先でトレンドと季節性を明示的に入れる BTVC（9.43）が最小だった一方、CausalMMM は 7 日先で最小（1.80）、1 日先（0.29）と 30 日先（9.55）で 2 位になった。アブレーションの 3 手法はいずれも CausalMMM より誤差が大きく、特に 30 日先では因果エンコーダを完全グラフに置き換えた CM-full（14.63）の悪化が最も大きかったことから、論文は長期予測における因果構造の重要性を指摘する。また 15 日間の予測の可視化（論文の Figure 5）では、文脈変数による反応パターンと因果構造により急な変動を捉えられたと述べている。</p>
+    <p>美容店舗の推定グラフの可視化（4.3 節・論文の Figure 6）では、ブランドチャネルから PV へ、さらに PV から効果チャネルへ向かう辺が見つかり、専門家の知見や <a href="../chan-perry-2017/">Chan &amp; Perry（2017）</a>のマーケティングファネル効果と整合した。動画サイトのブランド広告（x-brand-1）から EC 内の検索広告（x-search-1/2）へ向かう辺も抽出されており、GVAR をはじめとする比較法ではこれらの相互作用を見つけられなかった。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">予算配分の研究の中での位置づけ</div>
+    <h2>チャネル間の因果関係と文脈に応じた飽和を推定するが、予算配分の最適化そのものは扱わない</h2>
+    <ul class="def">
+      <li><strong>MMM 推定の系統での位置づけ</strong>：従来の回帰型 MMM はチャネル間の独立性を仮定し、既存の因果 MMM は単一の因果グラフを人手で固定していた。CausalMMM は複数店舗のデータから店舗別の因果グラフを自動抽出しつつ、持ち越しと文脈依存の S 字飽和をニューラルネットに組み込む点で新しい。</li>
+      <li><strong>予算配分・不確実性との関係</strong>：論文は序論で MMM を予算配分の判断材料となる予測問題と位置づけているが、推定した反応モデルの上で予算配分を最適化する手続きや、推定の不確実性を配分に組み込む方法は扱っていない。また、Claim 1 は推定された辺が 0 ならデコーダ予測が不変であるというグレンジャー非因果の性質であり、未観測交絡のもとでの介入効果の識別を保証するものではない。</li>
+      <li><strong>関連する論文</strong>：持ち越し効果と S 字（Hill）変換の枠組みは <a href="../jin-2017/">Jin ら（2017）</a>に依拠し、ファネル効果と多重共線性の背景として <a href="../chan-perry-2017/">Chan &amp; Perry（2017）</a>を引用する。回帰ベースの MMM として <a href="../sun-2017/">Sun ら（2017）</a>と <a href="../ng-2021/">Ng ら（2021）</a>を挙げ、後者の BTVC を実データの比較相手とする。事前に因果グラフを固定する先行研究として <a href="../chen-2018/">Chen ら（2018）</a>と対比している。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@inproceedings{gong2024causalmmm,
+  title     = {CausalMMM: Learning Causal Structure for Marketing Mix Modeling},
+  author    = {Gong, Chang and Yao, Di and Zhang, Lei and Chen, Sheng and Li, Wenbin and Su, Yueyang and Bi, Jingping},
+  booktitle = {Proceedings of the 17th ACM International Conference on Web Search and Data Mining},
+  pages     = {238--246},
+  year      = {2024},
+  doi       = {10.1145/3616855.3635766}
+}</pre>
+    </div>
+    <p class="src">ページの記述と数値は arXiv のフル版（2406.16728v1、2024年6月24日付）の本文と LaTeX ソースによる。WSDM 2024 予稿集版（DOI: 10.1145/3616855.3635766、pp. 238–246）の書誌情報は Crossref で確認したが、予稿集版の本文とは直接照合していない。論文の図は再利用を認めるライセンスを確認できなかったため使っていない。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

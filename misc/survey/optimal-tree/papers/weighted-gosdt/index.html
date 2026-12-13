@@ -1,0 +1,713 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>重みつき GOSDT：最適治療方針・最適方策設計のための重みつき疎決定木の高速最適化（論文解説）</title>
+<meta name="description" content="Fast Optimization of Weighted Sparse Decision Trees for use in Optimal Treatment Regimes and Optimal Policy Design（A. Behrouz, M. Lécuyer, C. Rudin, M. Seltzer, arXiv:2210.06825）の非公式の解説。GOSDT-with-Guesses（GOSDTwG）を重みつき標本へ拡張する直接法・データ複製・重みつきサンプリングの 3 手法と誤差上界、7 つの実データ評価、Lalonde 治療方針木の事例をまとめる。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE — Japanese-only unofficial explainer (optimal decision tree survey)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Section: kicker label -> one-sentence claim (h2) -> short prose -> one figure.
+   Colour : two semantic accents only, used consistently in text, maths, figures and the teaser.
+            --a  (orange) = direct weighted inner-product computation (1-2 orders of magnitude
+                            slowdown), unweighted-only limitations, and slower/greedy baselines
+                            (CART, DL8.5 timeouts)
+            --b  (blue)   = fast weighted sparse tree methods (data duplication, weighted sampling,
+                            weighted lower-bound guessing in GOSDTwG), bitvector preservation, and
+                            error guarantees
+   Lang   : Japanese only (unofficial explainer of someone else's paper). data-lang="ja" is fixed;
+            it stays only because ../../../assets/teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(1.8rem, 4.2vw, 2.85rem); font-weight: 650; line-height: 1.14; letter-spacing: -0.022em; max-width: 28ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.2rem; line-height: 1.65; max-width: 40rem; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-ja); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.25rem/1.25 var(--font-ja); }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-ja); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 24em; }
+h2, .lead, .subtitle, .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.55rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+
+/* ---------- self-drawn inline SVG ---------- */
+svg.fig { display: block; width: 100%; max-width: 58rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+
+/* ---------- interactive figure ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: minmax(15rem, 19rem) 1fr; gap: 1.6rem; background: var(--paper); }
+.ctrl { display: flex; flex-direction: column; gap: 1.05rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.kv { display: grid; grid-template-columns: 1fr auto; gap: 0.38rem 0.8rem; font-size: 0.9rem; padding-top: 0.25rem; border-top: 1px solid var(--hair); }
+.kv span { color: var(--muted); }
+.kv output { font: 600 0.92rem var(--font-mono); color: var(--ink); text-align: right; }
+.kv output.B { color: var(--b); }
+.kv output.A { color: var(--a); }
+.lab svg { width: 100%; height: auto; display: block; }
+.note { font-size: 0.88rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- tables ---------- */
+.tblwrap { max-width: var(--wide); overflow-x: auto; }
+table.tbl { border-collapse: collapse; font-size: 0.9rem; width: 100%; max-width: var(--wide); }
+table.tbl th, table.tbl td { padding: 0.48rem 0.65rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; white-space: nowrap; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl.leftall th, table.tbl.leftall td { text-align: left; white-space: normal; }
+table.tbl.col5left th:nth-child(5), table.tbl.col5left td:nth-child(5),
+table.tbl.col5left th:nth-child(6), table.tbl.col5left td:nth-child(6) { text-align: left; white-space: normal; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl td.A, table.tbl th.A { color: var(--a); font-weight: 600; }
+table.tbl td.B, table.tbl th.B { color: var(--b); font-weight: 600; }
+table.tbl tr.hl td { background: #F8FAFF; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; font-family: var(--font-ja); }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .lab { grid-template-columns: 1fr; padding: 1rem; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← 最適決定木 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">arXiv:2210.06825 · 2022</div>
+  <h1>Fast Optimization of Weighted Sparse Decision Trees for use in Optimal Treatment Regimes and Optimal Policy Design</h1>
+  <p class="subtitle">最適治療方針と最適方策設計に向けた重みつき疎決定木の高速最適化</p>
+
+  <ul class="authors">
+    <li><b>Ali Behrouz</b><span>University of British Columbia</span></li>
+    <li><b>Mathias Lécuyer</b><span>University of British Columbia</span></li>
+    <li><b>Cynthia Rudin</b><span>Duke University</span></li>
+    <li><b>Margo Seltzer</b><span>University of British Columbia</span></li>
+  </ul>
+
+  <p class="lead">逆傾向スコア重みづけや誤分類コストを使う方策設計・最適治療方針には標本ごとの実数値重みが要るが、既存の高速な最適決定木手法はビットベクトル演算と損失の離散性に頼るため、<span class="A">重みつき損失を直接計算すると実行時間が 1〜2 桁遅くなる</span>。本論文は GOSDT-with-Guesses（GOSDTwG）を重みつき標本へ拡張し、直接法に加えて<span class="B">整数丸めによるデータ複製</span>と<span class="B">重み比例の確率サンプリング</span>を提案する。2 つの高速手法は近似誤差の理論上界を持ち、精度を大きく落とさずに直接法より最大 2 桁速く学習できることを示した。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://arxiv.org/abs/2210.06825">arXiv</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。方策設計における実数値重みの必要性、直接法で内積計算が1〜2桁遅くなる課題、データ複製と重みつきサンプリングによる無重みビットベクトル演算への変換、FICOデータでの直接法とデータ複製の計算時間比較、まとめとタイトルカードの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">最大 2 桁の高速化</span><span class="d">FICO データでの計算時間比較（論文 Figure 1 の測定データ）で、2 台の計算機とも直接法（約 1,135 秒・約 1,986 秒）に対しデータ複製は \(q=0\%\) で 7.92 秒・14.80 秒、\(q=100\%\) でも 18.6 秒・34.60 秒と大幅に速く、複製倍率が 100 倍未満なら常に速いと報告されている。</span></li>
+    <li><span class="k">3 手法すべてに理論保証</span><span class="d">直接法の重みつき下界推測（Theorem 1）、データ複製の丸め誤差による最適値の差（Theorem 2）、重みつきサンプリングの損失偏差確率（Theorem 3）のそれぞれに上界を与えた。</span></li>
+    <li><span class="k">7 実データと治療方針木</span><span class="d">Lalonde・Broward・Coupon・Diabetes・COMPAS・FICO・Netherlands の 7 データで CART・DL8.5・GBDT と比較し、Lalonde で年齢依存の誤分類コストを組み込んだ深さ 3 の治療方針木を構築した。</span></li>
+  </ul>
+
+  <section id="problem">
+    <div class="kicker">背景と問題設定</div>
+    <h2>従来の高速な最適決定木アルゴリズムは損失の離散性とビットベクトル演算に頼るため、方策設計に必要な実数値の標本重みを直接扱えない</h2>
+    <p>医療の治療方針や因果推論にもとづく意思決定では、解釈しやすいモデルとして疎な決定木がよく使われる。しかし観察データから方策木を学習する場合には、逆傾向スコア（inverse propensity score）による重みづけや、病期・対象者ごとに異なる誤分類コストを標本ごとの実数値重み \(w_i \ge 0\) として目的関数に入れる必要がある。CART のような貪欲法は標本重みを扱えるものの最適解を保証しない一方、<a href="../gosdt/">GOSDT</a> や <a href="../guessing-thresholds/">GOSDT-with-Guesses</a>（論文中は GOSDTwG と表記）などの高速な最適決定木手法はすべての標本の重みが均一であることを前提としており、実数値重みにそのまま対応できなかった。</p>
+    <p>論文では訓練データを \(\{(\mathbf{x}_i, y_i, w_i)\}_{i=1}^N\)（特徴量 \(\mathbf{x}_i \in \mathbb{R}^M\)、ラベル \(y_i \in \{0, 1, \dots, K\}\)、非負の実数重み \(w_i \in \mathbb{R}^{\ge 0}\)）とし、連続特徴量を二値化した行列 \(\tilde{\mathbf{x}}\) の上で、次の重みつき誤分類損失と葉の数 \(H_t\) の正則化つき目的関数 \(R_{\mathbf{w}}(t, \tilde{\mathbf{x}}, \mathbf{y})\) を深さ制約 \(\mathrm{depth}(t) \le d\) のもとで最小化する問題を定式化する（論文 Eq. 1・2）。</p>
+    <div class="eq">\[ \begin{aligned} \mathcal{L}_{\mathbf{w}}(t, \tilde{\mathbf{x}}, \mathbf{y}) &= \frac{1}{\sum_{i=1}^{N} w_i}\sum_{i=1}^{N} \mathbb{1}[y_i \neq \hat{y}_i^t] \times w_i \\ \min_{t} \;\; &\mathcal{L}_{\mathbf{w}}(t, \tilde{\mathbf{x}}, \mathbf{y}) + \lambda H_t \quad \text{s.t.} \;\; \mathrm{depth}(t) \le d \end{aligned} \]</div>
+    <p>GOSDTwG が無重みデータで極めて速い主な理由は、誤分類の集計を高速なビットベクトル演算で処理できる点にある。ところが各標本に重み \(w_i\) が付くと、目的関数の評価ごとに重みベクトル \(\mathbf{w}\) と誤分類指示ベクトル \(\mathcal{I}\) の<span class="A">内積 \(\mathbf{w} \cdot \mathcal{I}\) を計算する必要が生じ、ビットベクトル演算がそのまま使えなくなる</span>。分枝限定探索の中で目的評価は何回も繰り返されるため、この置き換えだけで実行時間が 1〜2 桁遅くなる。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 880 280" role="img" aria-label="無重みGOSDTwGの高速ビットベクトル演算、直接法の重みベクトル内積による1〜2桁の低速化、および提案のデータ複製と重みつきサンプリングによって無重みデータへ変換しビットベクトル演算を取り戻す流れを示す模式図。">
+        <text x="20" y="26" font-size="14.5" font-weight="650" fill="#16202E">標本重みの導入による計算ボトルネックと 3 つのアプローチ（模式図）</text>
+
+        <!-- Left: Weighted dataset -->
+        <rect x="20" y="50" width="210" height="206" rx="12" fill="#F2F4F7" stroke="#CBD2DC" stroke-width="1.5"/>
+        <text x="125" y="78" font-size="13.5" font-weight="700" fill="#16202E" text-anchor="middle">重みつき訓練データ</text>
+        <text x="125" y="98" font-size="11.5" fill="#5B6676" text-anchor="middle">{(xᵢ, yᵢ, wᵢ)} (wᵢ ∈ ℝ≥0)</text>
+        <rect x="36" y="114" width="178" height="32" rx="6" fill="#FFFFFF" stroke="#D9DEE6"/>
+        <text x="125" y="135" font-size="12" fill="#16202E" text-anchor="middle">標本 1：w₁ = 1.42</text>
+        <rect x="36" y="154" width="178" height="32" rx="6" fill="#FFFFFF" stroke="#D9DEE6"/>
+        <text x="125" y="175" font-size="12" fill="#16202E" text-anchor="middle">標本 2：w₂ = 4.87</text>
+        <rect x="36" y="194" width="178" height="32" rx="6" fill="#FFFFFF" stroke="#D9DEE6"/>
+        <text x="125" y="215" font-size="12" fill="#16202E" text-anchor="middle">標本 3：w₃ = 0.63 …</text>
+        <text x="125" y="246" font-size="11" fill="#5B6676" text-anchor="middle">逆傾向スコアや誤分類コスト</text>
+
+        <!-- Arrows -->
+        <line x1="230" y1="100" x2="294" y2="86" stroke="#C2410C" stroke-width="1.8"/>
+        <polygon points="288,81 299,85 290,92" fill="#C2410C"/>
+        <line x1="230" y1="158" x2="294" y2="158" stroke="#1D4ED8" stroke-width="2"/>
+        <polygon points="288,152 299,158 288,164" fill="#1D4ED8"/>
+        <line x1="230" y1="214" x2="294" y2="226" stroke="#1D4ED8" stroke-width="2"/>
+        <polygon points="290,220 299,227 288,231" fill="#1D4ED8"/>
+
+        <!-- Box 1: Direct Approach (orange) -->
+        <rect x="304" y="50" width="556" height="62" rx="10" fill="#FCEBDF" stroke="#C2410C" stroke-width="1.6"/>
+        <text x="322" y="75" font-size="13.5" font-weight="700" fill="#C2410C">1. 直接法（Direct Approach）</text>
+        <text x="322" y="98" font-size="12" fill="#16202E">重みつき下界推測を組み込み、内積 w · I をそのまま計算。厳密に近いが 1〜2 桁遅い。</text>
+
+        <!-- Box 2: Data Duplication (blue) -->
+        <rect x="304" y="124" width="556" height="62" rx="10" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.8"/>
+        <text x="322" y="149" font-size="13.5" font-weight="700" fill="#1D4ED8">2. データ複製（Data Duplication）</text>
+        <text x="322" y="172" font-size="12" fill="#16202E">重みを小さな整数 w̃ᵢ へ丸めて標本を複製し、無重みデータ上で高速なビットベクトル演算を使う。</text>
+
+        <!-- Box 3: Weighted Sampling (blue) -->
+        <rect x="304" y="198" width="556" height="58" rx="10" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="1.6"/>
+        <text x="322" y="222" font-size="13.5" font-weight="700" fill="#1D4ED8">3. 重みつきサンプリング（Weighted Sampling）</text>
+        <text x="322" y="244" font-size="12" fill="#16202E">重みの比が大きい大規模データ向けに確率 wᵢ / Σwⱼ で S = rN 点抽出し、無重み解法へ渡す。</text>
+      </svg>
+      <figcaption>図1　重みつき標本に対する 3 つの解法の位置づけ。直接法（橙）は内積計算の負荷が重いのに対し、データ複製と重みつきサンプリング（青）は前処理で無重みデータへ変換し、既存の高速なビットベクトル演算をそのまま活かす（論文 3.2 節にもとづく模式図）。</figcaption>
+    </figure>
+  </section>
+
+  <section id="methods">
+    <div class="kicker">提案する 3 つの手法</div>
+    <h2>直接最適化・整数丸めによるデータ複製・重み比例サンプリングの 3 手法が、精度と計算規模のトレードオフを切り分ける</h2>
+    <p>本論文は参照アンサンブル（勾配ブースティング木など）を用いて（1）連続特徴量の二値化しきい値、（2）木の深さ、（3）部分問題の損失下界の 3 つを推測する <a href="../guessing-thresholds/">GOSDT-with-Guesses</a>（GOSDTwG）を出発点とし、標本重みを扱う 3 つの手法を設計した。</p>
+    <ul class="def">
+      <li><span class="A">直接法（Direct Approach）</span>：しきい値推測と深さ推測は重みつき設定でもそのまま使える一方、第 3 の推測である部分問題 \(s_a\) の下界推測を重みつき損失へ拡張する（論文 Eq. 3）。参照モデル \(T\) の予測 \(\hat{y}_i^T\) を使い、部分集合 \(s_a\) での参照モデルの重みつき誤分類率に葉 1 枚分の正則化項 \(\lambda\) を足した下界を置く。
+        <div class="eq">\[ lb_{\mathrm{guess}}(s_a) := \frac{1}{\sum_{i=1}^{N} w_i}\sum_{i \in s_a} \mathbb{1}[y_i \neq \hat{y}_i^T] \times w_i + \lambda \]</div>
+        部分木 \(t_a\) の目的値が \(lb_{\mathrm{guess}}(s_a)\) 以下になれば、その部分問題で参照モデル以上の訓練性能を達成したとみなして探索を打ち切る。ただし重みつき損失の計算に内積が要るため、GOSDTwG の計算速度は 2 桁低下する。</li>
+      <li><span class="B">データ複製（Data Duplication、論文 Algorithm 1）</span>：内積計算を避けるため、整数パラメータ \(p > 0\)（Algorithm 1 では \(p &lt; 100\) と記載）を用いて重みを \((0, 1]\) へ正規化・スケーリングしたのち \(p\) 倍して整数 \(\tilde{w}_i\) へ丸め、各標本 \(\mathbf{x}_i\) を \(\tilde{w}_i\) 回複製した無重みデータセット \((\tilde{X}, \tilde{y})\) を作る。複製によって標本数は増えるが、ビットベクトル演算の計算量は標本数に対して劣線形にしか増えないため、直接法より大幅に速く動作し、変換後は GOSDTwG に限らず任意の無重み最適決定木アルゴリズムを適用できる。</li>
+      <li><span class="B">重みつきサンプリング（Weighted Sampling）</span>：最大重みと最小重みの比が極端に大きい場合、データ複製では標本数が膨大になり効率が落ちる。そこで前処理として、任意の実数 \(r > 0\) に対して各標本 \(\mathbf{x}_i\) を確率 \(w_i / \sum_{j=1}^{N} w_j\) で \(S = r \times N\) 個サンプリングし、得られた無重みデータセット上で任意の無重み最適決定木アルゴリズムを実行する。この確率的変換はバイアスを入れず分散だけを導入し、大規模データへ拡張しやすい。</li>
+    </ul>
+
+    <div class="tblwrap">
+      <table class="tbl leftall">
+        <thead>
+          <tr>
+            <th>手法</th>
+            <th>前処理と最適化の仕組み</th>
+            <th>ビットベクトル演算</th>
+            <th>精度と計算規模の性質</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="A">直接法（Direct）</td>
+            <td>重みつき下界 \(lb_{\mathrm{guess}}\) で分枝限定し、重みつき損失を内積で直接評価</td>
+            <td class="A">不可（内積計算）</td>
+            <td>基準となる高精度だが、無重み GOSDTwG より 1〜2 桁遅い</td>
+          </tr>
+          <tr class="hl">
+            <td class="B">データ複製（Data Duplication）</td>
+            <td>重みをスケーリング・丸めして整数 \(\tilde{w}_i\) 回複製し、無重み解法へ渡す</td>
+            <td class="B">利用可（任意の無重み解法）</td>
+            <td>精度の低下が小さく高速。ただし重みの最大・最小比が極端に大きいと標本数が膨らむ</td>
+          </tr>
+          <tr class="hl">
+            <td class="B">重みつきサンプリング（Weighted Sampling）</td>
+            <td>確率 \(w_i / \sum w_j\) で \(S = rN\) 点を抽出し、無重み解法へ渡す</td>
+            <td class="B">利用可（任意の無重み解法）</td>
+            <td>3 手法の中で最速かつ大規模データ向きだが、標本抽出による分散で精度はやや落ちる</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表1　提案する 3 つの重みつき最適決定木アプローチの比較（論文 3.2 節および 4.3 節の記述を整理）。</p>
+
+    <div class="lab" id="lab">
+      <div class="ctrl">
+        <label for="scaleP"><span class="row"><span>複製スケール係数 \(p\)</span><output id="pOut">10</output></span>
+          <input type="range" id="scaleP" min="3" max="40" step="1" value="10"></label>
+        <div class="kv">
+          <span>複製後の総標本数 \(\sum \tilde{w}_i\)</span><output id="sumOut"></output>
+          <span>丸め誤差上限 \(\epsilon = \|\mathbf{w}-\tilde{\mathbf{w}}\|_\infty\)</span><output id="epsOut"></output>
+          <span>最大比 \(\eta = \max(w_i/\tilde{w}_i)\)</span><output id="etaOut"></output>
+          <span>最大比 \(\zeta = \max(\tilde{w}_i/w_i)\)</span><output id="zetaOut"></output>
+          <span>重み比 \(\psi\)</span><output id="psiOut"></output>
+          <span>Theorem 2 の上界 \(K\)</span><output id="kOut" class="B"></output>
+        </div>
+        <p class="note" id="labState"></p>
+      </div>
+      <svg id="labsvg" viewBox="0 0 540 270" role="img" aria-label="4つの標本重みを係数pでスケーリングして整数へ丸めるデータ複製の模式図。pを大きくすると丸め比ηとζが1に近づきTheorem 2の誤差上界が小さくなる一方、複製後の標本数が増えるトレードオフを示す。"></svg>
+    </div>
+    <p class="src">図2　データ複製におけるスケール係数 \(p\) と Theorem 2 の誤差上界のトレードオフ（解説者による模式図）。元の重み \((0.26, 0.43, 0.72, 1.00)\) は説明用の例で、論文の数値ではない。論文 3.2 節の記述に従い、丸め直前のスケーリング済み重み \(w_i = p \cdot u_i\) と丸め後の整数重み \(\tilde{w}_i = \mathrm{round}(w_i)\)（1 以上）から \(\epsilon, \eta, \zeta, \psi\) と Theorem 2 の上界を計算している。</p>
+  </section>
+
+  <section id="theory">
+    <div class="kicker">理論保証</div>
+    <h2>重みつき下界推測・丸め近似・確率サンプリングのそれぞれに対し、最適目的値や損失の誤差上界を証明した</h2>
+    <p>本論文は提案する 3 手法が元の重みつき目的関数からどれほど離れ得るかを 3 つの定理で評価している（証明は論文 Appendix A）。</p>
+    <p>第 1 に、直接法で重みつき下界推測 \(lb_{\mathrm{guess}}\) を使って得られた木 \(t_{\mathrm{g}}\) の性能保証（論文 Theorem 1）である。参照モデル \(T\) が誤分類した標本の添字集合を \(\mathcal{M}\)、正しく分類した集合を \(\mathcal{C}\) とすると、同じ深さ制約 \(d\) を満たす任意の決定木 \(t\) に対して次が成り立つ。</p>
+    <div class="eq">\[ R(t_{\mathrm{g}}, \tilde{\mathbf{x}}, \mathbf{y}) \le \frac{1}{\sum_{i=1}^{N} w_i}\left(\sum_{i \in \mathcal{M}} w_i + \sum_{i \in \mathcal{C}} \mathbb{1}[y_i \neq \hat{y}_i^t] \times w_i\right) + \lambda H_t \]</div>
+    <p>すなわち、下界推測で返された木 \(t_{\mathrm{g}}\) の重みつき目的値は、参照モデル \(T\) の誤分類重みの和と、任意の比較対象の木 \(t\) が \(\mathcal{C}\) 上で犯す誤分類重みおよび正則化項の和を超えない。参照モデルの誤差が小さければ、厳密最適木に近い性能が保証される。</p>
+    <p>第 2 に、データ複製による丸め誤差の影響を抑える定理（論文 Theorem 2）である。目的関数は重みの定数倍で不変なため、一般性を失わず丸め直前の重みを \(w_i\)、整数丸め後を \(\tilde{w}_i\) と置く。元の目的関数 \(R(t)\) の最小化木を \(t^*\)、近似重みによる目的関数 \(\tilde{R}(t)\) の最小化木を \(\tilde{t}\) とし、\(\|\mathbf{w} - \tilde{\mathbf{w}}\|_\infty \le \epsilon\) が成り立つとき、次が成立する。</p>
+    <div class="eq">\[ \bigl|R(t^*) - \tilde{R}(\tilde{t})\bigr| \le \max\left\{\frac{(\zeta - 1)\psi + \epsilon}{\zeta},\; \frac{(\eta - 1)\psi + \epsilon}{\eta}\right\} \]</div>
+    <p>ここで \(\eta = \max_{1 \le i \le N}\{w_i / \tilde{w}_i\}\)、\(\zeta = \max_{1 \le i \le N}\{\tilde{w}_i / w_i\}\)、\(\psi = \max_i\{w_i, \tilde{w}_i\} / \min_i\{w_i, \tilde{w}_i\}\) である。丸めによる変化が小さければ \(\eta, \zeta\) は 1 に近く、さらに重み比 \(\psi\) が小さい設定（すなわちデータ複製を使うべき設定）では近似による最適値のずれが小さく抑えられる。逆に \(\psi\) が非常に大きいときはデータ複製の利点が薄れ、直接法や重みつきサンプリングを選ぶ判断基準になる。</p>
+    <p>第 3 に、重みつきサンプリングの品質保証（論文 Theorem 3）である。抽出データ上の損失 \(\tilde{\mathcal{L}}\) は不偏性 \(\mathbb{E}[\tilde{\mathcal{L}}] = \mathcal{L}_{\mathbf{w}}\) を満たす。論文本文の Theorem 3 は \(S = r \times N\) 個の標本抽出と任意の \(\varepsilon > 0\)、任意の木 \(t\) に対して Hoeffding の不等式にもとづく次の偏差確率の上界を記している。</p>
+    <div class="eq">\[ \mathbb{P}\!\left(\bigl|\tilde{\mathcal{L}}(t, \tilde{\mathbf{x}}, \tilde{\mathbf{y}}) - \mathcal{L}_{\mathbf{w}}(t, \mathbf{x}, \mathbf{y})\bigr| \ge \varepsilon\right) \le 2\exp\!\left(-\frac{2\varepsilon^2}{S}\right) \]</div>
+    <p class="src">（解説者の注）Theorem 3 の指数部は論文本文（3.2 節）および Appendix A.3 の証明末尾では \(-2\varepsilon^2 / S\) と書かれているが、Appendix A.3 の定理再掲では \(-2\varepsilon^2 / S^2\) と書かれており、証明中も \(\tilde{\mathcal{L}} = \sum_{i=1}^S X_i\)（\(1/S\) で割らない和）として Hoeffding の不等式を適用している。なお、標本平均 \(\frac{1}{S}\sum_{i=1}^S X_i\) に対する通常の Hoeffding の不等式では指数部は \(-2S\varepsilon^2\) となる。</p>
+  </section>
+
+  <section id="experiments">
+    <div class="kicker">実験結果</div>
+    <h2>データ複製は複製倍率 100 倍未満で直接法より一貫して高速であり、7 つの実データで疎さと精度のトレードオフを上回った</h2>
+    <p>実験では公開されている 7 つの実データセットを用いた（表2）。Lalonde は後述の症例研究で誤分類コストから重みを作り、それ以外の 6 データでは特定の 1 特徴量に対する逆傾向スコア（FICO は傾向スコアと Appendix B.1 に記載）を標本重みとして与えている。比較対象のベースラインは CART（scikit-learn の重みつき実装）、<a href="../dl85/">DL8.5</a>（標本重みに非対応のためデータ複製を適用）、勾配ブースティング決定木（GBDT）の 3 種である。計算時間の測定は主に Intel E5-2683 v4 Broadwell（2.1 GHz、メモリ約 125 GB、単一スレッド実行）で行い、Figure 1 の比較のみ 2.6 GHz 6 コア Intel Core i7（16 GB RAM）の別計算機でも追加測定した。</p>
+
+    <div class="tblwrap">
+      <table class="tbl col5left">
+        <thead>
+          <tr>
+            <th>データセット</th>
+            <th>標本数</th>
+            <th>特徴量数</th>
+            <th>二値化後特徴量数</th>
+            <th>重みづけの対象（Appendix B.1）</th>
+            <th>正則化係数 \(\lambda\)（Table 2）</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td>Lalonde</td><td>723</td><td>7</td><td>447</td><td>CATE にもとづく年齢依存の誤分類コスト</td><td>0.1, 0.05, 0.02, 0.01</td></tr>
+          <tr><td>Broward</td><td>1,954</td><td>38</td><td>588</td><td>sex の逆傾向スコア</td><td>0.005, 0.002, 0.001, 0.0005</td></tr>
+          <tr><td>Coupon</td><td>2,653</td><td>21</td><td>87</td><td>destination の逆傾向スコア</td><td>0.005, 0.002, 0.001, 0.0005</td></tr>
+          <tr><td>Diabetes</td><td>5,000</td><td>34</td><td>532</td><td>gender の逆傾向スコア</td><td>0.005, 0.002, 0.001, 0.0005</td></tr>
+          <tr><td>COMPAS</td><td>6,907</td><td>7</td><td>134</td><td>sex の逆傾向スコア</td><td>0.005, 0.002, 0.001, 0.0005, 0.0002</td></tr>
+          <tr><td>FICO</td><td>10,459</td><td>23</td><td>1,917</td><td>ExternalRiskEstimate の傾向スコア</td><td>0.01, 0.005, 0.002, 0.001, 0.0005</td></tr>
+          <tr><td>Netherlands</td><td>20,000</td><td>9</td><td>53,890</td><td>sex の逆傾向スコア</td><td>0.01, 0.005, 0.002, 0.001</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表2　実験に用いた 7 つの公開データセットと設定（論文 Table 1・Table 2・Appendix B.1 より整理）。Table 2 の深さ上限は全データとも 2, 3, 4, 5, 6（Appendix B.2 本文では 2〜5 と記載）。重みつきサンプリングの抽出割合は 100%〜600% の範囲で変化させている。</p>
+
+    <p>まずデータ複製の高速化効果を確かめるため、無重みの FICO データから \(q\%\) の標本を無作為に選んで重み 2（残りは重み 1）を与える設定で、直接法とデータ複製（標本数 \((1 + q/100)N\)）の学習時間を 2 台の計算機で比べた（図3）。直接法は \(q\) に依らずほぼ一定（計算機 1 で 1,063〜1,139 秒、計算機 2 で 1,925〜1,995 秒）であるのに対し、<span class="B">データ複製は \(q = 0\%\) で 7.92 秒（計算機 1）・14.80 秒（計算機 2）と 2 桁速く</span>、\(q = 100\%\)（2 倍の標本数）でも 18.6 秒・34.60 秒、\(q = 1000\%\)（11 倍）でも 117 秒・216.45 秒にとどまった。論文本文は「複製後のデータサイズが元の 100 倍未満なら、データ複製が常に速い」とまとめている（なお、論文の TeX ソースに含まれる測定値では、計算機 1 は \(q = 10000\%\) で 1,229 秒対 1,138 秒と逆転し、計算機 2 は \(q = 7000\%\) で 1,986.05 秒対 1,991.25 秒とほぼ並び \(q = 8000\%\) で 2,043.84 秒対 1,986.49 秒と逆転する）。</p>
+
+    <figure>
+      <svg class="fig" viewBox="0 0 880 364" role="img" aria-label="FICOデータにおける追加複製割合q(%)に対する直接法（橙）とデータ複製（青）の学習時間の両対数プロット。2台の計算機とも直接法は1100秒台または1900秒台でほぼ横ばいなのに対し、データ複製はq=10%の8秒・15秒台から始まり、数千%まで1〜2桁高速で、q=7000〜10000%付近で交差する。">
+        <text x="20" y="26" font-size="14.5" font-weight="650" fill="#16202E">FICO データでの学習時間比較：直接法（橙）とデータ複製（青）（論文 Figure 1 の LaTeX 測定値から作図）</text>
+
+        <!-- Legend cleanly below title -->
+        <circle cx="28" cy="48" r="4.5" fill="#C2410C"/>
+        <text x="40" y="53" font-size="12.5" font-weight="600" fill="#C2410C">直接法（データ複製なし）</text>
+        <rect x="218" y="43.5" width="9" height="9" rx="1.5" fill="#1D4ED8"/>
+        <text x="234" y="53" font-size="12.5" font-weight="600" fill="#1D4ED8">データ複製</text>
+
+        <g transform="translate(0,22)">
+        <!-- Panel 1: Machine 1 (left) -->
+        <text x="242" y="64" font-size="13" font-weight="650" fill="#16202E" text-anchor="middle">計算機 1（論文 Figure 1 左）</text>
+        <rect x="82" y="76" width="320" height="210" fill="#FAFBFC" stroke="#CBD2DC" stroke-width="1.2"/>
+        <line x1="82" y1="263.5" x2="402" y2="263.5" stroke="#E5E9F0" stroke-dasharray="4 3"/>
+        <line x1="82" y1="188.5" x2="402" y2="188.5" stroke="#E5E9F0" stroke-dasharray="4 3"/>
+        <line x1="82" y1="113.5" x2="402" y2="113.5" stroke="#E5E9F0" stroke-dasharray="4 3"/>
+        <line x1="188.7" y1="76" x2="188.7" y2="286" stroke="#E5E9F0" stroke-dasharray="4 3"/>
+        <line x1="295.3" y1="76" x2="295.3" y2="286" stroke="#E5E9F0" stroke-dasharray="4 3"/>
+
+        <polyline fill="none" stroke="#C2410C" stroke-width="2" points="82.0,109.4 114.1,110.3 132.9,110.5 146.2,109.6 156.6,109.3 165.0,110.2 172.1,111.2 178.3,111.5 183.8,110.3 188.7,109.3 220.8,109.3 295.3,109.3 310.9,109.3 327.4,109.3 359.6,109.3 378.3,109.3 402.0,109.3"/>
+        <circle cx="82" cy="109.4" r="3.5" fill="#C2410C"/>
+        <circle cx="156.6" cy="109.3" r="3.5" fill="#C2410C"/>
+        <circle cx="188.7" cy="109.3" r="3.5" fill="#C2410C"/>
+        <circle cx="220.8" cy="109.3" r="3.5" fill="#C2410C"/>
+        <circle cx="295.3" cy="109.3" r="3.5" fill="#C2410C"/>
+        <circle cx="359.6" cy="109.3" r="3.5" fill="#C2410C"/>
+        <circle cx="378.3" cy="109.3" r="3.5" fill="#C2410C"/>
+        <circle cx="402" cy="109.3" r="3.5" fill="#C2410C"/>
+
+        <polyline fill="none" stroke="#1D4ED8" stroke-width="2.2" points="82.0,270.5 114.1,267.3 132.9,264.4 146.2,259.5 156.6,254.3 165.0,254.7 172.1,254.2 178.3,252.1 183.8,249.2 188.7,243.3 220.8,226.6 295.3,183.4 310.9,170.6 327.4,160.9 359.6,135.6 378.3,122.7 402.0,106.8"/>
+        <rect x="78.5" y="267.0" width="7" height="7" fill="#1D4ED8"/>
+        <rect x="153.1" y="250.8" width="7" height="7" fill="#1D4ED8"/>
+        <rect x="185.2" y="239.8" width="7" height="7" fill="#1D4ED8"/>
+        <rect x="217.3" y="223.1" width="7" height="7" fill="#1D4ED8"/>
+        <rect x="291.8" y="179.9" width="7" height="7" fill="#1D4ED8"/>
+        <rect x="356.1" y="132.1" width="7" height="7" fill="#1D4ED8"/>
+        <rect x="374.8" y="119.2" width="7" height="7" fill="#1D4ED8"/>
+        <rect x="398.5" y="103.3" width="7" height="7" fill="#1D4ED8"/>
+
+        <text x="90" y="99" font-size="11.5" font-weight="650" fill="#C2410C">1,134 s（q=10%）</text>
+        <text x="90" y="256" font-size="11.5" font-weight="650" fill="#1D4ED8">8.1 s</text>
+        <text x="194" y="257" font-size="11.5" font-weight="650" fill="#1D4ED8">18.6 s</text>
+        <text x="304" y="200" font-size="11.5" font-weight="650" fill="#1D4ED8">117 s</text>
+        <text x="392" y="96" font-size="11" font-weight="650" fill="#1D4ED8" text-anchor="end">1,229 s</text>
+
+        <text x="74" y="267" font-size="11.5" fill="#5B6676" text-anchor="end">10¹</text>
+        <text x="74" y="192" font-size="11.5" fill="#5B6676" text-anchor="end">10²</text>
+        <text x="74" y="117" font-size="11.5" fill="#5B6676" text-anchor="end">10³</text>
+        <text x="82" y="304" font-size="11.5" fill="#5B6676" text-anchor="middle">10¹</text>
+        <text x="188.7" y="304" font-size="11.5" fill="#5B6676" text-anchor="middle">10²</text>
+        <text x="295.3" y="304" font-size="11.5" fill="#5B6676" text-anchor="middle">10³</text>
+        <text x="402" y="304" font-size="11.5" fill="#5B6676" text-anchor="middle">10⁴</text>
+        <text x="242" y="326" font-size="12" fill="#16202E" text-anchor="middle">追加複製割合 q（%）</text>
+        <text x="30" y="182" font-size="12" fill="#16202E" text-anchor="middle" transform="rotate(-90 30 182)">学習時間（秒）</text>
+
+        <!-- Panel 2: Machine 2 (right) -->
+        <text x="680" y="64" font-size="13" font-weight="650" fill="#16202E" text-anchor="middle">計算機 2（論文 Figure 1 右）</text>
+        <rect x="520" y="76" width="320" height="210" fill="#FAFBFC" stroke="#CBD2DC" stroke-width="1.2"/>
+        <line x1="520" y1="263.5" x2="840" y2="263.5" stroke="#E5E9F0" stroke-dasharray="4 3"/>
+        <line x1="520" y1="188.5" x2="840" y2="188.5" stroke="#E5E9F0" stroke-dasharray="4 3"/>
+        <line x1="520" y1="113.5" x2="840" y2="113.5" stroke="#E5E9F0" stroke-dasharray="4 3"/>
+        <line x1="626.7" y1="76" x2="626.7" y2="286" stroke="#E5E9F0" stroke-dasharray="4 3"/>
+        <line x1="733.3" y1="76" x2="733.3" y2="286" stroke="#E5E9F0" stroke-dasharray="4 3"/>
+
+        <polyline fill="none" stroke="#C2410C" stroke-width="2" points="520.0,91.1 552.1,92.0 570.9,91.9 584.2,91.2 594.6,91.0 603.0,91.5 610.1,92.2 616.3,92.0 621.8,91.8 626.7,91.4 658.8,91.4 733.3,91.2 748.9,91.2 765.4,91.0 797.6,91.3 816.3,91.2 823.5,91.1 829.7,91.1 835.1,91.2 840.0,91.1"/>
+        <circle cx="520" cy="91.1" r="3.5" fill="#C2410C"/>
+        <circle cx="594.6" cy="91.0" r="3.5" fill="#C2410C"/>
+        <circle cx="626.7" cy="91.4" r="3.5" fill="#C2410C"/>
+        <circle cx="658.8" cy="91.4" r="3.5" fill="#C2410C"/>
+        <circle cx="733.3" cy="91.2" r="3.5" fill="#C2410C"/>
+        <circle cx="797.6" cy="91.3" r="3.5" fill="#C2410C"/>
+        <circle cx="823.5" cy="91.1" r="3.5" fill="#C2410C"/>
+        <circle cx="840" cy="91.1" r="3.5" fill="#C2410C"/>
+
+        <polyline fill="none" stroke="#1D4ED8" stroke-width="2.2" points="520.0,250.5 552.1,246.9 570.9,244.1 584.2,237.5 594.6,234.4 603.0,233.7 610.1,230.7 616.3,227.9 621.8,225.9 626.7,223.1 658.8,205.6 677.6,197.3 733.3,163.3 765.4,150.2 797.6,115.7 816.3,98.3 823.5,91.2 829.7,90.2 835.1,88.3 840.0,85.2"/>
+        <rect x="516.5" y="247.0" width="7" height="7" fill="#1D4ED8"/>
+        <rect x="591.1" y="230.9" width="7" height="7" fill="#1D4ED8"/>
+        <rect x="623.2" y="219.6" width="7" height="7" fill="#1D4ED8"/>
+        <rect x="655.3" y="202.1" width="7" height="7" fill="#1D4ED8"/>
+        <rect x="729.8" y="159.8" width="7" height="7" fill="#1D4ED8"/>
+        <rect x="794.1" y="112.2" width="7" height="7" fill="#1D4ED8"/>
+        <rect x="820.0" y="87.7" width="7" height="7" fill="#1D4ED8"/>
+        <rect x="836.5" y="81.7" width="7" height="7" fill="#1D4ED8"/>
+
+        <text x="528" y="109" font-size="11.5" font-weight="650" fill="#C2410C">1,987 s（q=10%）</text>
+        <text x="528" y="239" font-size="11.5" font-weight="650" fill="#1D4ED8">14.9 s</text>
+        <text x="633" y="239" font-size="11.5" font-weight="650" fill="#1D4ED8">34.6 s</text>
+        <text x="740" y="179" font-size="11.5" font-weight="650" fill="#1D4ED8">216 s</text>
+        <text x="822" y="83" font-size="11" font-weight="650" fill="#1D4ED8" text-anchor="end">2,383 s</text>
+
+        <text x="512" y="267" font-size="11.5" fill="#5B6676" text-anchor="end">10¹</text>
+        <text x="512" y="192" font-size="11.5" fill="#5B6676" text-anchor="end">10²</text>
+        <text x="512" y="117" font-size="11.5" fill="#5B6676" text-anchor="end">10³</text>
+        <text x="520" y="304" font-size="11.5" fill="#5B6676" text-anchor="middle">10¹</text>
+        <text x="626.7" y="304" font-size="11.5" fill="#5B6676" text-anchor="middle">10²</text>
+        <text x="733.3" y="304" font-size="11.5" fill="#5B6676" text-anchor="middle">10³</text>
+        <text x="840" y="304" font-size="11.5" fill="#5B6676" text-anchor="middle">10⁴</text>
+        <text x="680" y="326" font-size="12" fill="#16202E" text-anchor="middle">追加複製割合 q（%）</text>
+        </g>
+      </svg>
+      <figcaption>図3　FICO データにおける追加複製割合 \(q\)（%）と学習時間（秒）の関係（論文 Figure 1 の LaTeX ソースに記された測定座標から解説者が両対数プロットを作図。\(q = 0\%\) は対数軸外のためプロットには含めず本文に記載）。</figcaption>
+    </figure>
+
+    <p>7 つの実データ全体での比較（論文 Figure 2〜5・Appendix C）からは、3 つの傾向が報告されている。</p>
+    <ul class="def">
+      <li><b>提案 3 手法の比較</b>：重みつきサンプリングは最も高速だが、データの部分集合だけを使うため 3 手法の中では精度が最も低い（Appendix C.3 では抽出割合を 100% から 600% へ増やすと訓練精度が上がることを確認している）。データ複製は重みつきサンプリングより遅いものの直接法より速く、精度の低下も小さい。</li>
+      <li><b>疎さと精度</b>：GOSDTwG は少ない葉の数で高い訓練・テスト精度を達成し、比較した他の決定木モデルに対してすべての疎さ水準で最高の訓練精度、ほぼすべての疎さ水準で最高のテスト精度を示した。</li>
+      <li><b>学習時間と精度</b>：GOSDTwG と CART の学習時間はほぼ同水準である一方、GOSDTwG はほぼすべてのケースでより高い訓練・テスト精度と汎化性能を得た。<span class="A">DL8.5 は Lalonde を除くすべてのデータで 1 時間の制限時間内に最適解を求められず</span>、CART と GOSDTwG の双方を下回った。</li>
+    </ul>
+  </section>
+
+  <section id="casestudy">
+    <div class="kicker">症例研究：Lalonde 治療方針木</div>
+    <h2>Lalonde データで推定した処置効果と年齢依存の誤分類コストを重みに組み込み、深さ 3 の解釈可能な治療方針木を構築した</h2>
+    <p>実問題での方策設計の例として、論文は職業訓練の無作為化実験である Lalonde データ（National Supported Work Demonstration、723 件）を取り上げる。各対象者について処置（9 か月〜1 年の職業訓練）を受けた場合と受けなかった場合の潜在結果の差（条件つき平均処置効果 \(TE\)）は片方しか観測できないため、マッチング手法 MALTS（Parikh ら 2018）で反実仮想を推定する。</p>
+    <p>重みつき決定木を分類問題として適用するため、特徴量に age・education・black・hispanic・married・nodegree・re75（1975 年の所得）を選び、推定した処置効果 \(TE\) に応じて対象者を 3 クラスに分類する（クラス 2：\(TE &gt; 2000\)「処置すべき」、クラス 1：\(-5000 \le TE \le 2000\)「予算があれば処置」、クラス 0：\(TE &lt; -5000\)「処置すべきでない」）。さらに各標本の誤分類ペナルティを年齢に依存するコストとして定義し、1〜100 の範囲へ線形スケーリングして（データ複製では整数に丸めて）標本重みとした。</p>
+    <div class="eq">\[ \text{cost} = \begin{cases} 0 &amp; \text{正しく分類された場合} \\ 200 + 3 \times \text{age} &amp; \text{ラベル } 0 \text{ を誤分類した場合} \\ 100 + 3 \times \text{age} &amp; \text{ラベル } 1 \text{ を誤分類した場合} \\ 300 &amp; \text{ラベル } 2 \text{ を誤分類した場合} \end{cases} \]</div>
+    <p>この重みつきデータに対して GOSDTwG で深さ上限 3 の木を学習すると、学歴（education）、年齢（age）、1975 年所得（re75）、ヒスパニック系か（hispanic）の 4 特徴量だけで 8 つの葉を持つ治療方針木が得られる（図4。論文 Appendix C.4 には深さ上限 2・4・5 の木も掲載されている）。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 880 310" role="img" aria-label="Lalondeデータで深さ上限3の重みつきGOSDTwGが学習した治療方針木。根はeducation≤11.5で分岐し、左枝はage≤31.5からre75≤21497.509とhispanic≤0.5でクラス1・0へ、右枝はre75≤897.409からage≤18.5（クラス1・2）とre75≤21497.509（クラス1・0）へ分かれる。">
+        <text x="20" y="26" font-size="14.5" font-weight="650" fill="#16202E">Lalonde データで学習された深さ上限 3 の治療方針木（論文 Figure 6 の木構造記述から再作図）</text>
+
+        <!-- Edges: Level 0 -> Level 1 -->
+        <line x1="440" y1="74" x2="230" y2="122" stroke="#5B6676" stroke-width="1.6"/>
+        <line x1="440" y1="74" x2="650" y2="122" stroke="#5B6676" stroke-width="1.6"/>
+        <!-- Edges: Level 1 -> Level 2 -->
+        <line x1="230" y1="152" x2="125" y2="196" stroke="#5B6676" stroke-width="1.5"/>
+        <line x1="230" y1="152" x2="335" y2="196" stroke="#5B6676" stroke-width="1.5"/>
+        <line x1="650" y1="152" x2="545" y2="196" stroke="#5B6676" stroke-width="1.5"/>
+        <line x1="650" y1="152" x2="755" y2="196" stroke="#5B6676" stroke-width="1.5"/>
+        <!-- Edges: Level 2 -> Leaves -->
+        <line x1="125" y1="226" x2="72" y2="258" stroke="#5B6676" stroke-width="1.4"/>
+        <line x1="125" y1="226" x2="178" y2="258" stroke="#5B6676" stroke-width="1.4"/>
+        <line x1="335" y1="226" x2="282" y2="258" stroke="#5B6676" stroke-width="1.4"/>
+        <line x1="335" y1="226" x2="388" y2="258" stroke="#5B6676" stroke-width="1.4"/>
+        <line x1="545" y1="226" x2="492" y2="258" stroke="#5B6676" stroke-width="1.4"/>
+        <line x1="545" y1="226" x2="598" y2="258" stroke="#5B6676" stroke-width="1.4"/>
+        <line x1="755" y1="226" x2="702" y2="258" stroke="#5B6676" stroke-width="1.4"/>
+        <line x1="755" y1="226" x2="808" y2="258" stroke="#5B6676" stroke-width="1.4"/>
+
+        <!-- Root -->
+        <rect x="360" y="44" width="160" height="32" rx="8" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.8"/>
+        <text x="440" y="65" font-size="13" font-weight="700" fill="#1D4ED8" text-anchor="middle">education ≤ 11.5</text>
+
+        <!-- Level 1 -->
+        <rect x="166" y="120" width="128" height="32" rx="8" fill="#F2F4F7" stroke="#16202E" stroke-width="1.4"/>
+        <text x="230" y="141" font-size="13" font-weight="650" fill="#16202E" text-anchor="middle">age ≤ 31.5</text>
+
+        <rect x="576" y="120" width="148" height="32" rx="8" fill="#F2F4F7" stroke="#16202E" stroke-width="1.4"/>
+        <text x="650" y="141" font-size="13" font-weight="650" fill="#16202E" text-anchor="middle">re75 ≤ 897.409</text>
+
+        <!-- Level 2 -->
+        <rect x="44" y="194" width="162" height="32" rx="8" fill="#F2F4F7" stroke="#16202E" stroke-width="1.3"/>
+        <text x="125" y="215" font-size="12.5" font-weight="650" fill="#16202E" text-anchor="middle">re75 ≤ 21497.509</text>
+
+        <rect x="267" y="194" width="136" height="32" rx="8" fill="#F2F4F7" stroke="#16202E" stroke-width="1.3"/>
+        <text x="335" y="215" font-size="12.5" font-weight="650" fill="#16202E" text-anchor="middle">hispanic ≤ 0.5</text>
+
+        <rect x="483" y="194" width="124" height="32" rx="8" fill="#F2F4F7" stroke="#16202E" stroke-width="1.3"/>
+        <text x="545" y="215" font-size="12.5" font-weight="650" fill="#16202E" text-anchor="middle">age ≤ 18.5</text>
+
+        <rect x="674" y="194" width="162" height="32" rx="8" fill="#F2F4F7" stroke="#16202E" stroke-width="1.3"/>
+        <text x="755" y="215" font-size="12.5" font-weight="650" fill="#16202E" text-anchor="middle">re75 ≤ 21497.509</text>
+
+        <!-- Leaves (Class 0 = orange tint, Class 1 = gray, Class 2 = blue solid) -->
+        <rect x="34" y="258" width="76" height="36" rx="8" fill="#FFFFFF" stroke="#5B6676" stroke-width="1.4"/>
+        <text x="72" y="281" font-size="12.5" font-weight="700" fill="#16202E" text-anchor="middle">クラス 1</text>
+
+        <rect x="140" y="258" width="76" height="36" rx="8" fill="#FCEBDF" stroke="#C2410C" stroke-width="1.5"/>
+        <text x="178" y="281" font-size="12.5" font-weight="700" fill="#C2410C" text-anchor="middle">クラス 0</text>
+
+        <rect x="244" y="258" width="76" height="36" rx="8" fill="#FFFFFF" stroke="#5B6676" stroke-width="1.4"/>
+        <text x="282" y="281" font-size="12.5" font-weight="700" fill="#16202E" text-anchor="middle">クラス 1</text>
+
+        <rect x="350" y="258" width="76" height="36" rx="8" fill="#FCEBDF" stroke="#C2410C" stroke-width="1.5"/>
+        <text x="388" y="281" font-size="12.5" font-weight="700" fill="#C2410C" text-anchor="middle">クラス 0</text>
+
+        <rect x="454" y="258" width="76" height="36" rx="8" fill="#FFFFFF" stroke="#5B6676" stroke-width="1.4"/>
+        <text x="492" y="281" font-size="12.5" font-weight="700" fill="#16202E" text-anchor="middle">クラス 1</text>
+
+        <rect x="560" y="258" width="76" height="36" rx="8" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.8"/>
+        <text x="598" y="281" font-size="12.5" font-weight="700" fill="#1D4ED8" text-anchor="middle">クラス 2</text>
+
+        <rect x="664" y="258" width="76" height="36" rx="8" fill="#FFFFFF" stroke="#5B6676" stroke-width="1.4"/>
+        <text x="702" y="281" font-size="12.5" font-weight="700" fill="#16202E" text-anchor="middle">クラス 1</text>
+
+        <rect x="770" y="258" width="76" height="36" rx="8" fill="#FCEBDF" stroke="#C2410C" stroke-width="1.5"/>
+        <text x="808" y="281" font-size="12.5" font-weight="700" fill="#C2410C" text-anchor="middle">クラス 0</text>
+      </svg>
+      <figcaption>図4　Lalonde データで深さ上限 3 の重みつき GOSDTwG が学習した木（論文 Figure 6 の LaTeX 木構造記述から再作図。論文の図では各枝に真偽ラベルは記されていない）。クラス 2（青）は「処置すべき」、クラス 1（白）は「予算があれば処置」、クラス 0（橙）は「処置すべきでない」を表す。</figcaption>
+    </figure>
+  </section>
+
+  <section id="position">
+    <div class="kicker">最適決定木の中での位置づけ</div>
+    <h2>参照アンサンブルからの推測で速めた疎な最適決定木を、前処理の変換によって重みつき方策学習へ広げた</h2>
+    <ul class="def">
+      <li><b>分岐の種類</b>：単変量（連続特徴量は参照モデルから推測したしきい値などで二値化）。</li>
+      <li><b>葉</b>：クラスラベル（症例研究では処置効果の 3 段階の推奨区分）。</li>
+      <li><b>目的関数</b>：標本重みつき誤分類率 \(\mathcal{L}_{\mathbf{w}}\) ＋ \(\lambda \times\) 葉の数（深さ上限 \(d\) つき）。</li>
+      <li><b>解き方</b>：動的計画法・分枝限定（GOSDT-with-Guesses）をベースに、直接法（重みつき下界推測）・データ複製・重みつきサンプリングの 3 方式を用意。後ろの 2 方式は前処理として任意の無重み最適決定木解法と組み合わせられる。</li>
+      <li><b>最適性の保証</b>：参照モデルの下界推測を使うため厳密最適そのものではなく、参照モデルとの誤差上界（Theorem 1）を持つ。データ複製には丸め誤差上界（Theorem 2）、重みつきサンプリングには確率的偏差上界（Theorem 3）がある。</li>
+      <li><b>データ</b>：Lalonde・Broward・Coupon・Diabetes・COMPAS・FICO・Netherlands の 7 つの公開データ。</li>
+      <li><b>実装</b>：論文 Appendix B.4 にはベースとなった <a href="https://github.com/ubc-systopia/gosdt-guesses">gosdt-guesses</a> や <a href="https://github.com/aia-uclouvain/pydl8.5">pydl8.5</a> の URL が挙げられているが、重みつき拡張版そのものの新規リポジトリ URL は本文中に記載がない。</li>
+    </ul>
+    <p>同じ研究グループ（Duke・UBC）の <a href="../osdt/">OSDT</a>・<a href="../gosdt/">GOSDT</a>・<a href="../guessing-thresholds/">GOSDT-guesses</a> の系統を、逆傾向スコアや誤分類コストを伴う方策設計・最適治療方針の領域へつなぐ位置づけである。<a href="../policy-trees/">Optimal Policy Trees</a> や <a href="../multi-action-policy/">Zhou ら</a>が処置ごとの報酬行列 \(\Gamma_{it}\) を直接最大化するのに対し、本論文はまず標本ごとのラベルと非負の標本重み \(w_i\) に帰着させた上で、高速なビットベクトル最適決定木ソルバをそのまま流用できる前処理（複製・サンプリング）の有効性を理論と実験の両面から示している。</p>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <p class="src">このページの数値・式・表・木構造は arXiv:2210.06825v2（2022 年 10 月 25 日）の本文および LaTeX ソースによる。arXiv の Comments 欄には「Advances in Interpretable Machine Learning, AIMLAI 2022」との記載があるが、ワークショップ出版版の原典とは照合していないため、書誌は確認できた arXiv 版にもとづく。論文の arXiv ライセンスは非独占配布ライセンス（arXiv default non-exclusive distribution license）のため、論文の図画像は転載せず、模式図および LaTeX ソース記載の測定値・木構造からの再作図を用いた。</p>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@misc{behrouz2022fast,
+  title         = {Fast Optimization of Weighted Sparse Decision Trees for use in Optimal Treatment Regimes and Optimal Policy Design},
+  author        = {Behrouz, Ali and L{\'e}cuyer, Mathias and Rudin, Cynthia and Seltzer, Margo},
+  year          = {2022},
+  eprint        = {2210.06825},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.LG},
+  url           = {https://arxiv.org/abs/2210.06825}
+}</pre>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- interactive figure: data duplication scale p & Theorem 2 bound ----------
+(function () {
+  var BASE = [0.26, 0.43, 0.72, 1.00];
+  var NAMES = ['標本 1', '標本 2', '標本 3', '標本 4'];
+  var NS = 'http://www.w3.org/2000/svg';
+  var svg = document.getElementById('labsvg');
+  function mk(t, a, txt) {
+    var e = document.createElementNS(NS, t);
+    for (var k in a) e.setAttribute(k, a[k]);
+    if (txt != null) e.textContent = txt;
+    svg.appendChild(e);
+    return e;
+  }
+  mk('text', { x: 14, y: 24, 'font-size': 14, 'font-weight': 650, fill: '#16202E' }, 'スケーリング後の実数重み wᵢ（橙）と整数丸め後の複製回数 w̃ᵢ（青）');
+  mk('text', { x: 14, y: 46, 'font-size': 11.5, fill: '#5B6676' }, '正規化済み重みの例：(0.26, 0.43, 0.72, 1.00)');
+
+  var rows = [];
+  for (var i = 0; i < BASE.length; i++) {
+    var y = 66 + i * 48;
+    mk('text', { x: 14, y: y + 18, 'font-size': 13, 'font-weight': 600, fill: '#16202E' }, NAMES[i]);
+    mk('rect', { x: 76, y: y + 4, width: 320, height: 12, rx: 4, fill: '#F2F4F7' });
+    mk('rect', { x: 76, y: y + 20, width: 320, height: 12, rx: 4, fill: '#F2F4F7' });
+    var bReal = mk('rect', { x: 76, y: y + 4, width: 0, height: 12, rx: 4, fill: '#C2410C' });
+    var bInt  = mk('rect', { x: 76, y: y + 20, width: 0, height: 12, rx: 4, fill: '#1D4ED8' });
+    var tReal = mk('text', { x: 406, y: y + 14, 'font-size': 12, fill: '#C2410C', 'font-family': 'ui-monospace, Menlo, monospace' }, '');
+    var tInt  = mk('text', { x: 406, y: y + 30, 'font-size': 12, 'font-weight': 650, fill: '#1D4ED8', 'font-family': 'ui-monospace, Menlo, monospace' }, '');
+    rows.push({ bReal: bReal, bInt: bInt, tReal: tReal, tInt: tInt });
+  }
+  mk('text', { x: 76, y: 262, 'font-size': 11.5, fill: '#5B6676' }, '0');
+  var maxTick = mk('text', { x: 396, y: 262, 'font-size': 11.5, fill: '#5B6676', 'text-anchor': 'end' }, '');
+
+  var slider = document.getElementById('scaleP');
+  var pOut = document.getElementById('pOut');
+  var sumOut = document.getElementById('sumOut');
+  var epsOut = document.getElementById('epsOut');
+  var etaOut = document.getElementById('etaOut');
+  var zetaOut = document.getElementById('zetaOut');
+  var psiOut = document.getElementById('psiOut');
+  var kOut = document.getElementById('kOut');
+  var labState = document.getElementById('labState');
+
+  function update() {
+    var p = Number(slider.value);
+    pOut.textContent = String(p);
+    var ws = BASE.map(function (u) { return p * u; });
+    var wts = ws.map(function (w) { return Math.max(1, Math.round(w)); });
+    var sumW = wts.reduce(function (a, b) { return a + b; }, 0);
+    var eps = 0, eta = 0, zeta = 0, maxAll = 0, minAll = Infinity;
+    for (var i = 0; i < ws.length; i++) {
+      var d = Math.abs(ws[i] - wts[i]);
+      if (d > eps) eps = d;
+      if (ws[i] / wts[i] > eta) eta = ws[i] / wts[i];
+      if (wts[i] / ws[i] > zeta) zeta = wts[i] / ws[i];
+      maxAll = Math.max(maxAll, ws[i], wts[i]);
+      minAll = Math.min(minAll, ws[i], wts[i]);
+    }
+    var psi = maxAll / minAll;
+    var k1 = ((zeta - 1) * psi + eps) / zeta;
+    var k2 = ((eta - 1) * psi + eps) / eta;
+    var K = Math.max(k1, k2);
+
+    sumOut.textContent = sumW + ' 行（元の ' + (sumW / 4).toFixed(1) + ' 倍）';
+    epsOut.textContent = eps.toFixed(2);
+    etaOut.textContent = eta.toFixed(3);
+    zetaOut.textContent = zeta.toFixed(3);
+    psiOut.textContent = psi.toFixed(2);
+    kOut.textContent = K.toFixed(3);
+    kOut.className = K > 0.6 ? 'A' : 'B';
+
+    maxTick.textContent = '最大 ' + p;
+    for (var j = 0; j < ws.length; j++) {
+      rows[j].bReal.setAttribute('width', (320 * ws[j] / p).toFixed(1));
+      rows[j].bInt.setAttribute('width', (320 * wts[j] / p).toFixed(1));
+      rows[j].tReal.textContent = 'w=' + ws[j].toFixed(2);
+      rows[j].tInt.textContent = 'w̃=' + wts[j] + ' 回';
+    }
+    if (p <= 6) {
+      labState.textContent = 'p が小さいと複製後の行数は少なく済むが、丸め比 η・ζ が 1 から離れて誤差上界 K が大きくなる。';
+    } else if (p <= 20) {
+      labState.textContent = 'p を中程度にすると丸め比 η・ζ が 1 に近づき、複製倍率を抑えながら誤差上界を小さく保てる。';
+    } else {
+      labState.textContent = 'p を大きくするほど丸め比は 1 に近づくが、複製後の総標本数が増えて計算コストが高まる。';
+    }
+  }
+  slider.addEventListener('input', update);
+  update();
+})();
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,498 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ute ら（2026）：求人マッチングにおける継続率重視の推薦のオンライン実験（論文解説）</title>
+<meta name="description" content="Not All Matches Are Equally Valuable: An Online Experiment of Retention-Focused Recommendation in a Job-Matching Platform（RecSys in HR 2026 / arXiv:2609.01652）の非公式の解説。直近のマッチやスカウトが少ない離脱リスク層のスコアだけを後処理で引き上げ、Wantedly Visit のオンライン実験で検証した研究を紹介する。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = baseline match-probability maximization, exposure concentration,
+                           and high churn risk among users with few matches/scouts
+            --b (blue)   = retention-focused post-processing (score boost with exposure decay
+                           and score cutoff) and its online experiment results
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-ja); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.3rem/1.15 var(--font-ja); }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-ja); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 24em; }
+h2, .lead, .subtitle, .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figure img { display: block; width: 100%; max-width: 44rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.75rem; }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+p.src { font-size: 0.9rem; color: var(--muted); }
+
+/* ---------- interactive post-processing explorer ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: minmax(15rem, 19rem) 1fr; gap: 1.6rem; background: var(--paper); }
+.ctrl { display: flex; flex-direction: column; gap: 0.95rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.9rem; font-weight: 600; }
+.ctrl output { font: 600 0.92rem var(--font-mono); color: var(--b); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl .formula { font: 500 0.85rem/1.5 var(--font-mono); color: var(--ink); background: var(--panel); border-radius: 8px; padding: 0.55rem 0.75rem; }
+.ranklist { display: flex; flex-direction: column; gap: 0.55rem; }
+.rankhead { display: flex; justify-content: space-between; font-size: 0.82rem; font-weight: 600; color: var(--muted); padding: 0 0.2rem; }
+.rankitem { border: 1px solid var(--hair); border-radius: 10px; padding: 0.6rem 0.8rem; display: grid; grid-template-columns: 2.2rem 1fr auto; gap: 0.5rem 0.75rem; align-items: center; background: var(--paper); }
+.rankitem.boosted { border-color: var(--b); background: var(--b-soft); }
+.rankitem.risk-unboosted { border-color: var(--a); background: var(--a-soft); }
+.ranknum { font: 700 1rem var(--font-mono); color: var(--muted); text-align: center; }
+.rankitem.boosted .ranknum { color: var(--b); }
+.rankinfo { display: flex; flex-direction: column; gap: 0.25rem; }
+.rankname { font-size: 0.92rem; font-weight: 600; display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
+.tag { font-size: 0.74rem; font-weight: 600; padding: 0.1rem 0.45rem; border-radius: 999px; }
+.tag.risk { background: var(--a-soft); color: var(--a); }
+.tag.safe { background: var(--panel); color: var(--muted); }
+.tag.up { background: var(--b); color: #fff; }
+.rankbar { height: 8px; background: var(--panel); border-radius: 999px; overflow: hidden; display: flex; }
+.rankbar i.base { display: block; height: 100%; background: var(--muted); }
+.rankbar i.add { display: block; height: 100%; background: var(--b); }
+.rankscore { font: 600 0.9rem var(--font-mono); text-align: right; white-space: nowrap; }
+.rankscore small { display: block; font-size: 0.76rem; font-weight: 500; color: var(--muted); }
+.rankitem.boosted .rankscore { color: var(--b); }
+.note { font-size: 0.88rem; color: var(--muted); grid-column: 1 / -1; line-height: 1.6; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: var(--wide); height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.45rem 0.75rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl tr.panelhead td { font-weight: 650; background: var(--panel); text-align: left; color: var(--ink); padding-top: 0.5rem; padding-bottom: 0.5rem; }
+table.tbl td.B { color: var(--b); font-weight: 650; }
+table.tbl td.A { color: var(--a); }
+.tblwrap { max-width: var(--prose); overflow-x: auto; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; font-family: var(--font-ja); }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .lab { grid-template-columns: 1fr; padding: 1rem; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← 双方向市場の推薦 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">RecSys 2026 Workshop (RecSys in HR)</div>
+  <h1>Not All Matches Are Equally Valuable: An Online Experiment of Retention-Focused Recommendation in a Job-Matching Platform</h1>
+  <p class="subtitle">すべてのマッチの価値は同じではない：求人マッチングにおける継続率重視の推薦のオンライン実験</p>
+
+  <ul class="authors">
+    <li><b>Tatsuya Ute</b><span>Wantedly, Inc.</span></li>
+    <li><b>Chiaki Ichimura</b><span>Wantedly, Inc.</span></li>
+    <li><b>Yuta Saito</b><span>Hanjuku-kaso Co., Ltd.</span></li>
+  </ul>
+
+  <p class="lead">双方向マッチングの推薦では、予測マッチ確率の高い順に並べて総マッチ数を最大化する方策が広く使われている。しかし求人サービス Wantedly Visit の分析では、直近のマッチが少ない求職者ほど離脱しやすく、<span class="A">すでにマッチを得た求職者への追加マッチは継続率への寄与が限定的だった</span>。Ute らは直近のスカウト数が少ない離脱リスク層に限って推薦スコアを引き上げる<span class="B">軽量な後処理</span>を実装し、実サービスのオンライン実験で検証した。利用者の離脱オッズ比は 0.957 と低下方向を示した（従来の有意水準では統計的に有意ではない）一方、企業側の離脱に悪化の証拠は見られなかった。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://arxiv.org/abs/2609.01652">arXiv</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。総マッチ数最大化が露出を一部に偏らせること、直近マッチ数が少ない利用者ほど離脱しやすい傾向と離脱リスク層の定義、離脱リスク層かつ一定スコア以上の組に減衰つき加点を行う後処理の仕組み、Wantedly Visit のオンライン実験でのオッズ比の結果、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">総マッチ数ではなく離脱リスク層を減らす</span><span class="d">直近のマッチが少ない求職者ほど離脱しやすく、十分なマッチを得た求職者への追加マッチは継続率への寄与が小さい。</span></li>
+    <li><span class="k">軽量な後処理で露出を再配分</span><span class="d">直近のスカウトが 3 件未満の層（\(s_u &lt; 3\)）かつ一定以上の予測スコアを持つ組だけに、露出回数で減衰する加点 \(\beta \gamma^{n(u)}\) を加える。</span></li>
+    <li><span class="k">離脱オッズ比 0.957<span style="white-space:nowrap">（\(p = 0.128\)）</span></span><span class="d">Wantedly Visit の 4 週間のオンライン実験（各群約 3,000 人の採用担当者）で、利用者離脱は低下方向の点推定値を示し、企業離脱に悪化の証拠はなかった。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>総マッチ数の最大化は露出を一部に偏らせ、離脱しやすい求職者を置き去りにする</h2>
+    <p>双方向マッチングの推薦システムは、クリック率、返信率、総マッチ数といった短期的な指標を最適化する設計が一般的である。論文が対象とする求人サービス Wantedly Visit では、採用担当者が求人ごとに推薦された候補者リストを閲覧してスカウトを送り、受け取った候補者が返信することでマッチが成立する（論文の Figure 1）。</p>
+    <p>従来の推薦方策は、機械学習モデルが予測したマッチ確率の高い順に候補者を並べていた。この方策は総マッチ数を増やすうえでは有効だが、すでにマッチしやすい候補者に露出が集中し、マッチ数の少ない候補者が十分に露出されない問題が生じる。ビジネス上の目標である利用者の離脱率や継続利用を考えたとき、どの利用者に 1 件のマッチを追加しても価値が同じとは限らない。</p>
+    <figure>
+      <img src="assets/fig1_problem.png" alt="企業または採用担当者に候補者リスト u1, u2, u3 が推薦され、企業がスカウトを送り、候補者が返信することでマッチが成立する流れを示す図。" loading="lazy">
+      <figcaption>図1　Wantedly Visit における双方向推薦の設定（論文の Figure 1、CC BY 4.0）。企業（または採用担当者）\(c\) に候補者リストを推薦し、企業からのスカウトと候補者からの返信がそろったときにマッチとして記録される。</figcaption>
+    </figure>
+  </section>
+
+  <section id="formulation">
+    <div class="kicker">データ分析と問題設定</div>
+    <h2>直近のマッチが少ない利用者ほど離脱しやすく、目的を離脱リスク人数の最小化に置き換える</h2>
+    <p>利用者集合を \(\mathcal{U}\)、企業（または採用担当者・求人）の集合を \(\mathcal{C}\) とする。推薦からマッチが成立する確率は、企業がスカウトを送る確率 \(p_{\mathrm{scout}}(u,c)\) と、スカウトに対して利用者が返信する条件付き確率 \(p_{\mathrm{reply}}(u,c)\) の積 \(p_{\mathrm{match}}(u,c) = p_{\mathrm{scout}}(u,c) \cdot p_{\mathrm{reply}}(u,c)\) で表される。従来の総マッチ数最大化は各企業 \(c\) への推薦リスト \(\pi(c)\) について次を最大化する問題である（論文 式 1）。</p>
+    <div class="eq">\[ \max_{\pi} \sum_{c \in \mathcal{C}} \sum_{u \in \pi(c)} p_{\mathrm{match}}(u,c) \]</div>
+    <p>しかし Wantedly Visit の実データを分析すると、直近のマッチ数が非常に少ない利用者は離脱率が際立って高い一方、すでに複数のマッチを得ている利用者ではマッチを追加しても離脱率の低下が限定的だった（論文の Figure 2）。Kishimoto ら（2026）もオンラインデートの実データで同様の傾向を報告している。</p>
+    <figure>
+      <img src="assets/fig2_analysis.png" alt="横軸に直近のマッチ数（0から17）、縦軸にマッチ数0を1.0とした相対離脱率をとった折れ線グラフ。マッチ数が0から数件に増えるところで相対離脱率が急激に下がり、それ以降はほぼ平坦になる。" loading="lazy">
+      <figcaption>図2　直近のマッチ数と相対離脱率の関係（論文の Figure 2、CC BY 4.0）。マッチ数 0 の離脱率を 1.0 として正規化している。観察データの集計であり、追加マッチの因果効果そのものを厳密に示すものではないと論文は断っている。</figcaption>
+    </figure>
+    <p>この観察にもとづき、論文は所定の期間における利用者 \(u\) のマッチ数 \(m_u(\pi)\) が閾値 \(\tau\) を下回るときを離脱リスク状態 \(\mathrm{churn\_risk}(u;\pi) = \mathbb{I}[m_u(\pi) &lt; \tau]\) と定義し、プラットフォーム全体で離脱リスクに陥る人数を最小化する問題へ定式化し直した（論文 式 2）。</p>
+    <div class="eq">\[ \min_{\pi} \sum_{u \in \mathcal{U}} \mathrm{churn\_risk}(u;\pi) \]</div>
+  </section>
+
+  <section id="method">
+    <div class="kicker">提案手法</div>
+    <h2>直近スカウト 3 件未満の利用者に限り、露出回数で減衰する加点を後処理として上乗せする</h2>
+    <p>推薦順位が直接影響できるのは採用担当者が誰を見てスカウトを送るかの段階であるため、本番システムでは運用上のリスク信号として直近の受信スカウト数 \(s_u\) を用いた。過去の行動ログで離脱予測モデルを学習したところ、直近のスカウト受信数の少なさが離脱の有力な指標として特定され、直近スカウト 3 件未満の利用者を離脱リスク層 \(\mathcal{U}_{\mathrm{risk}} = \{u \in \mathcal{U} \mid s_u &lt; 3\}\) と定めた。論文はこの閾値を厳密な変化点検定による普遍的な基準ではなくサービスの分析にもとづく設計選択と位置づけている。</p>
+    <p>既存の予測モデルを再学習せず本番へ導入できるよう、各組 \((u,c)\) の既存スコア \(s(u,c)\) を後処理で更新する。基準となる加点幅を \(\beta\)、多様性の減衰係数を \(\gamma\)、加点の対象とする最低スコアを \(\mathrm{score\_cutoff}\)、全企業の推薦リストで上位枠に表示された回数を \(n(u)\) とすると、更新後のスコア \(s'(u,c)\) は次で与えられる。</p>
+    <div class="eq">\[ s'(u,c) = \begin{cases} \mathrm{clip}\bigl(s(u,c) + \beta \gamma^{\,n(u)},\, -1,\, 1\bigr), &amp; u \in \mathcal{U}_{\mathrm{risk}} \text{ かつ } s(u,c) &gt; \mathrm{score\_cutoff} \\ s(u,c), &amp; \text{それ以外} \end{cases} \]</div>
+    <ul class="def">
+      <li><strong>離脱リスク層だけに適用</strong>：\(\mathcal{U}_{\mathrm{risk}}\) に属さない利用者のスコアは変えず、継続率改善の必要性が高い層を優先する。</li>
+      <li><strong>最低スコアによる足切り</strong>：予測スコアが \(\mathrm{score\_cutoff}\) を超える組だけを加点し、マッチの見込みが乏しい相手を無差別に上位へ上げることを避ける。</li>
+      <li><strong>露出回数に応じた減衰</strong>：プラットフォーム全体での上位表示回数 \(n(u)\) が増えるほど加点 \(\beta \gamma^{n(u)}\) を小さくし、一部の離脱リスク層に露出が集中する混雑を防ぐ。</li>
+    </ul>
+    <figure>
+      <img src="assets/fig3_algo.png" alt="元の推薦リストでスコア 0.50（リスクなし）、0.45（リスクあり）、0.40（リスクなし）、0.35（リスクあり）だった4人のうち、リスクありの2人だけスコアが 0.55 と 0.45 に引き上げられ、順位が入れ替わる様子を示す図。" loading="lazy">
+      <figcaption>図3　継続率重視の後処理のイメージ（論文の Figure 3、CC BY 4.0）。離脱リスクありの候補者だけスコアが引き上げられ、順位が上位へ移動する。</figcaption>
+    </figure>
+
+    <div class="lab" id="boost-lab" aria-label="後処理のスコア更新を試す模式図">
+      <div class="ctrl">
+        <label>
+          <span class="row"><span>基準の加点幅 \(\beta\)</span><output id="out-beta">0.10</output></span>
+          <input type="range" id="in-beta" min="0" max="0.25" step="0.01" value="0.10">
+        </label>
+        <label>
+          <span class="row"><span>減衰係数 \(\gamma\)</span><output id="out-gamma">0.70</output></span>
+          <input type="range" id="in-gamma" min="0.20" max="1.00" step="0.05" value="0.70">
+        </label>
+        <label>
+          <span class="row"><span>上位表示回数 \(n(u)\)（リスク層）</span><output id="out-n">0</output></span>
+          <input type="range" id="in-n" min="0" max="8" step="1" value="0">
+        </label>
+        <label>
+          <span class="row"><span>足切りスコア \(\mathrm{score\_cutoff}\)</span><output id="out-cut">0.30</output></span>
+          <input type="range" id="in-cut" min="0.20" max="0.50" step="0.01" value="0.30">
+        </label>
+        <div class="formula" id="lab-formula">加点 β·γ^n = 0.100</div>
+      </div>
+      <div class="ranklist" id="lab-list"></div>
+      <p class="note" id="lab-note">模式図。4 人の元スコアと離脱リスクの有無は論文の Figure 3 の例（0.50、0.45、0.40、0.35）にもとづく。初期値（\(\beta = 0.10,\; n(u) = 0,\; \mathrm{score\_cutoff} = 0.30\)）では論文の Figure 3 と同じ順位になる。本番実験での \(\beta, \gamma, \mathrm{score\_cutoff}\) の設定値は論文に記載されていない。</p>
+    </div>
+  </section>
+
+  <section id="results">
+    <div class="kicker">オンライン実験</div>
+    <h2>4 週間のオンライン実験で、利用者離脱は低下方向の点推定値を示し、企業離脱の悪化は見られなかった</h2>
+    <p>実験は Wantedly Visit 上で 2025 年 11 月 10 日〜12 月 8 日の 4 週間実施した。採用担当者単位で処置群（後処理あり）と対照群（従来のマッチ数最大化）に無作為に割り当て、各群は約 3,000 人の採用担当者となった。分析対象は直前 28 日間（2025 年 10 月 13 日〜11 月 9 日）に 1 日以上ログインし、実験期間中にいずれかの群の採用担当者から 1 回以上表示された利用者である。実験期間中に 1 日もログインしなかった場合を離脱と定義し、処置指標と 14 個の事前共変量（学生区分、スカウト受信設定、転職・副業意欲、直近の応募・マッチ・スカウト数、表示回数、最終ログインからの経過日数など）を含む利用者単位のロジスティック回帰で処置効果を推定した。</p>
+    <p>採用担当者単位で無作為化したため、1 人の利用者が両群の採用担当者に表示される場合がある。論文は重複を許容した主分析（対照群の露出約 20.9k 件、処置群の露出約 20.4k 件）に加え、片方の群だけに露出された利用者に絞った頑健性確認（対照群のみ約 6.6k 人、処置群のみ約 6.0k 人）を報告している。</p>
+
+    <div class="tblwrap">
+    <table class="tbl">
+      <thead>
+        <tr><th>分析対象・サブグループ</th><th>効果（オッズ比）</th><th>\(p\) 値</th></tr>
+      </thead>
+      <tbody>
+        <tr class="panelhead"><td colspan="3">Panel A：主分析</td></tr>
+        <tr><td>重複許容（Overlap allowed）</td><td class="B">0.957</td><td>0.128</td></tr>
+        <tr><td>片群のみ露出（Mutually exclusive only）</td><td class="B">0.948</td><td>0.223</td></tr>
+        <tr class="panelhead"><td colspan="3">Panel B：事前の受信スカウト数別（探索的分析）</td></tr>
+        <tr><td>0 件</td><td class="B">0.956</td><td>0.200</td></tr>
+        <tr><td>1〜2 件</td><td class="B">0.948</td><td>0.359</td></tr>
+        <tr><td>3 件以上</td><td class="A">1.015</td><td>0.893</td></tr>
+        <tr class="panelhead"><td colspan="3">Panel C：事前の表示回数別（探索的分析）</td></tr>
+        <tr><td>0 回</td><td class="B">0.845</td><td>0.139</td></tr>
+        <tr><td>1〜5 回</td><td class="B">0.903</td><td>0.095</td></tr>
+        <tr><td>6〜20 回</td><td>0.973</td><td>0.564</td></tr>
+        <tr><td>21 回以上</td><td class="A">1.013</td><td>0.817</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="src">表1　利用者離脱に対する後処理の効果（論文 Table 1）。オッズ比 1 未満は処置群で離脱オッズが低い方向を示す。従来の有意水準（\(p &lt; 0.05\)）で統計的に有意な推定値はない。</p>
+
+    <figure>
+      <svg class="fig" viewBox="0 0 880 390" role="img" aria-label="論文 Table 1 の利用者離脱オッズ比を 1.0 を基準線で示した横棒グラフ。主分析では重複許容 0.957、片群のみ 0.948。事前スカウト 0 件 0.956、1〜2 件 0.948、3 件以上 1.015。事前表示 0 回 0.845、1〜5 回 0.903、6〜20 回 0.973、21 回以上 1.013。いずれも従来の有意水準では非有意。">
+        <text x="20" y="28" font-size="15" font-weight="650" fill="#16202E">利用者離脱のオッズ比（論文 Table 1。1.0 未満が離脱低下方向、いずれも非有意）</text>
+        <!-- scale: x(v) = 350 + (v - 0.80) * 1600 -> 0.80=350, 0.90=510, 1.00=670, 1.05=750 -->
+        <line x1="350" y1="48" x2="350" y2="346" stroke="#D9DEE6"/>
+        <line x1="510" y1="48" x2="510" y2="346" stroke="#D9DEE6"/>
+        <line x1="670" y1="48" x2="670" y2="346" stroke="#16202E" stroke-width="1.6" stroke-dasharray="5 4"/>
+        <line x1="750" y1="48" x2="750" y2="346" stroke="#D9DEE6"/>
+        <text x="350" y="368" font-size="13" fill="#5B6676" text-anchor="middle">0.80</text>
+        <text x="510" y="368" font-size="13" fill="#5B6676" text-anchor="middle">0.90</text>
+        <text x="670" y="368" font-size="13" font-weight="650" fill="#16202E" text-anchor="middle">1.00（差なし）</text>
+        <text x="750" y="368" font-size="13" fill="#5B6676" text-anchor="middle">1.05</text>
+
+        <!-- Panel A -->
+        <text x="236" y="72" font-size="13.5" font-weight="600" fill="#16202E" text-anchor="end">主分析：重複許容</text>
+        <rect x="601.2" y="57" width="68.8" height="19" rx="3" fill="#1D4ED8"/>
+        <text x="593" y="72" font-size="13" font-weight="650" fill="#1D4ED8" text-anchor="end">0.957 (p=0.128)</text>
+
+        <text x="236" y="102" font-size="13.5" font-weight="600" fill="#16202E" text-anchor="end">主分析：片群のみ露出</text>
+        <rect x="586.8" y="87" width="83.2" height="19" rx="3" fill="#1D4ED8"/>
+        <text x="579" y="102" font-size="13" font-weight="650" fill="#1D4ED8" text-anchor="end">0.948 (p=0.223)</text>
+
+        <line x1="30" y1="117" x2="850" y2="117" stroke="#EEF0F3"/>
+        <!-- Panel B -->
+        <text x="236" y="140" font-size="13.5" fill="#16202E" text-anchor="end">事前スカウト：0 件</text>
+        <rect x="599.6" y="125" width="70.4" height="19" rx="3" fill="#1D4ED8" fill-opacity="0.82"/>
+        <text x="592" y="140" font-size="13" fill="#1D4ED8" text-anchor="end">0.956 (p=0.200)</text>
+
+        <text x="236" y="170" font-size="13.5" fill="#16202E" text-anchor="end">事前スカウト：1〜2 件</text>
+        <rect x="586.8" y="155" width="83.2" height="19" rx="3" fill="#1D4ED8" fill-opacity="0.82"/>
+        <text x="579" y="170" font-size="13" fill="#1D4ED8" text-anchor="end">0.948 (p=0.359)</text>
+
+        <text x="236" y="200" font-size="13.5" fill="#5B6676" text-anchor="end">事前スカウト：3 件以上</text>
+        <rect x="670" y="185" width="24" height="19" rx="3" fill="#C2410C" fill-opacity="0.75"/>
+        <text x="702" y="200" font-size="13" fill="#C2410C">1.015 (p=0.893)</text>
+
+        <line x1="30" y1="215" x2="850" y2="215" stroke="#EEF0F3"/>
+        <!-- Panel C -->
+        <text x="236" y="238" font-size="13.5" fill="#16202E" text-anchor="end">事前表示：0 回</text>
+        <rect x="422" y="223" width="248" height="19" rx="3" fill="#1D4ED8" fill-opacity="0.65"/>
+        <text x="414" y="238" font-size="13" fill="#1D4ED8" text-anchor="end">0.845 (p=0.139)</text>
+
+        <text x="236" y="268" font-size="13.5" fill="#16202E" text-anchor="end">事前表示：1〜5 回</text>
+        <rect x="514.8" y="253" width="155.2" height="19" rx="3" fill="#1D4ED8" fill-opacity="0.65"/>
+        <text x="507" y="268" font-size="13" fill="#1D4ED8" text-anchor="end">0.903 (p=0.095)</text>
+
+        <text x="236" y="298" font-size="13.5" fill="#5B6676" text-anchor="end">事前表示：6〜20 回</text>
+        <rect x="626.8" y="283" width="43.2" height="19" rx="3" fill="#5B6676" fill-opacity="0.55"/>
+        <text x="619" y="298" font-size="13" fill="#5B6676" text-anchor="end">0.973 (p=0.564)</text>
+
+        <text x="236" y="328" font-size="13.5" fill="#5B6676" text-anchor="end">事前表示：21 回以上</text>
+        <rect x="670" y="313" width="20.8" height="19" rx="3" fill="#C2410C" fill-opacity="0.75"/>
+        <text x="699" y="328" font-size="13" fill="#C2410C">1.013 (p=0.817)</text>
+      </svg>
+      <figcaption>図4　論文 Table 1 の数値から作図した離脱オッズ比。事前スカウト 0〜2 件や事前表示の少ない層ほど 1.0 を下回る点推定値が並ぶが、いずれも探索的な分析であり統計的有意差は確認されていない。</figcaption>
+    </figure>
+
+    <ul class="def">
+      <li><strong>利用者離脱の解釈</strong>：主分析（0.957、\(p = 0.128\)）と片群のみの頑健性確認（0.948、\(p = 0.223\)）はいずれも離脱低下方向の点推定値だが、従来の有意水準では統計的に結論づけられない。論文はプロダクトの導入判断（効果量や機会費用も考慮する実務の基準）と、統計的推論としての確証の弱さを明確に分けて位置づけている。</li>
+      <li><strong>サブグループの傾向</strong>：事前スカウトが 0〜2 件の層や事前表示が 0〜5 回の層でオッズ比がより低い点推定値となり、露出不足の利用者を狙う設計意図と方向は一致した。ただしどのサブグループも有意ではなく、異質的処置効果の証拠とはみなせないと明記している。</li>
+      <li><strong>総マッチ数と企業側ガードレール</strong>：企業レベルの共変量を調整したポアソン回帰では、総マッチ数の点推定値は処置群で 5.4% 高かったが統計的に有意ではなかった。また、実験期間中に契約終了を迎えた企業を対象に企業クラスター頑健標準誤差つきの加重最小二乗法で検証したところ、企業の実離脱の処置・対照差は \(+0.006\)（\(p = 0.77\)）、モデル予測の企業離脱スコアの差は \(-0.007\)（\(p = 0.34\)）であり、企業側指標の悪化を示す証拠は見られなかった。</li>
+    </ul>
+  </section>
+
+  <section id="position">
+    <div class="kicker">限界と双方向市場の推薦研究の中での位置づけ</div>
+    <h2>実サービスで継続率重視の推薦をオンライン検証した最初期の事例だが、統計的確証と媒介経路の検証は残る</h2>
+    <p>双方向市場の推薦では、両側の選好を扱う相互推薦（<a href="../revisiting-rrs/">Yang ら 2024</a> など）、市場全体の期待マッチ数を最適化する順位最適化（<a href="../su-2022/">Su ら 2022</a> など）、露出の偏りを是正する公平性指向の手法（FairRec や <a href="../fair-reciprocal/">Tomita・Yokoyama 2024</a> など）が研究されてきた。この論文は形式的な公平性制約ではなく実データから定めた離脱リスク信号にもとづいて露出を追加配分し、実際の求人プラットフォームのオンライン実験で検証した点に特徴がある。</p>
+    <ul class="def">
+      <li><strong>実験期間と無作為化単位の制約</strong>：単一の求人プラットフォームでの 4 週間の結果であり、他サービスや長期の継続率への一般化は確認されていない。採用担当者単位の無作為化に伴う両群間の交差露出も、利用者単位の厳密な因果解釈を制限する。</li>
+      <li><strong>統計的検出力と媒介経路</strong>：主評価指標の離脱効果は \(p &lt; 0.05\) を満たしておらず、加点された利用者が実際に有効な露出・スカウト・マッチを増やした結果として離脱が下がったのかという媒介経路も直接は検証していない。</li>
+      <li><strong>設計選択と他手法との比較</strong>：閾値や加点パラメータはオフライン分析から選定しており、論文の Figure 2 も観察データである。比較対象は既存の本番方策のみで、混雑考慮手法や公平性考慮手法との直接比較は行っていない。</li>
+      <li><strong>公平性・透明性と今後の展開</strong>：スコア上位の候補者の露出が下がるトレードオフや、利用者・採用担当者の納得感の評価は今後の課題である。また、求人掲載やメッセージなどの収益に直結しやすい企業側の継続率の最適化や、直近マッチ数以外の多様な特徴を用いた離脱リスク予測の高度化を次の方向性として挙げている。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@misc{ute2026notallmatches,
+  title         = {Not All Matches Are Equally Valuable: An Online Experiment of Retention-Focused Recommendation in a Job-Matching Platform},
+  author        = {Ute, Tatsuya and Ichimura, Chiaki and Saito, Yuta},
+  year          = {2026},
+  eprint        = {2609.01652},
+  archivePrefix = {arXiv},
+  note          = {RecSys in HR '26: The 6th Workshop on Recommender Systems for Human Resources}
+}</pre>
+    </div>
+    <p class="src">ページの数式・数値・図版は arXiv 版（2609.01652）による。論文 1 ページ目に RecSys in HR '26（第 20 回 ACM RecSys 併設ワークショップ）の表記と CC BY 4.0 の記載があるが、DOI とページ番号は確認できていない。本番ログと一部モデルはプライバシー・商用上の制約から非公開とされている。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+
+// ---------- interactive post-processing explorer (schematic based on Fig. 3) ----------
+(function () {
+  var users = [
+    { id: 1, name: '候補者 A', base: 0.50, risk: false },
+    { id: 2, name: '候補者 B', base: 0.45, risk: true },
+    { id: 3, name: '候補者 C', base: 0.40, risk: false },
+    { id: 4, name: '候補者 D', base: 0.35, risk: true }
+  ];
+  var inBeta = document.getElementById('in-beta');
+  var inGamma = document.getElementById('in-gamma');
+  var inN = document.getElementById('in-n');
+  var inCut = document.getElementById('in-cut');
+  var outBeta = document.getElementById('out-beta');
+  var outGamma = document.getElementById('out-gamma');
+  var outN = document.getElementById('out-n');
+  var outCut = document.getElementById('out-cut');
+  var formulaEl = document.getElementById('lab-formula');
+  var listEl = document.getElementById('lab-list');
+
+  function update() {
+    var beta = parseFloat(inBeta.value);
+    var gamma = parseFloat(inGamma.value);
+    var n = parseInt(inN.value, 10);
+    var cut = parseFloat(inCut.value);
+    outBeta.textContent = beta.toFixed(2);
+    outGamma.textContent = gamma.toFixed(2);
+    outN.textContent = String(n);
+    outCut.textContent = cut.toFixed(2);
+
+    var boost = beta * Math.pow(gamma, n);
+    formulaEl.textContent = '加点 β·γ^n = ' + beta.toFixed(2) + ' × ' + gamma.toFixed(2) + '^' + n + ' = +' + boost.toFixed(3);
+
+    var scored = users.map(function (u) {
+      var eligible = u.risk && u.base > cut && boost > 0;
+      var updated = eligible ? Math.min(1, Math.max(-1, u.base + boost)) : u.base;
+      return { id: u.id, name: u.name, base: u.base, risk: u.risk, eligible: eligible, delta: updated - u.base, updated: updated };
+    });
+    scored.sort(function (a, b) { return (b.updated - a.updated) || (a.id - b.id); });
+
+    var html = '<div class="rankhead"><span>後処理後の推薦順位（論文の Figure 3 の 4 人）</span><span>更新後スコア</span></div>';
+    scored.forEach(function (u, idx) {
+      var cls = 'rankitem' + (u.eligible ? ' boosted' : (u.risk ? ' risk-unboosted' : ''));
+      var tags = u.risk ? '<span class="tag risk">離脱リスク</span>' : '<span class="tag safe">リスクなし</span>';
+      if (u.eligible) tags += '<span class="tag up">加点対象</span>';
+      else if (u.risk && u.base <= cut) tags += '<span class="tag safe">足切り以下</span>';
+      var basePct = Math.round(u.base * 100);
+      var addPct = Math.round(u.delta * 100);
+      var detail = u.eligible ? (u.base.toFixed(2) + ' +' + u.delta.toFixed(3)) : '変更なし';
+      html += '<div class="' + cls + '">' +
+        '<div class="ranknum">' + (idx + 1) + '</div>' +
+        '<div class="rankinfo">' +
+          '<div class="rankname"><span>' + u.name + '</span>' + tags + '</div>' +
+          '<div class="rankbar"><i class="base" style="width:' + basePct + '%"></i><i class="add" style="width:' + addPct + '%"></i></div>' +
+        '</div>' +
+        '<div class="rankscore">' + u.updated.toFixed(3) + '<small>' + detail + '</small></div>' +
+      '</div>';
+    });
+    listEl.innerHTML = html;
+  }
+
+  [inBeta, inGamma, inN, inCut].forEach(function (el) { el.addEventListener('input', update); });
+  update();
+})();
+</script>
+</body>
+</html>

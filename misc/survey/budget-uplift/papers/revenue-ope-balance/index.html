@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>クーポン配布における即時収益と将来のオフ方策評価の両立（論文解説）</title>
+<meta name="description" content="Balancing Immediate Revenue and Future Off-Policy Evaluation in Coupon Allocation（PRICAI 2024）の解説。モデルに基づく配布方策とランダム探索方策の混合比率を多目的最適化で決め、即時収益と将来のオフ方策評価の精度を両立させる。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE — Nishimura, Kobayashi, Nakata (PRICAI 2024)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Section: kicker label -> one-sentence claim (h2) -> short prose -> one figure.
+   Colour : two semantic accents only, used consistently in text, maths, figures and the teaser.
+            --a  (orange) = exploitation: the model-based deterministic policy (and low random share)
+            --b  (blue)   = exploration : the random policy that makes future OPE possible (and high random share)
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+html[data-lang="en"] .lead { line-height: 1.45; letter-spacing: -0.005em; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-en); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+html[data-lang="ja"] .tb { font-family: var(--font-ja); }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.5rem/1.15 var(--font-en); letter-spacing: -0.02em; }
+html[data-lang="ja"] .points .k { font-family: var(--font-ja); font-size: 1.3rem; letter-spacing: 0; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+html[data-lang="ja"] .kicker { letter-spacing: 0.08em; }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 30ch; }
+html[data-lang="en"] h2 { line-height: 1.2; letter-spacing: -0.018em; }
+html[data-lang="ja"] h2 { max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- interactive: mixed policy explorer ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: minmax(14rem, 18rem) 1fr; gap: 1.6rem; background: var(--paper); margin-top: 0.6rem; }
+.ctrl { display: flex; flex-direction: column; gap: 1.1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl .mix { height: 10px; border-radius: 999px; overflow: hidden; display: flex; background: var(--a); }
+.ctrl .mix i { display: block; background: var(--b); height: 100%; }
+.ctrl .legend { display: flex; justify-content: space-between; font-size: 0.82rem; color: var(--muted); }
+.grid { display: grid; grid-template-columns: auto 1fr 1fr; gap: 0.5rem 0.75rem; align-items: stretch; font-size: 0.92rem; }
+.grid .h { font-weight: 600; color: var(--muted); font-size: 0.82rem; align-self: end; }
+.cell { border: 1px solid var(--hair); border-radius: 10px; padding: 0.65rem 0.75rem; display: flex; flex-direction: column; gap: 0.4rem; }
+.cell .bar { height: 8px; background: var(--panel); border-radius: 999px; overflow: hidden; display: flex; }
+.cell .bar i { display: block; height: 100%; }
+.cell .bar i.fa { background: var(--a); } .cell .bar i.fb { background: var(--b); }
+.cell .nums { display: flex; justify-content: space-between; font: 500 0.85rem var(--font-mono); gap: 0.5rem; }
+.cell.bad { border-color: var(--a); background: var(--a-soft); }
+.rowlab { display: flex; flex-direction: column; justify-content: center; font-weight: 600; font-size: 0.88rem; line-height: 1.35; }
+.rowlab small { font-weight: 400; color: var(--muted); }
+.note { font-size: 0.88rem; color: var(--muted); grid-column: 1 / -1; line-height: 1.6; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 46rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig.wide { max-width: var(--wide); }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+.points .k .katex { font-size: 1.15em; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; font-family: var(--font-ja); }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  .lab { grid-template-columns: 1fr; padding: 1rem; }
+  .cell .nums { flex-direction: column; gap: 0; }
+  .notice a { white-space: normal; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+
+<div class="notice">
+  <p>予算制約つきアップリフトモデリング文献リストの解説ページです（著者による論文紹介）。正確な内容は論文本文を確認してください。<a href="../../">← 予算制約つきアップリフトモデリング 文献リストへ</a></p>
+</div>
+
+<!-- =============================== HERO =============================== -->
+<header class="hero">
+  <div class="venue">PRICAI 2024 · arXiv 2407.11039</div>
+  <h1>Balancing Immediate Revenue and Future Off-Policy Evaluation in Coupon Allocation</h1>
+  <p class="subtitle">クーポン配布における即時収益と将来のオフ方策評価の両立</p>
+
+  <ul class="authors">
+    <li><b>Naoki Nishimura</b><span>Recruit Co., Ltd.</span></li>
+    <li><b>Ken Kobayashi</b><span>Tokyo Institute of Technology</span></li>
+    <li><b>Kazuhide Nakata</b><span>Tokyo Institute of Technology</span></li>
+  </ul>
+
+  <p class="lead">収益を最大化する決定的な配布ルールだけで運用すると、ログが偏り、次の施策をオフラインで評価できなくなる。<span class="A">モデルに基づく配布方策</span>と<span class="B">ランダムな探索方策</span>を混ぜ、その混合比率を多目的最適化で決めることで、目先の収益と将来のオフ方策評価の精度をどう釣り合わせるかを定量的に選べるようにした。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://doi.org/10.1007/978-981-96-0125-7_35">Paper</a>
+    <a class="btn" href="https://arxiv.org/abs/2407.11039">arXiv</a>
+    <a class="btn" href="https://github.com/nnnnishi/pricai2024balancing">Code</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <!-- 40-second teaser, drawn live (assets/teaser-scenes.js). -->
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。収益だけを追う配布ルールではスコア下位への配布確率が 0 になり新施策を評価できないが、ランダム方策を混ぜることで配布確率が残り、パレートフロンティア上で収益と OPE 誤差の釣り合いを選べる。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（模式図と公開コードの再実行値を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">収益 × OPE 精度</span>
+      <span class="d">短期の収益と将来のオフ方策評価（OPE）の誤差を同時に目的関数として扱う。</span></li>
+    <li><span class="k">\(\boldsymbol{\alpha}\)</span>
+      <span class="d">既存の複数の方策をどの比率で混ぜて配布するかを、新しいデータを集める前に決める。</span></li>
+    <li><span class="k">パレートフロンティア</span>
+      <span class="d">NSGA-II（1,000 試行）で得た非劣解の集合から、収益と評価精度の釣り合いを選べる。</span></li>
+  </ul>
+
+  <!-- ============================ BACKGROUND ============================ -->
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>新しい配布施策の評価にはオンラインテストのコストがかかる</h2>
+    <p>割引クーポンは購買を促し売上を伸ばすため、Web サービスで広く使われている。配布アルゴリズムは通常オンラインの A/B テストで評価されるが、割引そのものがコストであり、試すだけで売上を損なうリスクがある。そこで、過去のログデータだけで新しい方策を評価する<strong>オフ方策評価（OPE）</strong>が重要になる。</p>
+  </section>
+
+  <!-- ============================== PROBLEM ============================== -->
+  <section id="problem">
+    <div class="kicker">問題</div>
+    <h2>収益だけを追う決定的な方策は OPE に使えるログを残さない</h2>
+    <p>ユーザーの特徴量ベクトルを \(\boldsymbol{x}\in\mathcal{X}\)、クーポン配布の行動パターンを \(\boldsymbol{a}\in\mathcal{A}\)、観測される報酬を \(r\in\mathbb{R}\) とし、方策 \(\pi\colon\mathcal{X}\to\Delta(\mathcal{A})\) は \(\boldsymbol{x}\) に対して行動の確率分布を返す。データ収集方策 \(\pi_i\) が集めたログ \(\mathcal{D}_i=\{(\boldsymbol{x}_j^{(i)},\boldsymbol{a}_j^{(i)},r_j^{(i)})\}_{j=1}^{n_i}\) で新しい評価方策 \(\pi_e\) を素朴に評価する推定量 \(\hat{V}_{\mathrm{naive}}(\pi_e)\) は、収集方策が選びやすい行動の価値を過大に見積もる。</p>
+    <div class="eq">\[ \hat{V}_{\mathrm{naive}}(\pi_e)=\frac{1}{\sum_{j=1}^{n_i}\mathbb{I}\{h_e(\boldsymbol{x}_j^{(i)})=\boldsymbol{a}_j^{(i)}\}}\sum_{j=1}^{n_i}\mathbb{I}\{h_e(\boldsymbol{x}_j^{(i)})=\boldsymbol{a}_j^{(i)}\}\,r_j^{(i)} \]</div>
+    <p>この偏りは傾向スコアの逆数で重み付けする IPS 推定量で補正できるが、収益を最大化する決定的な方策では「予測スコアが低い人には絶対に配らない」といった領域が生まれ、その領域の傾向スコアが 0 になる。その結果、重みが発散し、バイアスが OPE の性能改善を妨げる。</p>
+  </section>
+
+  <!-- =============================== METHOD =============================== -->
+  <section id="method">
+    <div class="kicker">提案手法</div>
+    <h2><span class="A">モデルに基づく方策</span>と<span class="B">ランダム方策</span>を比率 \(\boldsymbol{\alpha}\) で混ぜて配る</h2>
+    <p>ユーザー集団を混合比率 \(\alpha_i\) で \(K\) 個のデータ収集方策 \(\pi_1,\dots,\pi_K\) に割り当てる。複数の方策で集めたログをまとめて評価するには、平均方策 \(\bar{\pi}_{1:K}\) を分母に使う <strong>BIPS（Balanced Inverse Propensity Score）推定量</strong>（Kallus, 2018）を用いる。</p>
+    <div class="eq">\[ \hat{V}_{\mathrm{BIPS}}(\pi_e)=\frac{1}{n}\sum_{i=1}^{K}\sum_{j=1}^{n_i}\frac{\pi_e(\boldsymbol{a}_j^{(i)}\mid\boldsymbol{x}_j^{(i)})}{\bar{\pi}_{1:K}(\boldsymbol{a}_j^{(i)}\mid\boldsymbol{x}_j^{(i)})}\,r_j^{(i)},\qquad \bar{\pi}_{1:K}(\boldsymbol{a}\mid\boldsymbol{x})=\sum_{i=1}^{K}\alpha_i\,\pi_i(\boldsymbol{a}\mid\boldsymbol{x}) \]</div>
+    <p>2 方策の単純な例で考える（論文の Figure 1）。<span class="B">ランダム方策 \(\pi_1\)</span> は予測スコア \(\phi(\boldsymbol{x})\) によらず確率 \(\rho\) でクーポン \(a_1\) を配り、<span class="A">モデルに基づく方策 \(\pi_2\)</span> は \(\phi(\boldsymbol{x})\ge z\) の人にだけ確率 1 で配る。両者を 0.5 ずつ混ぜた平均方策 \(\bar{\pi}_{1:2}\) のもとでクーポン \(a_1\) が選ばれる確率は、\(\phi(\boldsymbol{x})\ge z\) で \(0.5(\rho+1)\)、\(\phi(\boldsymbol{x})&lt;z\) で \(0.5\rho\) となる（図1）。スコアの低い人にも正の配布確率が残るため、BIPS の重みが有限に収まり、モデル方策が支配的なときの分散の影響を抑えられる。</p>
+
+    <figure>
+      <svg class="fig" viewBox="0 0 640 278" role="img" aria-label="2方策を0.5ずつ混ぜる模式図。左半分がランダム方策π1でスコアによらず確率ρで配布、右半分がモデル方策π2でしきい値z以上のみ確率1で配布、z未満は確率0。右側に領域1から4の配布確率を列挙している。">
+        <text x="16" y="24" font-size="14" font-weight="600" fill="#16202E">モデル予測スコア <tspan class="mi">φ</tspan>(<tspan class="mi">x</tspan>)</text>
+        <!-- y-axis -->
+        <line x1="66" y1="210" x2="66" y2="46" stroke="#16202E" stroke-width="1.5"/>
+        <path d="M61 52 L66 41 L71 52 Z" fill="#16202E"/>
+        <text x="54" y="54" font-size="13" fill="#5B6676" text-anchor="end">1</text>
+        <text x="54" y="212" font-size="13" fill="#5B6676" text-anchor="end">0</text>
+        <!-- 4 regions -->
+        <rect x="78" y="48" width="122" height="80" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.4"/>
+        <rect x="78" y="128" width="122" height="82" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.4"/>
+        <rect x="200" y="48" width="122" height="80" fill="#FCEBDF" stroke="#C2410C" stroke-width="1.4"/>
+        <rect x="200" y="128" width="122" height="82" fill="#F2F4F7" stroke="#C2410C" stroke-width="1.4"/>
+        <!-- threshold line -->
+        <line x1="72" y1="128" x2="334" y2="128" stroke="#16202E" stroke-width="1.5" stroke-dasharray="5 4"/>
+        <text x="339" y="124" font-size="12" fill="#16202E">しきい値</text>
+        <text x="339" y="140" font-size="13" fill="#16202E"><tspan class="mi">z</tspan></text>
+        <!-- region badges -->
+        <text x="139" y="94" font-size="16" font-weight="650" fill="#1D4ED8" text-anchor="middle">①</text>
+        <text x="139" y="175" font-size="16" font-weight="650" fill="#1D4ED8" text-anchor="middle">②</text>
+        <text x="261" y="94" font-size="16" font-weight="650" fill="#C2410C" text-anchor="middle">③</text>
+        <text x="261" y="175" font-size="16" font-weight="650" fill="#5B6676" text-anchor="middle">④</text>
+        <!-- bottom labels -->
+        <text x="139" y="232" font-size="12.5" font-weight="600" fill="#1D4ED8" text-anchor="middle">ランダム方策 <tspan class="mi">π</tspan>₁</text>
+        <text x="139" y="250" font-size="12" fill="#5B6676" text-anchor="middle">集団比率：0.5</text>
+        <text x="261" y="232" font-size="12.5" font-weight="600" fill="#C2410C" text-anchor="middle">モデル方策 <tspan class="mi">π</tspan>₂</text>
+        <text x="261" y="250" font-size="12" fill="#5B6676" text-anchor="middle">集団比率：0.5</text>
+        <!-- right formulas -->
+        <text x="404" y="72" font-size="13.5" fill="#1D4ED8">① <tspan class="mi">π</tspan>₁(<tspan class="mi">a</tspan>₁ | <tspan class="mi">x</tspan>, <tspan class="mi">φ</tspan>(<tspan class="mi">x</tspan>) ≥ <tspan class="mi">z</tspan>) = <tspan class="mi">ρ</tspan></text>
+        <text x="404" y="106" font-size="13.5" fill="#1D4ED8">② <tspan class="mi">π</tspan>₁(<tspan class="mi">a</tspan>₁ | <tspan class="mi">x</tspan>, <tspan class="mi">φ</tspan>(<tspan class="mi">x</tspan>) &lt; <tspan class="mi">z</tspan>) = <tspan class="mi">ρ</tspan></text>
+        <text x="404" y="148" font-size="13.5" fill="#C2410C">③ <tspan class="mi">π</tspan>₂(<tspan class="mi">a</tspan>₁ | <tspan class="mi">x</tspan>, <tspan class="mi">φ</tspan>(<tspan class="mi">x</tspan>) ≥ <tspan class="mi">z</tspan>) = 1</text>
+        <text x="404" y="182" font-size="13.5" fill="#5B6676">④ <tspan class="mi">π</tspan>₂(<tspan class="mi">a</tspan>₁ | <tspan class="mi">x</tspan>, <tspan class="mi">φ</tspan>(<tspan class="mi">x</tspan>) &lt; <tspan class="mi">z</tspan>) = 0</text>
+        <text x="626" y="268" font-size="12" fill="#5B6676" text-anchor="end">模式図（論文の Figure 1 の定式化から作図）</text>
+      </svg>
+      <figcaption>図1　ランダム方策 \(\pi_1\) とモデル方策 \(\pi_2\) を比率 0.5 ずつで混ぜる例（論文の Figure 1 の設定にもとづく模式図）。\(\pi_2\) だけでは領域 ④ の配布確率が 0 になるが、\(\pi_1\) を混ぜることで平均方策の配布確率が \(0.5\rho\) に保たれる。</figcaption>
+    </figure>
+
+    <!-- interactive explorer: generalises Figure 1 from ratio 0.5 to any alpha_1 -->
+    <div class="lab" id="lab" aria-live="polite">
+      <div class="ctrl">
+        <label>
+          <span class="row"><span>ランダム方策の比率 \(\alpha_1\)</span><output id="oAlpha">0.50</output></span>
+          <input type="range" id="alpha" min="0" max="1" step="0.01" value="0.5">
+          <span class="mix" aria-hidden="true"><i id="mixB" style="width:50%"></i></span>
+          <span class="legend"><span class="B">探索</span><span class="A">活用</span></span>
+        </label>
+        <label>
+          <span class="row"><span>ランダム方策の配布確率 \(\rho\)</span><output id="oRho">0.30</output></span>
+          <input type="range" id="rho" min="0" max="1" step="0.01" value="0.3">
+        </label>
+      </div>
+      <div class="grid" id="tbl">
+        <span></span>
+        <span class="h">配布する \(a_1\)</span>
+        <span class="h">配布しない \(a_0\)</span>
+        <span class="rowlab"><span>スコア上位</span><small>\(\phi(\boldsymbol{x})\ge z\)</small></span>
+        <div class="cell" id="c-h1"></div><div class="cell" id="c-h0"></div>
+        <span class="rowlab"><span>スコア下位</span><small>\(\phi(\boldsymbol{x})&lt;z\)</small></span>
+        <div class="cell" id="c-l1"></div><div class="cell" id="c-l0"></div>
+        <p class="note">各セルは平均方策 \(\bar{\pi}_{1:2}\) のもとでその行動が選ばれる確率 \(p\)（バーの<span class="B">青</span>はランダム方策、<span class="A">橙</span>はモデル方策からの寄与）と、その行動をとる評価方策に対する BIPS の重み \(1/p\) を示す。\(\alpha_1=0\) にすると、スコア下位への配布確率が 0 になり重みが発散する。</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================ FORMULATION ============================ -->
+  <section id="formulation">
+    <div class="kicker">定式化</div>
+    <h2>混合比率は収益と OPE 誤差の多目的最適化で決める</h2>
+    <div class="eq">\[ \min_{\boldsymbol{\alpha}\in[0,1]^K}\; F(\boldsymbol{\alpha})=\bigl(-f^{r}(\boldsymbol{\alpha}),\;f^{e}(\boldsymbol{\alpha})\bigr)\qquad\text{s.t.}\quad\sum_{i=1}^{K}\alpha_i=1 \]</div>
+    <ul class="def">
+      <li>\(f^{r}(\boldsymbol{\alpha})\)：混合方策で配布したときの期待収益（最大化するため負号を付けて最小化）</li>
+      <li>\(f^{e}(\boldsymbol{\alpha})\)：集めたログで新方策を評価したときの OPE 誤差（最小化）</li>
+    </ul>
+    <p>最適化するのは<strong>既存の収集方策 \(\pi_1,\dots,\pi_K\) の混合比率 \(\boldsymbol{\alpha}\) だけ</strong>であり、新しいデータを集める前に行う。未検証の新方策をいきなりオンラインで試すリスクを避けられ、得られたパレート最適な混合方策でデータを集めることで、将来の新施策を OPE で評価できるようになる。</p>
+  </section>
+
+  <!-- ============================ EXPERIMENTS ============================ -->
+  <section id="experiments">
+    <div class="kicker">実験</div>
+    <h2>ランダム配布を減らすほど収益は上がり、OPE 誤差は悪化する</h2>
+    <p>一様分布から生成した 4 次元の特徴量をもつ 10,000 人の合成データで検証した。行動空間はクーポンを配るか配らないかの二値である。データ収集方策は第 1 特徴量を配布確率とする<span class="B">ランダム方策</span>と、第 2・第 3 特徴量のしきい値で決める 2 つの<span class="A">決定的方策</span>の計 3 つ（混合比率 \(\alpha_1,\alpha_2,\alpha_3\)）を用意した。評価方策は第 2 の決定的収集方策と正の相関をもつものと負の相関をもつものの 2 つである。\(f^{r}(\boldsymbol{\alpha})\) を混合方策の真の期待収益、\(f^{e}(\boldsymbol{\alpha})\) を真の方策価値と BIPS 推定値の MSE とし、Optuna v3.6.0 の NSGA-II で 1,000 試行の多目的最適化を行った。</p>
+
+    <figure>
+      <svg class="fig wide" id="fig-pareto" viewBox="0 0 920 400" role="img" aria-label="混合比率ごとの収益と OPE 誤差のパレートフロンティアを示す 2 枚の散布図。横軸は対数スケールの OPE 誤差、縦軸は収益。正の相関ではランダム比率 α1 を 0.37 から 0.01 へ下げると収益が 0.58 から 0.63 付近へ上がり、誤差は 1.06 から 4.71 へ増える。負の相関では α1 を 0.73 から 0.03 へ下げると収益が 0.53 から 0.63 付近へ上がる一方、誤差は 3.15 から 29.57 へ大きく悪化する。"></svg>
+      <figcaption>図2　混合比率ごとの収益（縦軸）と OPE 誤差（横軸・対数軸）のパレートフロンティア。色とラベルはランダム方策の比率 \(\alpha_1\) を表す（MIT ライセンスの公開コード <code>github.com/nnnnishi/pricai2024balancing</code> を再実行した非劣解から作図。ラベルの位置と値は論文の Figure 2 と一致）。</figcaption>
+    </figure>
+
+    <p>どちらの評価方策でも、ランダム方策の比率 \(\alpha_1\) を下げるほど収益は上がるが、OPE 誤差は悪化した。データ収集方策と評価方策の確率分布が近いほうが OPE の性能はよく、評価方策が収集方策と負の相関をもつ (b) では、ランダム比率を下げたときの誤差の悪化が (a) より大きい。パレートフロンティアは複数方策を混ぜることで、単一の方策よりよい収益と OPE 精度の釣り合いを選べることを示している。</p>
+    <p class="src">このページの本文・数式は arXiv v3（2024 年 9 月 8 日）の LaTeX ソースと PDF にもとづき、PRICAI 2024 の書誌情報は Crossref（DOI <code>10.1007/978-981-96-0125-7_35</code>）で確認した。arXiv 版と出版社版はいずれも図の再利用を明示するライセンスではないため論文の図画像は転載せず、図1 は定式化からの模式図、図2 とティーザー第 4 場面は MIT ライセンスの公開コード（seed 0、Optuna v3.6.0、NSGA-II、1,000 試行）を再実行したデータから作図した。</p>
+  </section>
+
+  <!-- ============================ SURVEY CONTEXT ============================ -->
+  <section id="context">
+    <div class="kicker">予算制約つきアップリフトの中での位置づけ</div>
+    <h2>将来のオフ方策評価に耐えるログを集めるためのデータ収集設計を扱う</h2>
+    <p>予算制約つきアップリフトモデリングの文献では、Qini 曲線や AUCC、RATE のように与えられたテストデータ上で方策を比較する評価指標が中心に研究されてきた。一方、実務で決定的またはそれに近いターゲティング方策を運用していると、スコア下位の層にクーポンが配られず、次の配分方策をオフラインで評価するためのログ自体が不足する問題が起きる。</p>
+    <p>この論文はその前段にあたるデータ収集方策の設計を扱い、既存の複数方策の混合比率を即時収益と BIPS 推定誤差の 2 目的最適化で決める枠組みを示した。最適化問題には予算総額の上限 \(B\) のような明示的な予算制約は入っておらず、混合比率の和が 1 になる単体制約のもとで二値クーポンの合成データにより検証している。</p>
+  </section>
+
+  <!-- ============================ TAKEAWAYS ============================ -->
+  <section id="takeaways">
+    <div class="kicker">まとめ</div>
+    <h2>探索のためにどれだけ収益を手放すかを事前に数字で決められる</h2>
+    <p>収益と OPE の性能を同時に考慮し、混合比率 \(\boldsymbol{\alpha}\) を定量的に最適化することで、期待収益を確保しながら将来の方策評価と改善の信頼性を保てる。オンラインテストのリスクを負わずに、A/B テストの結果についての見通しも得られる。探索と活用のトレードオフがある場面であれば、クーポン配布以外にも適用できる可能性がある。</p>
+    <p>今回の検証は簡略化した合成データによる。より多様な特徴量分布や複雑な収益関数での検証、実世界の領域での A/B テストとの比較、より高度な OPE 手法の組み込みは今後の課題として挙げられている。</p>
+  </section>
+
+  <!-- ============================== BIBTEX ============================== -->
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@inproceedings{nishimura2024balancing,
+  title     = {Balancing Immediate Revenue and Future Off-Policy Evaluation in Coupon Allocation},
+  author    = {Nishimura, Naoki and Kobayashi, Ken and Nakata, Kazuhide},
+  booktitle = {PRICAI 2024: Trends in Artificial Intelligence},
+  pages     = {422--428},
+  year      = {2024},
+  publisher = {Springer Nature Singapore},
+  doi       = {10.1007/978-981-96-0125-7_35}
+}</pre>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の内容を紹介するための解説ページです。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="assets/pareto.js"></script>
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false
+});
+
+// ---------- mixed-policy explorer (two policies, Fig. 1 generalised to any alpha_1) ----------
+(function () {
+  var a = document.getElementById('alpha'), r = document.getElementById('rho');
+  function cell(id, fromB, fromA) {
+    var p = fromB + fromA, el = document.getElementById(id);
+    var w = p < 1e-9 ? '∞' : (1 / p).toFixed(2);
+    el.className = 'cell' + (p < 0.02 ? ' bad' : '');
+    el.innerHTML = '<span class="bar"><i class="fb" style="width:' + (fromB * 100) + '%"></i><i class="fa" style="width:' + (fromA * 100) + '%"></i></span>' +
+      '<span class="nums"><span>p = ' + p.toFixed(2) + '</span><span>1/p = ' + w + '</span></span>';
+  }
+  function draw() {
+    var al = +a.value, rho = +r.value;
+    document.getElementById('oAlpha').textContent = al.toFixed(2);
+    document.getElementById('oRho').textContent = rho.toFixed(2);
+    document.getElementById('mixB').style.width = (al * 100) + '%';
+    cell('c-h1', al * rho, 1 - al);
+    cell('c-h0', al * (1 - rho), 0);
+    cell('c-l1', al * rho, 0);
+    cell('c-l0', al * (1 - rho), 1 - al);
+  }
+  a.addEventListener('input', draw);
+  r.addEventListener('input', draw);
+  draw();
+})();
+
+// ---------- figure 2: Pareto frontiers from window.PARETO ----------
+(function () {
+  var svg = document.getElementById('fig-pareto');
+  if (!svg || !window.PARETO) return;
+  var NS = 'http://www.w3.org/2000/svg';
+  function el(tag, attrs, txt) {
+    var e = document.createElementNS(NS, tag);
+    for (var k in attrs) e.setAttribute(k, attrs[k]);
+    if (txt != null) e.textContent = txt;
+    svg.appendChild(e);
+    return e;
+  }
+  function clamp(v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
+  function mix(c1, c2, k) {
+    function hex(c) { return [1, 3, 5].map(function (i) { return parseInt(c.substr(i, 2), 16); }); }
+    var a = hex(c1), b = hex(c2);
+    return 'rgb(' + a.map(function (v, i) { return Math.round(v + (b[i] - v) * k); }).join(',') + ')';
+  }
+  var Y0 = 44, H = 260, W = 345, YMIN = 0.515, YMAX = 0.645, XMAX = Math.log10(40);
+  function drawPanel(ox, data, title, labelOffsets) {
+    var x0 = ox + 58;
+    function px(e) { return x0 + Math.log10(e) / XMAX * W; }
+    function py(v) { return Y0 + H - (v - YMIN) / (YMAX - YMIN) * H; }
+    el('text', { x: x0, y: Y0 - 16, 'font-size': 15, 'font-weight': 650, fill: '#16202E' }, title);
+    [0.52, 0.54, 0.56, 0.58, 0.60, 0.62, 0.64].forEach(function (v) {
+      el('line', { x1: x0, x2: x0 + W, y1: py(v), y2: py(v), stroke: '#D9DEE6', 'stroke-width': 1 });
+      el('text', { x: x0 - 8, y: py(v) + 4, 'font-size': 12.5, fill: '#5B6676', 'text-anchor': 'end' }, v.toFixed(2));
+    });
+    [[1, '10⁰'], [10, '10¹'], [40, '40']].forEach(function (p) {
+      el('line', { x1: px(p[0]), x2: px(p[0]), y1: Y0 + H, y2: Y0 + H + 5, stroke: '#16202E' });
+      el('text', { x: px(p[0]), y: Y0 + H + 21, 'font-size': 12.5, fill: '#5B6676', 'text-anchor': 'middle' }, p[1]);
+    });
+    el('line', { x1: x0, x2: x0 + W, y1: Y0 + H, y2: Y0 + H, stroke: '#16202E', 'stroke-width': 1.4 });
+    el('line', { x1: x0, x2: x0, y1: Y0, y2: Y0 + H, stroke: '#16202E', 'stroke-width': 1.4 });
+    el('text', { x: x0 + W / 2, y: Y0 + H + 44, 'font-size': 13.5, fill: '#16202E', 'text-anchor': 'middle' }, 'OPE 誤差（MSE、対数軸）');
+    var yl = el('text', { x: 0, y: 0, 'font-size': 13.5, fill: '#16202E', 'text-anchor': 'middle' }, '収益');
+    yl.setAttribute('transform', 'translate(' + (ox + 12) + ',' + (Y0 + H / 2) + ') rotate(-90)');
+    data.forEach(function (d) {
+      el('circle', { cx: px(d.ope), cy: py(d.revenue), r: 5.5, fill: mix('#C2410C', '#1D4ED8', clamp(d.a1 / 0.75)), stroke: '#FFFFFF', 'stroke-width': 1 });
+    });
+    var n = data.length;
+    var idx = [0, Math.floor(n / 4) - 1, Math.floor(n / 2) - 1, Math.floor(n / 4) * 3 - 1, n - 1];
+    idx.forEach(function (i, k) {
+      var d = data[i], off = labelOffsets[k];
+      el('text', {
+        x: px(d.ope) + off[0],
+        y: py(d.revenue) + off[1],
+        'font-size': 12.5,
+        'font-weight': 600,
+        fill: '#16202E',
+        'text-anchor': off[2] || 'start'
+      }, d.a1.toFixed(2));
+    });
+  }
+  drawPanel(20, window.PARETO.positive, '(a) 評価方策が収集方策と正の相関', [
+    [9, 5, 'start'],
+    [9, 5, 'start'],
+    [9, 15, 'start'],
+    [4, 17, 'start'],
+    [8, -6, 'start']
+  ]);
+  drawPanel(475, window.PARETO.negative, '(b) 評価方策が収集方策と負の相関', [
+    [9, 5, 'start'],
+    [9, 5, 'start'],
+    [-9, 10, 'end'],
+    [6, 17, 'start'],
+    [-8, -10, 'end']
+  ]);
+  // legend at bottom
+  el('circle', { cx: 88, cy: 380, r: 5.5, fill: '#C2410C' });
+  el('text', { x: 100, y: 384, 'font-size': 13, fill: '#16202E' }, 'α₁ が小さい（モデル方策寄り・活用）');
+  el('circle', { cx: 368, cy: 380, r: 5.5, fill: '#1D4ED8' });
+  el('text', { x: 380, y: 384, 'font-size': 13, fill: '#16202E' }, 'α₁ が大きい（ランダム方策寄り・探索）');
+  el('text', { x: 880, y: 384, 'font-size': 12, fill: '#5B6676', 'text-anchor': 'end' }, '数値ラベルはランダム方策の比率 α₁');
+})();
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

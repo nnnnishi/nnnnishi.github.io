@@ -1,0 +1,763 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chen et al.：ソーシャルネットワークにおける個人・集団公平性つきの個別価格（論文解説）</title>
+<meta name="description" content="Personalized Pricing in Social Networks with Individual and Group Fairness Considerations（arXiv:2512.11252）の非公式の解説。隣接顧客との価格比較による個人の不公平感と保護属性間の価格差別を同時に扱う個別価格問題を定式化し、GNN・敵対的デバイアス・価格正則化を組み合わせたFairPricingを提案する。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE — Japanese-only unofficial explainer
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Section: kicker label -> one-sentence claim (h2) -> short prose -> one figure.
+   Colour : two semantic accents only, used consistently in text, maths, figures and the teaser.
+            --a  (orange) = individual perceived unfairness (Delta_i > 0, eta_i > 0), group price disparity (p_diff),
+                            limitations of fixed-network optimization / MLP without topology, and fairness degradation when modules are removed
+            --b  (blue)   = FairPricing (GNN + adversarial debiasing + price regularization), favorable price perception (eta_i < 0),
+                            high profitability with regulatory compliance, and generalization to network changes
+   Lang   : Japanese only (unofficial explainer). data-lang="ja" is fixed for shared teaser-engine.js.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.1rem); font-weight: 650; line-height: 1.12; letter-spacing: -0.022em; max-width: 26ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.22rem; line-height: 1.65; max-width: 42rem; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-ja); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.22rem/1.25 var(--font-ja); }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-ja); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 24em; }
+h2, .lead, .subtitle, .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.55rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 56rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+.points .k .katex { font-size: 1.05em; }
+
+/* ---------- interactive figure ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: 1fr; gap: 1.4rem; background: var(--paper); }
+@media (min-width: 761px) {
+  .lab { grid-template-columns: minmax(16rem, 20rem) 1fr; gap: 1.6rem; }
+}
+.ctrl { display: flex; flex-direction: column; gap: 1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); color: var(--ink); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl .hint { font-size: 0.82rem; font-weight: 400; color: var(--muted); line-height: 1.5; }
+.preset-row { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+.preset-btn {
+  font: 600 0.82rem/1.2 var(--font-ja); padding: 0.42rem 0.78rem; border-radius: 999px;
+  border: 1.5px solid var(--hair); background: #fff; color: var(--ink); cursor: pointer;
+}
+.preset-btn[aria-pressed="true"] { border-color: var(--b); background: var(--b-soft); color: var(--b); }
+.lab-right { display: flex; flex-direction: column; gap: 0.85rem; }
+.lab-cards { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0.75rem; align-content: start; }
+.lcard { border: 1px solid var(--hair); border-radius: 10px; padding: 0.75rem 0.9rem; display: flex; flex-direction: column; gap: 0.25rem; background: #fff; }
+.lcard.ok { border-color: var(--b); background: var(--b-soft); }
+.lcard.bad { border-color: var(--a); background: var(--a-soft); }
+.lcard .lt { font-size: 0.82rem; font-weight: 600; color: var(--muted); }
+.lcard .lv { font: 650 1.1rem/1.3 var(--font-mono); color: var(--ink); }
+.lcard.ok .lv { color: var(--b); }
+.lcard.bad .lv { color: var(--a); }
+.lcard .ls { font-size: 0.83rem; color: var(--muted); line-height: 1.5; }
+.lab-plot { width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 10px; background: #fff; display: block; }
+.lab-plot text { font-family: var(--font-ja); }
+.lab .note { font-size: 0.88rem; color: var(--muted); grid-column: 1 / -1; line-height: 1.6; }
+
+/* ---------- results table ---------- */
+.tblwrap { max-width: var(--wide); overflow-x: auto; }
+table.tbl { border-collapse: collapse; font-size: 0.83rem; max-width: var(--wide); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.42rem 0.44rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; white-space: nowrap; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.grp { text-align: center; border-bottom: 1px solid var(--hair); }
+table.tbl th.A, table.tbl td.A { color: var(--a); font-weight: 600; }
+table.tbl th.B, table.tbl td.B { color: var(--b); font-weight: 600; }
+table.tbl td.txt, table.tbl th.txt { text-align: left; white-space: normal; }
+table.tbl tr.sep td { border-top: 1.5px solid var(--hair); }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; font-family: var(--font-ja); }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .lab { padding: 1rem; }
+  .lab-cards { grid-template-columns: 1fr; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではなく、論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← データ駆動の価格最適化 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">arXiv 2025 · arXiv:2512.11252</div>
+  <h1>Personalized Pricing in Social Networks with Individual and Group Fairness Considerations</h1>
+  <p class="subtitle">ソーシャルネットワークにおける個人・集団の公平性を考慮した個別価格設定</p>
+
+  <ul class="authors">
+    <li><b>Zeyu Chen</b><span>University of Delaware</span></li>
+    <li><b>Bintong Chen</b><span>University of Delaware</span></li>
+    <li><b>Wei Qian</b><span>University of Delaware</span></li>
+    <li><b>Jing Huang</b><span>Emory University</span></li>
+  </ul>
+
+  <p class="lead">個別価格は顧客の特徴量に応じて価格を変え、小売の収益を高める。一方、SNS 上では知人と価格を比べたときの<span class="A">個人の不公平感</span>と、性別や人種などの保護属性による<span class="A">集団レベルの価格差別</span>という 2 つの公平性課題が生じる。本論文はこの両方をソーシャルネットワーク上で同時に扱う個別価格問題を初めて定式化し、グラフニューラルネットワーク（GNN）・敵対的デバイアス・価格正則化を組み合わせた <span class="B">FairPricing</span> を提案した。Pokec の 2 つの実 SNS ネットワークを用いた実験では、一律価格やトポロジーを使わない MLP より高い利益と良好な個人公平性知覚を得ながら集団価格差を規制閾値内に抑え、中程度のネットワーク変化でも再学習せずに汎化する性能を示した。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://arxiv.org/abs/2512.11252">arXiv (2512.11252)</a>
+    <a class="btn" href="https://arxiv.org/pdf/2512.11252">PDF</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。SNS上の個別価格における個人公平性と集団公平性の課題、非対称な不公平感ペナルティと固定ネットワーク最適化の限界、GNN・敵対的デバイアス・価格正則化を組み合わせたFairPricingの構造、Pokec-z線形需要での実験結果、事後分析の知見とタイトルカードの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">平均利益 10.85〜13.54</span><span class="d">Pokec-z と Pokec-n の線形・指数需要の計 4 条件すべてで、GNN 版 FairPricing は一律価格（5.89〜7.47）とトポロジーを使わない MLP 版（9.77〜10.83）を上回った（論文 Table 1）。</span></li>
+    <li><span class="k">集団差 ≤ 0.43・知覚 −0.52〜−0.84</span><span class="d">全 GNN 版が集団平均価格差の規制閾値 \(\tau = 0.5\) を満たし、平均価格差 \(\Delta_{\textrm{AVG}}\) と不公平感 \(\eta_{\textrm{AVG}}\) を負（有利な知覚）に改善した（論文 Table 1）。</span></li>
+    <li><span class="k">再学習比 99.5% 超の利益を維持</span><span class="d">Pokec-z・線形需要での FairPricing-GCN は訓練比率 60% 以上のネットワーク変化で再学習方策の 99.5% 超の利益と統計的有意差のない公平性を保った（5.3 節）。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>SNS 上の個別価格では隣接者との比較による個人公平性と規制対象の集団公平性が別々に扱われてきた</h2>
+    <p>食料品小売、オンライン求人市場、旅行サイトなどで、顧客の特徴量から支払意思額を推定し、公称価格からの個別割引などを通じて顧客ごとに価格を変える個別価格が広まっている。TikTok や Facebook のようなソーシャルネットワークは顧客の属性・行動・人間関係のデータを備えており、個別価格を運用しやすい場である一方、2 種類の公平性問題を引き起こす（1 節）。</p>
+    <p>第 1 は<strong>個人レベルの公平性</strong>である。SNS 上でつながった顧客同士は価格情報を容易に共有できるため、他者より高い価格を提示されたと知った顧客は不公平感を抱き、小売への信頼や購買意欲を低下させる。第 2 は<strong>集団レベルの公平性</strong>である。性別や人種などの保護属性で分かれる人口集団のあいだに系統的な価格差が生じると差別につながり、ニューヨーク州上院法案 S2679 のような性別による価格差の禁止や、米国連邦取引委員会（FTC）による価格差別の監視など、行政規制の対象となる。</p>
+    <p>先行研究はこの 2 つをほぼ別々に扱ってきた（1 節・2.1 節）。SNS 上の個人公平性研究では、隣接ノード間の価格差を辺ごとに制約する方法（Alon et al., 2013; Amanatidis et al., 2021; Chopra et al., 2022）や、隣接者の平均価格との差を効用・需要のペナルティに入れる方法（Bloch &amp; Quérou, 2013; Duan &amp; Feng, 2021; Nie et al., 2026）が提案されているが、いずれも<span class="A">固定されたネットワーク上で価格を直接解く最適化手法であり、新規ユーザーや新たなつながりが加わるたびに再最適化が必要になる</span>。一方、集団公平性研究は集団間の価格・需要・余剰の差や価格分布の距離を制約する（Cohen et al., 2022; Kallus &amp; Zhou, 2021; Chen et al., 2023）が、SNS 上の個人レベルの不公平感は考慮していない。</p>
+  </section>
+
+  <section id="problem">
+    <div class="kicker">問題定式化</div>
+    <h2>隣接者の平均価格との差を非対称な需要ペナルティに入れ、保護属性間の平均価格差を制約する最適化問題を定式化した</h2>
+    <p>論文は、供給制約のない単一商品を独占的な小売業者がソーシャルネットワーク \(\mathcal{G} = (\mathcal{V}, \mathcal{E}, \mathbf{X}, \mathbf{S})\) 上の \(n\) 人の顧客に販売する市場を考える（3.1 節）。隣接行列を \(\mathbf{A} \in \mathbb{R}^{n \times n}\)（\(a_{ii} = 0\)）、顧客 \(v_i\) の \(m\) 次元の非保護属性を \(\mathbf{x}_i \in \mathbb{R}^m\)、2 値の保護属性を \(s_i \in \{0, 1\}\) とし、結合特徴量を \(\tilde{\mathbf{x}}_i \coloneq (\mathbf{x}_i, s_i)\) とする。顧客 \(v_i\) の支払意思額 \(u_i\) は特徴量に依存する既知の分布 \(F_{\tilde{\mathbf{x}}_i}(\cdot)\) に従い、価格 \(p_i\) に対する基本期待需要は \(d_i(p_i) = 1 - F_{\tilde{\mathbf{x}}_i}(p_i)\)（式 (1)）、限界費用は \(c &gt; 0\) とする。</p>
+    <p><strong>個人の不公平感と需要への影響（3.2 節）</strong>：隣接数 \(r_i = \sum_{j=1}^n a_{ij}\) が正の顧客は、隣接者の平均価格を参照価格として実現価格差 \(\Delta_i = p_i - \frac{1}{r_i}\sum_{j=1}^n a_{ij} p_j\)（孤立点 \(r_i = 0\) では \(\Delta_i = 0\)、式 (2)）を認識する。論文はプロスペクト理論の非対称性（不利な価格差のほうが有利な価格差より強く感じられる性質）を反映し、\(0 &lt; \alpha &lt; \beta\) の 2 つの感度パラメータと双曲線正接 \(\tanh\) を用いて不公平感 \(\eta_i(\mathbf{p}) \in [-1, 1]\) と調整後需要 \(\bar{d}_i(\mathbf{p})\) を定義した（式 (3)–(4)）。</p>
+    <div class="eq">
+      \[
+        \eta_i(\mathbf{p}) =
+        \begin{cases}
+          \tanh(\alpha \Delta_i) &amp; (\Delta_i \le 0) \\
+          \tanh(\beta \Delta_i) &amp; (\Delta_i &gt; 0)
+        \end{cases},
+        \qquad
+        \bar{d}_i(\mathbf{p}) = \bigl(1 - \eta_i(\mathbf{p})\bigr)\, d_i(p_i)
+      \]
+    </div>
+    <p>隣接者より高い価格（\(\Delta_i &gt; 0\)）では \(\eta_i &gt; 0\) となり需要が減少する一方、隣接者より安い価格（\(\Delta_i &lt; 0\)）では \(\eta_i &lt; 0\) となり好意的な感情を通じて需要が増加する。さらに<strong>集団レベルの価格公平性</strong>として、Kallus &amp; Zhou (2021) に倣い、保護属性 \(s_i \in \{0, 1\}\) の 2 集団の平均価格差を規制閾値 \(\tau \ge 0\) 以下に抑える制約を課す（Definition 2、式 (5)）。</p>
+    <p><strong>方策学習としての定式化（3.3 節）</strong>：規制上、保護属性 \(\mathbf{S}\) を価格決定の入力に直接使うことは通常許されないため、本論文は非保護属性 \(\mathbf{X}\) と隣接行列 \(\mathbf{A}\) から全顧客の価格 \(\mathbf{p} \in \mathbb{R}_+^n\) を出力するパラメータ付き方策 \(\rho_{\mathbf{w}}(\mathbf{X}, \mathbf{A})\) を学習する問題として定式化した（Definition 3、式 (6)）。これにより、更新後のネットワークにも同じ方策をそのまま適用できる。</p>
+    <div class="eq">
+      \[
+        \max_{\rho_{\mathbf{w}}(\cdot, \cdot)} \; \sum_{i=1}^n \bigl[(\rho_{\mathbf{w}}(\mathbf{X}, \mathbf{A}))_i - c\bigr]\,\bar{d}_i\bigl(\rho_{\mathbf{w}}(\mathbf{X}, \mathbf{A})\bigr)
+        \quad \text{s.t.} \quad
+        \left| \frac{1}{n_0}\sum_{i:\, s_i=0} (\rho_{\mathbf{w}}(\mathbf{X}, \mathbf{A}))_i - \frac{1}{n_1}\sum_{i:\, s_i=1} (\rho_{\mathbf{w}}(\mathbf{X}, \mathbf{A}))_i \right| \le \tau
+      \]
+    </div>
+
+    <div class="lab" id="lab" aria-label="不公平感関数と調整後需要・利益の対話図">
+      <div class="ctrl">
+        <div>
+          <span style="display:block;font-size:0.92rem;font-weight:600;margin-bottom:0.45rem;">感度パラメータ設定（5.1.1 節）</span>
+          <div class="preset-row">
+            <button type="button" class="preset-btn" id="pre-z" aria-pressed="true">Pokec-z（α=0.1, β=0.2）</button>
+            <button type="button" class="preset-btn" id="pre-n" aria-pressed="false">Pokec-n（α=0.2, β=0.4）</button>
+          </div>
+        </div>
+        <label>
+          <span class="row"><span>顧客 \(i\) の提示価格 \(p_i\)</span><output id="o-pi">150</output></span>
+          <input type="range" id="s-pi" min="85" max="240" step="1" value="150">
+          <span class="hint">限界費用 \(c = 80\)、線形需要の上限 \(g(\tilde{\mathbf{x}}_i) = 260\) の例で基本需要 \(d_i(p_i) = \max(0, 1 - p_i/260)\) を計算。</span>
+        </label>
+        <label>
+          <span class="row"><span>隣接者の平均価格 \(\bar{p}_{\mathcal{N}(i)}\)</span><output id="o-pnb">140</output></span>
+          <input type="range" id="s-pnb" min="85" max="240" step="1" value="140">
+          <span class="hint">\(p_i &gt; \bar{p}_{\mathcal{N}(i)}\) で \(\Delta_i &gt; 0\)（不利な差）、\(p_i &lt; \bar{p}_{\mathcal{N}(i)}\) で \(\Delta_i &lt; 0\)（有利な差）。</span>
+        </label>
+      </div>
+      <div class="lab-right">
+        <div class="lab-cards">
+          <div class="lcard" id="c-delta">
+            <span class="lt">価格差 \(\Delta_i\) と不公平感 \(\eta_i\)</span>
+            <span class="lv" id="v-delta">—</span>
+            <span class="ls" id="s-delta">—</span>
+          </div>
+          <div class="lcard" id="c-dem">
+            <span class="lt">需要 \(d_i \to \bar{d}_i\) と期待利益</span>
+            <span class="lv" id="v-dem">—</span>
+            <span class="ls" id="s-dem">—</span>
+          </div>
+        </div>
+        <svg class="lab-plot" id="lab-svg" viewBox="0 0 540 190" role="img" aria-label="価格差Delta_iに対する不公平感eta_iの非対称なtanh曲線と現在点の表示"></svg>
+      </div>
+      <p class="note">対話図（論文の式 (1)–(4) にもとづく厳密計算。線形需要 \(d_i(p_i) = \max(0, 1 - p_i/260)\)、\(c = 80\) は仕組み確認用の数値例）。\(\alpha &lt; \beta\) の非対称性により、同じ価格差 \(|\Delta_i|\) でも隣接者より高いとき（橙側）のほうが不公平感 \(\eta_i\) が急激に上がり、需要 \(\bar{d}_i = (1 - \eta_i)d_i\) と利益が大きく減る。</p>
+    </div>
+  </section>
+
+  <section id="method">
+    <div class="kicker">提案手法（FairPricing）</div>
+    <h2>FairPricing は GNN のノード表現から価格を出力し、敵対的デバイアスと価格正則化の併用で集団公平性を安定させる</h2>
+    <p>提案フレームワーク <strong>FairPricing</strong> は、GNN ベースの価格決定モジュール \(\rho_{\mathbf{w}} = \psi_P \circ \psi_G\) と、敵対的デバイアスモジュール \(\psi_A\)、および出力価格への正則化項 \(\mathcal{L}_{\textrm{reg}}\) の 3 要素から構成される（4 節、図 1）。</p>
+    <ul class="def">
+      <li><strong>価格決定モジュール（4.1 節）</strong>：\(K\) 層の GNN \(\psi_G(\mathbf{X}, \mathbf{A}; \mathbf{w}_G)\) が近傍集約を通じて各顧客の \(q\) 次元表現 \(\mathbf{h}_i^{(K)}\) を学習し、線形価格層 \(\psi_P\) がシグモイド関数 \(\sigma(\cdot)\) で価格 \(p_i = p_{\textrm{max}}\sigma(\mathbf{w}_P^\top \mathbf{h}_i^{(K)} + b_P) \in [0, p_{\textrm{max}}]\)（式 (8)）へ写す。\(\psi_G\) には GCN・GAT・GraphSAGE など任意の近傍集約型 GNN を採用できる。利益目的の損失は調整後需要を含む負の平均期待利益 \(\mathcal{L}_{\textrm{profit}} = -\frac{1}{n}\sum_{i=1}^n (p_i - c)\bar{d}_i(\mathbf{p})\)（式 (9)）であり、個人の不公平感ペナルティが勾配を通じて直接反映される。</li>
+      <li><strong>敵対的デバイアスモジュール（4.2 節）</strong>：保護属性 \(\mathbf{S}\) を入力から除いても、非保護属性 \(\mathbf{X}\) との相関やネットワーク構造上の集団パターンが GNN の集約で増幅され、ノード表現 \(\mathbf{h}_i^{(K)}\) に偏りが残る。そこで敵対的分類器 \(\psi_A(\mathbf{h}_i^{(K)}; \boldsymbol{\theta}_A)\) に保護属性 \(\hat{s}_i\) を予測させ、\(\psi_G\) は \(\psi_A\) の予測精度を下げるようミニマックスゲーム \(V(\psi_G, \psi_A)\)（式 (10)）を解く。論文の <strong>Proposition 1</strong>（付録 A で Jensen–Shannon ダイバージェンスを用いて証明）は、\(V(\psi_G, \psi_A)\) の大域最小解が \(f(\mathbf{h}^{(K)} \mid s = 1) = f(\mathbf{h}^{(K)} \mid s = 0)\) のときに限り達成され、そのとき任意の価格層 \(\psi_P\) に対して出力価格の条件付き分布も \(f_{\psi_P}(p \mid s = 1) = f_{\psi_P}(p \mid s = 0)\) と一致することを示す。</li>
+      <li><strong>価格正則化項と統合目的関数（4.3 節）</strong>：敵対的学習には不安定で収束しない恐れがあるため、集団公平性の規制違反を防ぐ目的で、出力価格の集団平均差そのものをペナルティ \(\mathcal{L}_{\textrm{reg}} = \left|\frac{1}{n_0}\sum_{i:s_i=0} p_i - \frac{1}{n_1}\sum_{i:s_i=1} p_i\right|\)（式 (12)）として加える。全体の学習目的は 2 つの重みハイパーパラメータ \(\lambda, \phi\) を用いた次式（式 (13)）となり、\(\mathbf{w} = \{\mathbf{w}_G, \mathbf{w}_P, b_P\}\) と \(\boldsymbol{\theta}_A\) を Adam で交互更新する。</li>
+    </ul>
+    <div class="eq">
+      \[
+        \min_{\mathbf{w}} \max_{\boldsymbol{\theta}_A} \; \mathcal{L}_{\textrm{profit}} + \lambda \mathcal{L}_{\textrm{reg}} - \phi \mathcal{L}_{\textrm{adv}},
+        \qquad
+        \mathcal{L}_{\textrm{adv}} = -\frac{1}{n}\sum_{i=1}^n \bigl[s_i \log(\hat{s}_i) + (1 - s_i)\log(1 - \hat{s}_i)\bigr]
+      \]
+    </div>
+    <figure>
+      <svg class="fig" viewBox="0 0 880 310" role="img" aria-label="FairPricingの全体構成を示す模式図。非保護属性Xと隣接行列Aを入力とするGNNがノード表現hを出力し、上側ブランチの線形価格層で価格pを生成して利益損失と価格正則化を計算し、下側ブランチの敵対的分類器で保護属性sを予測してデバイアスを行う。">
+        <defs>
+          <marker id="m-b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,1 L10,5 L0,9 z" fill="#1D4ED8"/></marker>
+          <marker id="m-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,1 L10,5 L0,9 z" fill="#C2410C"/></marker>
+          <marker id="m-k" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,1 L10,5 L0,9 z" fill="#16202E"/></marker>
+        </defs>
+        <!-- Input -->
+        <rect x="20" y="96" width="142" height="106" rx="11" fill="#F2F4F7" stroke="#5B6676" stroke-width="1.5"/>
+        <text x="91" y="126" text-anchor="middle" font-size="14" font-weight="700" fill="#16202E">入力グラフ</text>
+        <text x="91" y="152" text-anchor="middle" font-size="13.5" fill="#16202E">非保護属性 <tspan font-weight="700">X</tspan></text>
+        <text x="91" y="175" text-anchor="middle" font-size="13.5" fill="#16202E">隣接行列 <tspan font-weight="700">A</tspan></text>
+        <text x="91" y="194" text-anchor="middle" font-size="11.5" fill="#C2410C">（保護属性 S は除外）</text>
+
+        <!-- GNN -->
+        <rect x="198" y="96" width="150" height="106" rx="11" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.8"/>
+        <text x="273" y="126" text-anchor="middle" font-size="14.5" font-weight="700" fill="#1D4ED8">GNN モジュール ψ_G</text>
+        <text x="273" y="152" text-anchor="middle" font-size="13" fill="#16202E">GCN / GAT / SAGE</text>
+        <text x="273" y="176" text-anchor="middle" font-size="12.5" fill="#5B6676">k-hop 近傍を集約</text>
+        <text x="273" y="194" text-anchor="middle" font-size="13" font-weight="650" fill="#1D4ED8">表現 hᵢ⁽ᴷ⁾ ∈ ℝ^q</text>
+
+        <!-- Top branch: Pricing layer -->
+        <rect x="394" y="24" width="176" height="102" rx="11" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.6"/>
+        <text x="482" y="52" text-anchor="middle" font-size="14" font-weight="700" fill="#1D4ED8">線形価格層 ψ_P</text>
+        <text x="482" y="78" text-anchor="middle" font-size="13" fill="#16202E">pᵢ = pₘₐₓ σ(wₚᵀ hᵢ⁽ᴷ⁾ + bₚ)</text>
+        <text x="482" y="102" text-anchor="middle" font-size="12.5" fill="#5B6676">個別価格 p ∈ [0, pₘₐₓ]ⁿ</text>
+
+        <!-- Top right: Profit + Reg -->
+        <rect x="614" y="20" width="246" height="114" rx="11" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="1.6"/>
+        <text x="737" y="47" text-anchor="middle" font-size="14" font-weight="700" fill="#1D4ED8">利益目的 ＋ 価格正則化</text>
+        <text x="737" y="74" text-anchor="middle" font-size="13" fill="#16202E">L_profit：不公平感 ηᵢ 込みの利益</text>
+        <text x="737" y="98" text-anchor="middle" font-size="13" fill="#16202E">＋ λ L_reg：集団平均価格差 |p̄₀ − p̄₁|</text>
+        <text x="737" y="121" text-anchor="middle" font-size="12" fill="#5B6676">個人公平性と規制遵守を直接反映</text>
+
+        <!-- Bottom branch: Adversary -->
+        <rect x="394" y="172" width="176" height="102" rx="11" fill="#FCEBDF" stroke="#C2410C" stroke-width="1.6"/>
+        <text x="482" y="200" text-anchor="middle" font-size="14" font-weight="700" fill="#C2410C">敵対的分類器 ψ_A</text>
+        <text x="482" y="226" text-anchor="middle" font-size="13" fill="#16202E">表現 hᵢ⁽ᴷ⁾ から ŝᵢ を予測</text>
+        <text x="482" y="250" text-anchor="middle" font-size="12.5" fill="#C2410C">保護属性 sᵢ の漏えいを検出</text>
+
+        <!-- Bottom right: Adv objective -->
+        <rect x="614" y="172" width="246" height="102" rx="11" fill="#FFFFFF" stroke="#C2410C" stroke-width="1.6"/>
+        <text x="737" y="200" text-anchor="middle" font-size="14" font-weight="700" fill="#C2410C">敵対的デバイアス（−φ L_adv）</text>
+        <text x="737" y="226" text-anchor="middle" font-size="13" fill="#16202E">ψ_A は予測精度を最大化</text>
+        <text x="737" y="250" text-anchor="middle" font-size="13" fill="#16202E">ψ_G は属性非依存表現を学習</text>
+
+        <!-- Arrows -->
+        <path d="M163,149 L194,149" stroke="#16202E" stroke-width="2" fill="none" marker-end="url(#m-k)"/>
+        <path d="M349,130 L372,130 L372,75 L390,75" stroke="#1D4ED8" stroke-width="2" fill="none" marker-end="url(#m-b)"/>
+        <path d="M349,168 L372,168 L372,223 L390,223" stroke="#C2410C" stroke-width="2" fill="none" marker-end="url(#m-a)"/>
+        <path d="M571,75 L610,75" stroke="#1D4ED8" stroke-width="2" fill="none" marker-end="url(#m-b)"/>
+        <path d="M571,223 L610,223" stroke="#C2410C" stroke-width="2" fill="none" marker-end="url(#m-a)"/>
+
+        <text x="860" y="298" text-anchor="end" font-size="12" fill="#5B6676">模式図（論文 4 節および Figure 1 の構成を整理）</text>
+      </svg>
+      <figcaption>図1　FairPricing の枠組み（模式図）。入力グラフ \((\mathbf{X}, \mathbf{A})\) から GNN が学ぶノード表現 \(\mathbf{h}_i^{(K)}\) を価格層 \(\psi_P\) と敵対的分類器 \(\psi_A\) に分岐させ、利益・個人公平性・集団公平性を同時に最適化する。</figcaption>
+    </figure>
+  </section>
+
+  <section id="experiments">
+    <div class="kicker">実験結果（RQ1・RQ2）</div>
+    <h2>Pokec の 2 つの実 SNS ネットワークで全 GNN 版が高い利益と個人・集団公平性を両立し、中程度のネットワーク変化にも汎化した</h2>
+    <p>論文はスロバキアのオンライン SNS である Pokec の 2 地域から抽出した公開グラフデータ <strong>Pokec-z</strong>（67,796 ノード、882,765 エッジ）と <strong>Pokec-n</strong>（66,569 ノード、729,129 エッジ）を用いて評価した（5.1 節、論文 Table 3）。性別を保護属性 \(s_i\) とし、残りの属性から無作為に選んだ 10 項目を非保護属性 \(\mathbf{x}_i\) とする。支払意思額は線形需要（一様分布 \(U(0, g(\tilde{\mathbf{x}}_i))\)）と指数需要（\(\textrm{Exp}(g(\tilde{\mathbf{x}}_i))\)）の 2 つのシミュレーションモデルで与え、不公平感の感度と価格上限・費用は Pokec-z で \(\alpha = 0.1, \beta = 0.2, p_{\textrm{max}} = 400, c = 80\)、Pokec-n で \(\alpha = 0.2, \beta = 0.4, p_{\textrm{max}} = 350, c = 70\) と設定した（5.1.1 節、付録 B.2）。データを訓練・検証・テストに 8:1:1 で分割し、集団公平性の規制閾値を \(\tau = 0.5\) として 5 回実行の平均と標準誤差を報告している。</p>
+    <p><strong>収益性と公平性の比較（RQ1、表 1）</strong>：比較対象は一律価格の <strong>UniformPricing</strong>、ネットワーク構造を無視する <strong>FairPricing-MLP</strong>、および 3 種の GNN バックボーン（<strong>GCN</strong>・<strong>GAT</strong>・<strong>GraphSAGE</strong>）である。すべての FairPricing 系手法は UniformPricing（平均利益 5.89〜7.47）を大きく上回る利益を上げ、集団平均価格差 \(p_{\textrm{diff}}\) も規制閾値 \(\tau = 0.5\) 以下に収めた。</p>
+    <p>個人公平性の指標では GNN 版と MLP 版に大きな差があり、<span class="B">3 つの GNN 版は全条件で平均価格差 \(\Delta_{\textrm{AVG}}\) と不公平感 \(\eta_{\textrm{AVG}}\) が負</span>（\(\eta_{\textrm{AVG}} \in [-0.84, -0.52]\)）になり、顧客が平均して隣接者より有利な価格を受け取っていると感じる結果となった。対照的に、トポロジーを使わない <span class="A">FairPricing-MLP は \(\Delta_{\textrm{AVG}}\) が正（+5.19〜+19.47）</span>となり、\(\eta_{\textrm{AVG}}\) も −0.09〜−0.18 にとどまり、好意的な知覚による需要増を得られない分だけ利益も GNN 版より低くなった（5.2 節）。GNN 間では GCN が最も低い不公平感 \(\eta_{\textrm{AVG}}\)（−0.76〜−0.84）を示し、利益面では GraphSAGE や GAT が条件によって最高値を記録した。</p>
+
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead>
+          <tr>
+            <th rowspan="2">需要モデル</th>
+            <th rowspan="2">手法</th>
+            <th colspan="4" class="grp">Pokec-z</th>
+            <th colspan="4" class="grp">Pokec-n</th>
+          </tr>
+          <tr>
+            <th>\(\pi_{\textrm{AVG}}\) (↑)</th>
+            <th>\(p_{\textrm{diff}}\) (↓)</th>
+            <th>\(\Delta_{\textrm{AVG}}\) (↓)</th>
+            <th>\(\eta_{\textrm{AVG}}\) (↓)</th>
+            <th>\(\pi_{\textrm{AVG}}\) (↑)</th>
+            <th>\(p_{\textrm{diff}}\) (↓)</th>
+            <th>\(\Delta_{\textrm{AVG}}\) (↓)</th>
+            <th>\(\eta_{\textrm{AVG}}\) (↓)</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>線形</td>
+            <td>UniformPricing</td>
+            <td>5.90 (0.003)</td><td>0 (0)</td><td>0 (0)</td><td>0 (0)</td>
+            <td>5.89 (0.002)</td><td>0 (0)</td><td>0 (0)</td><td>0 (0)</td>
+          </tr>
+          <tr>
+            <td>線形</td>
+            <td>FairPricing-MLP</td>
+            <td>10.21 (0.06)</td><td>0.27 (0.08)</td><td class="A">9.06 (1.09)</td><td>−0.09 (0.02)</td>
+            <td>9.77 (0.01)</td><td>0.32 (0.09)</td><td class="A">19.47 (0.18)</td><td>−0.13 (0.004)</td>
+          </tr>
+          <tr>
+            <td>線形</td>
+            <td>FairPricing-GCN</td>
+            <td class="B">10.85 (0.01)</td><td class="B">0.16 (0.05)</td><td class="B">−45.64 (1.03)</td><td class="B">−0.76 (0.002)</td>
+            <td class="B">10.92 (0.01)</td><td class="B">0.14 (0.04)</td><td class="B">−31.84 (0.34)</td><td class="B">−0.80 (0.001)</td>
+          </tr>
+          <tr>
+            <td>線形</td>
+            <td>FairPricing-GAT</td>
+            <td class="B">11.38 (0.04)</td><td>0.37 (0.13)</td><td class="B">−15.14 (0.99)</td><td class="B">−0.57 (0.01)</td>
+            <td class="B">11.28 (0.12)</td><td>0.32 (0.08)</td><td class="B">−5.48 (0.88)</td><td class="B">−0.61 (0.03)</td>
+          </tr>
+          <tr>
+            <td>線形</td>
+            <td>FairPricing-GraphSAGE</td>
+            <td class="B">11.94 (0.03)</td><td>0.43 (0.16)</td><td class="B">−8.52 (0.33)</td><td class="B">−0.52 (0.01)</td>
+            <td class="B">11.65 (0.004)</td><td>0.18 (0.13)</td><td class="B">−2.59 (0.29)</td><td class="B">−0.58 (0.002)</td>
+          </tr>
+          <tr class="sep">
+            <td>指数</td>
+            <td>UniformPricing</td>
+            <td>7.47 (0.001)</td><td>0 (0)</td><td>0 (0)</td><td>0 (0)</td>
+            <td>7.35 (0.002)</td><td>0 (0)</td><td>0 (0)</td><td>0 (0)</td>
+          </tr>
+          <tr>
+            <td>指数</td>
+            <td>FairPricing-MLP</td>
+            <td>10.36 (0.07)</td><td>0.14 (0.06)</td><td class="A">5.19 (0.25)</td><td>−0.17 (0.01)</td>
+            <td>10.83 (0.01)</td><td>0.18 (0.06)</td><td class="A">12.49 (0.39)</td><td>−0.18 (0.003)</td>
+          </tr>
+          <tr>
+            <td>指数</td>
+            <td>FairPricing-GCN</td>
+            <td class="B">13.30 (0.01)</td><td>0.29 (0.09)</td><td class="B">−38.36 (0.11)</td><td class="B">−0.79 (0.001)</td>
+            <td class="B">13.44 (0.02)</td><td>0.20 (0.07)</td><td class="B">−28.33 (0.45)</td><td class="B">−0.84 (0.003)</td>
+          </tr>
+          <tr>
+            <td>指数</td>
+            <td>FairPricing-GAT</td>
+            <td class="B">13.33 (0.08)</td><td>0.23 (0.10)</td><td class="B">−20.63 (1.08)</td><td class="B">−0.77 (0.01)</td>
+            <td class="B">12.78 (0.41)</td><td>0.21 (0.08)</td><td class="B">−13.49 (1.81)</td><td class="B">−0.68 (0.06)</td>
+          </tr>
+          <tr>
+            <td>指数</td>
+            <td>FairPricing-GraphSAGE</td>
+            <td class="B">13.25 (0.01)</td><td>0.26 (0.05)</td><td class="B">−11.21 (0.27)</td><td class="B">−0.69 (0.002)</td>
+            <td class="B">13.54 (0.01)</td><td>0.26 (0.03)</td><td class="B">−5.17 (0.30)</td><td class="B">−0.73 (0.003)</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表1　線形需要・指数需要における FairPricing 各版と UniformPricing の収益性および公平性の比較（論文 Table 1 の記載値。括弧内は 5 回実行の標準誤差、集団公平性の閾値は \(\tau = 0.5\)）。</p>
+
+    <p><strong>ネットワーク変化への汎化性能（RQ2、5.3 節・付録 B.4）</strong>：新規顧客とエッジが追加された更新ネットワークに対して、訓練済み方策を再学習せずそのまま適用した場合（generalized policy）と、訓練・テスト結合ネットワーク上で新たに学習し直した場合（retrained policy）を比較した。Pokec-z・線形需要で FairPricing-GCN の訓練データ比率を 90% から 30% まで 10% 刻みで変えたところ、<span class="B">訓練比率 60% 以上では再学習方策の 99.5% を超える利益比率を維持し、\(p_{\textrm{diff}}\)・\(\Delta_{\textrm{AVG}}\)・\(\eta_{\textrm{AVG}}\) のいずれも再学習方策との間に統計的有意差がなかった</span>。訓練比率が 60% 未満になると再学習方策との \(p_{\textrm{diff}}\) の差が徐々に広がり、\(\Delta_{\textrm{AVG}}\) は統計的に同水準を保つ一方で \(\eta_{\textrm{AVG}}\) がわずかに高くなる。<span class="A">30% では規制閾値 \(\tau = 0.5\) を満たせず \(\Delta_{\textrm{AVG}}\)・\(\eta_{\textrm{AVG}}\) も有意に悪化</span>するものの、利益比率は 30% でも 0.97 を上回った（論文 Figure 2・Figure 5 の本文記述）。この結果から、中程度のネットワーク更新であれば従来の最適化手法のように都度解き直す必要がないことが示された。</p>
+  </section>
+
+  <section id="analysis">
+    <div class="kicker">アブレーションと事後分析（RQ3・RQ4）</div>
+    <h2>敵対的デバイアスと価格正則化の併用が集団差別を最小化し、GNN は隣接数の多い顧客に高値を付けて全体の不公平感を下げる</h2>
+    <p><strong>構成要素のアブレーションと感度分析（RQ3、5.4 節・表 2）</strong>：FairPricing-GCN（線形需要）から敵対的デバイアスを除いた <strong>w/o Adv</strong>、価格正則化を除いた <strong>w/o Reg</strong>、両方を除いた <strong>w/o Adv+Reg</strong> を比較した。両方を除くと集団価格差 \(p_{\textrm{diff}}\) は Pokec-z で <span class="A">5.80</span>、Pokec-n で <span class="A">1.65</span> まで悪化する。価格正則化だけを残した w/o Adv は直接 \(p_{\textrm{diff}}\) にペナルティを課すため閾値 0.5 を下回る（0.34、0.25）が、敵対的デバイアスだけの w/o Reg では 3.41、1.03 と閾値を満たせない。両者を組み合わせた <span class="B">FairPricing は w/o Adv と同等の利益（10.85・10.92）を保ったまま \(p_{\textrm{diff}}\) をさらに 0.16・0.14 まで下げた</span>。</p>
+    <p>また、Pokec-z・線形需要でグリッドサーチにより選ばれた \(\lambda = 0.1, \phi = 0.01\) を基準に片方ずつ変化させた感度分析（論文 Figure 3）では、\(\lambda\) を増やすと利益 \(\pi_{\textrm{AVG}}\) は一貫して下がる一方、\(p_{\textrm{diff}}\) は \(\lambda = 0.01\)（0.5 を大きく超過）から急減して \(\lambda \in [0.1, 0.2]\) 付近で最小になり、さらに大きくするとわずかに上昇する。\(\phi\) は 1 を超えるまで利益の低下が小さく、\(\phi \in [0.01, 0.1]\) 付近で \(p_{\textrm{diff}}\) が低い水準に達し、より大きい \(\phi\) では揺らぎながら \(\phi = 10\) でさらに低下する。</p>
+
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead>
+          <tr>
+            <th>データセット</th>
+            <th>手法（GCN・線形需要）</th>
+            <th>\(\pi_{\textrm{AVG}}\) (↑)</th>
+            <th>\(p_{\textrm{diff}}\) (↓)</th>
+            <th>\(\Delta_{\textrm{AVG}}\) (↓)</th>
+            <th>\(\eta_{\textrm{AVG}}\) (↓)</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Pokec-z</td>
+            <td>FairPricing（完全版）</td>
+            <td>10.85 (0.01)</td><td class="B">0.16 (0.05)</td><td>−45.64 (1.03)</td><td>−0.76 (0.002)</td>
+          </tr>
+          <tr>
+            <td>Pokec-z</td>
+            <td>w/o Adv（敵対的デバイアスなし）</td>
+            <td>10.85 (0.01)</td><td>0.34 (0.04)</td><td>−45.88 (0.71)</td><td>−0.76 (0.002)</td>
+          </tr>
+          <tr>
+            <td>Pokec-z</td>
+            <td>w/o Reg（価格正則化なし）</td>
+            <td>10.81 (0.01)</td><td class="A">3.41 (0.20)</td><td>−44.19 (0.65)</td><td>−0.78 (0.004)</td>
+          </tr>
+          <tr>
+            <td>Pokec-z</td>
+            <td>w/o Adv+Reg（両方なし）</td>
+            <td>11.08 (0.01)</td><td class="A">5.80 (0.26)</td><td>−50.27 (0.75)</td><td>−0.78 (0.003)</td>
+          </tr>
+          <tr class="sep">
+            <td>Pokec-n</td>
+            <td>FairPricing（完全版）</td>
+            <td>10.92 (0.01)</td><td class="B">0.14 (0.04)</td><td>−31.84 (0.34)</td><td>−0.80 (0.001)</td>
+          </tr>
+          <tr>
+            <td>Pokec-n</td>
+            <td>w/o Adv（敵対的デバイアスなし）</td>
+            <td>10.93 (0.01)</td><td>0.25 (0.07)</td><td>−32.47 (0.37)</td><td>−0.80 (0.001)</td>
+          </tr>
+          <tr>
+            <td>Pokec-n</td>
+            <td>w/o Reg（価格正則化なし）</td>
+            <td>10.89 (0.01)</td><td class="A">1.03 (0.10)</td><td>−30.62 (0.55)</td><td>−0.79 (0.002)</td>
+          </tr>
+          <tr>
+            <td>Pokec-n</td>
+            <td>w/o Adv+Reg（両方なし）</td>
+            <td>11.04 (0.02)</td><td class="A">1.65 (0.12)</td><td>−34.71 (0.31)</td><td>−0.80 (0.001)</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表2　FairPricing-GCN における敵対的デバイアスと価格正則化のアブレーション結果（論文 Table 2 の記載値。線形需要、括弧内は標準誤差）。</p>
+
+    <p><strong>隣接数と価格の事後分析（RQ4、5.5 節・図 2）</strong>：なぜ GNN 版だけが個人の不公平感 \(\Delta_{\textrm{AVG}}, \eta_{\textrm{AVG}}\) を大きく負にできたのかを調べるため、Pokec-z・線形需要の顧客を隣接数 \(r_i\) の十分位（10 区分）に分けて平均提示価格を比較した（論文 Figure 4）。その結果、GCN・GAT・GraphSAGE の 3 種はいずれも<span class="B">隣接数 \(r_i\) の十分位が上がるにつれて平均提示価格が一貫して上昇する</span>パターンを学習していた。一方、UniformPricing は全区分で一律であり、FairPricing-MLP は逆に隣接数の低い区分に高い平均価格を割り当てていた。</p>
+    <p>隣接数の多いハブ顧客に高めの価格を割り当てると、その顧客とつながる多数の周辺顧客にとって参照価格（隣接者の平均価格）が引き上がり、周辺顧客の価格差 \(\Delta_j\) が負になりやすくなる。結果としてネットワーク全体の広い範囲で好意的な公平性知覚が生まれ、需要増と平均利益の向上につながるという実務上の示唆が得られる。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 860 270" role="img" aria-label="GNN版FairPricingが学習した価格づけの仕組みを示す模式図。左側のFairPricing-MLPはネットワーク構造を見ないため隣接数の多いハブと周辺の関係を活かせないが、右側のGNN版は隣接数の多いハブ顧客に高い価格を割り当てることで周囲の多数の顧客の価格差Delta_jを負にし、全体の不公平感を下げる。">
+        <!-- Left panel: MLP -->
+        <rect x="20" y="20" width="395" height="218" rx="12" fill="#FCEBDF" stroke="#C2410C" stroke-width="1.5"/>
+        <text x="217" y="47" text-anchor="middle" font-size="14.5" font-weight="700" fill="#C2410C">FairPricing-MLP（トポロジーなし）</text>
+        <!-- Star graph left -->
+        <line x1="217" y1="126" x2="127" y2="92" stroke="#5B6676" stroke-width="1.6"/>
+        <line x1="217" y1="126" x2="127" y2="160" stroke="#5B6676" stroke-width="1.6"/>
+        <line x1="217" y1="126" x2="307" y2="92" stroke="#5B6676" stroke-width="1.6"/>
+        <line x1="217" y1="126" x2="307" y2="160" stroke="#5B6676" stroke-width="1.6"/>
+        <circle cx="217" cy="126" r="22" fill="#FFFFFF" stroke="#5B6676" stroke-width="2"/>
+        <text x="217" y="131" text-anchor="middle" font-size="12.5" font-weight="700" fill="#16202E">ハブ</text>
+        <circle cx="127" cy="92" r="16" fill="#C2410C"/><text x="127" y="96" text-anchor="middle" font-size="11.5" font-weight="700" fill="#fff">高</text>
+        <circle cx="127" cy="160" r="16" fill="#C2410C"/><text x="127" y="164" text-anchor="middle" font-size="11.5" font-weight="700" fill="#fff">高</text>
+        <circle cx="307" cy="92" r="16" fill="#C2410C"/><text x="307" y="96" text-anchor="middle" font-size="11.5" font-weight="700" fill="#fff">高</text>
+        <circle cx="307" cy="160" r="16" fill="#C2410C"/><text x="307" y="164" text-anchor="middle" font-size="11.5" font-weight="700" fill="#fff">高</text>
+        <text x="217" y="196" text-anchor="middle" font-size="13" fill="#16202E">低次数層に高い平均価格を割り当て</text>
+        <text x="217" y="220" text-anchor="middle" font-size="13.5" font-weight="700" fill="#C2410C">周辺顧客で Δ_AVG ＞ 0（不公平感が悪化）</text>
+
+        <!-- Right panel: GNN -->
+        <rect x="445" y="20" width="395" height="218" rx="12" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.6"/>
+        <text x="642" y="47" text-anchor="middle" font-size="14.5" font-weight="700" fill="#1D4ED8">FairPricing-GNN（GCN / GAT / GraphSAGE）</text>
+        <!-- Star graph right -->
+        <line x1="642" y1="126" x2="552" y2="92" stroke="#1D4ED8" stroke-width="1.8"/>
+        <line x1="642" y1="126" x2="552" y2="160" stroke="#1D4ED8" stroke-width="1.8"/>
+        <line x1="642" y1="126" x2="732" y2="92" stroke="#1D4ED8" stroke-width="1.8"/>
+        <line x1="642" y1="126" x2="732" y2="160" stroke="#1D4ED8" stroke-width="1.8"/>
+        <circle cx="642" cy="126" r="24" fill="#1D4ED8"/>
+        <text x="642" y="123" text-anchor="middle" font-size="12" font-weight="700" fill="#fff">高次数</text>
+        <text x="642" y="138" text-anchor="middle" font-size="11.5" font-weight="700" fill="#fff">高価格</text>
+        <circle cx="552" cy="92" r="16" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="2"/><text x="552" y="96" text-anchor="middle" font-size="11" font-weight="700" fill="#1D4ED8">Δ&lt;0</text>
+        <circle cx="552" cy="160" r="16" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="2"/><text x="552" y="164" text-anchor="middle" font-size="11" font-weight="700" fill="#1D4ED8">Δ&lt;0</text>
+        <circle cx="732" cy="92" r="16" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="2"/><text x="732" y="96" text-anchor="middle" font-size="11" font-weight="700" fill="#1D4ED8">Δ&lt;0</text>
+        <circle cx="732" cy="160" r="16" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="2"/><text x="732" y="164" text-anchor="middle" font-size="11" font-weight="700" fill="#1D4ED8">Δ&lt;0</text>
+        <text x="642" y="196" text-anchor="middle" font-size="13" fill="#16202E">隣接数の多い顧客ほど高い平均価格を割り当て</text>
+        <text x="642" y="220" text-anchor="middle" font-size="13.5" font-weight="700" fill="#1D4ED8">多数の周辺顧客が Δⱼ ＜ 0 となり全体の η_AVG が大幅低下</text>
+
+        <text x="840" y="258" text-anchor="end" font-size="12" fill="#5B6676">模式図（論文 5.5 節および Figure 4 の事後分析の知見を整理）</text>
+      </svg>
+      <figcaption>図2　GNN 版 FairPricing が学習した次数に応じた価格パターンの仕組み（模式図）。隣接数の多い顧客に高めの価格を設定することで、周囲の多数の顧客に負の価格差 \(\Delta_j &lt; 0\) をもたらし、全体の個人公平性知覚を改善し、需要を高める。</figcaption>
+    </figure>
+  </section>
+
+  <section id="position">
+    <div class="kicker">価格最適化の研究の中での位置づけ</div>
+    <h2>SNS 上の個別価格に個人・集団の二重の公平性とネットワーク変化への汎化を持ち込んだ</h2>
+    <ul class="def">
+      <li><strong>系統</strong>：個別価格・オフ方策の中でも、顧客特徴量とソーシャルネットワーク構造の両方を入力にして個人公平性知覚と集団公平性規制を同時に最適化し、更新後ネットワークへ汎化する GNN ベースの方策学習を提案した研究。</li>
+      <li><strong>主な前提と限界</strong>：独占的な単一商品の無制限供給市場を前提とし、顧客ごとの支払意思額分布 \(F_{\tilde{\mathbf{x}}_i}(\cdot)\) と不公平感度パラメータ \(\alpha, \beta\) が売り手に既知であると仮定している（3.1–3.2 節）。また、Pokec-z・Pokec-n の実 SNS グラフを用いているものの、需要モデルと価格反応は合成関数 \(g(\tilde{\mathbf{x}}_i)\) によるシミュレーション設定である（5.1.1 節、付録 B.2）。さらに、ネットワーク変化が大きい場合（訓練比率 30%）には再学習なしでは集団公平性閾値 \(\tau = 0.5\) を満たせなくなる（5.3 節）。</li>
+      <li><strong>論文が挙げる今後の課題（6 節）</strong>：複数の小売業者が競合する市場への拡張、および消費者余剰や社会厚生など、より広い社会的目標を捉える別の集団公平性指標の検討。</li>
+    </ul>
+    <p>（解説者の注）文献リストの系統「個別価格・オフ方策」には、保護属性グループ間の価格・需要・余剰差を扱う Kallus &amp; Zhou（2021）や Cohen et al.（2022）、SNS 上の交流からの選好学習と買い手操作をゲーム理論で扱う Lin, Duan &amp; Huang（2024）などが並ぶ。本論文は Kallus &amp; Zhou（2021）の集団平均価格差の基準と SNS 上の参照価格ペナルティを 1 つの枠組みに統合し、GNN による方策学習でネットワーク更新への汎化を与えた点に特徴がある。</p>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@misc{chen2025personalized,
+  title         = {Personalized Pricing in Social Networks with Individual and Group Fairness Considerations},
+  author        = {Chen, Zeyu and Chen, Bintong and Qian, Wei and Huang, Jing},
+  year          = {2025},
+  eprint        = {2512.11252},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.CY},
+  url           = {https://arxiv.org/abs/2512.11252}
+}</pre>
+    </div>
+    <p class="src">本文の要約と数値は arXiv:2512.11252v1（2025 年 12 月 12 日公開）の LaTeX 原稿にもとづく。arXiv の非排他的配布ライセンスのため論文中の図は転載せず、模式図と記載値のみで構成した。なお論文 5.1.3 節によれば実装コードは査読後に公開予定とされている。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、論文を読んでまとめた非公式の解説です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+
+// ---------- interactive unfairness perception & demand lab (Eqs. 1-4) ----------
+(function () {
+  var sPi = document.getElementById('s-pi');
+  var sPnb = document.getElementById('s-pnb');
+  var preZ = document.getElementById('pre-z');
+  var preN = document.getElementById('pre-n');
+  var svg = document.getElementById('lab-svg');
+  if (!sPi || !svg) return;
+
+  var oPi = document.getElementById('o-pi');
+  var oPnb = document.getElementById('o-pnb');
+  var cDelta = document.getElementById('c-delta');
+  var vDelta = document.getElementById('v-delta');
+  var sDelta = document.getElementById('s-delta');
+  var cDem = document.getElementById('c-dem');
+  var vDem = document.getElementById('v-dem');
+  var sDem = document.getElementById('s-dem');
+
+  var alpha = 0.1, beta = 0.2;
+  var COST = 80, GMAX = 260;
+
+  function etaOf(delta, a, b) {
+    return Math.tanh((delta <= 0 ? a : b) * delta);
+  }
+
+  function renderPlot(delta, eta) {
+    var NS = 'http://www.w3.org/2000/svg';
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+    function E(tag, attrs) {
+      var e = document.createElementNS(NS, tag);
+      for (var k in attrs) e.setAttribute(k, attrs[k]);
+      svg.appendChild(e);
+      return e;
+    }
+    var x0 = 56, x1 = 516, y0 = 22, y1 = 152;
+    var cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+    var span = 30; // Delta range [-30, +30]
+    function sx(d) { return cx + (Math.max(-span, Math.min(span, d)) / span) * ((x1 - x0) / 2); }
+    function sy(v) { return cy - v * ((y1 - y0) / 2); }
+
+    // Shaded regions: left blue (favorable), right orange (unfair)
+    E('rect', { x: x0, y: cy, width: cx - x0, height: y1 - cy, fill: '#E7EEFC', opacity: '0.55' });
+    E('rect', { x: cx, y: y0, width: x1 - cx, height: cy - y0, fill: '#FCEBDF', opacity: '0.55' });
+
+    // Grid & axes
+    [-1, 0, 1].forEach(function (v) {
+      var y = sy(v);
+      E('line', { x1: x0, y1: y, x2: x1, y2: y, stroke: v === 0 ? '#5B6676' : '#D9DEE6', 'stroke-width': v === 0 ? 1.2 : 1, 'stroke-dasharray': v === 0 ? '' : '4 4' });
+      var t = E('text', { x: x0 - 8, y: y + 4, 'text-anchor': 'end', 'font-size': 11.5, fill: '#5B6676' });
+      t.textContent = v > 0 ? '+1' : (v < 0 ? '−1' : '0');
+    });
+    E('line', { x1: cx, y1: y0, x2: cx, y2: y1, stroke: '#5B6676', 'stroke-width': 1.2 });
+    [-30, -15, 0, 15, 30].forEach(function (d) {
+      var x = sx(d);
+      var t = E('text', { x: x, y: y1 + 16, 'text-anchor': 'middle', 'font-size': 11.5, fill: '#5B6676' });
+      t.textContent = d > 0 ? '+' + d : (d < 0 ? '−' + Math.abs(d) : '0');
+    });
+
+    // Asymmetric tanh curve: left blue, right orange
+    var ptsL = [], ptsR = [];
+    for (var d = -span; d <= 0; d += 0.5) ptsL.push(sx(d).toFixed(1) + ',' + sy(etaOf(d, alpha, beta)).toFixed(1));
+    for (var d2 = 0; d2 <= span; d2 += 0.5) ptsR.push(sx(d2).toFixed(1) + ',' + sy(etaOf(d2, alpha, beta)).toFixed(1));
+    E('polyline', { points: ptsL.join(' '), fill: 'none', stroke: '#1D4ED8', 'stroke-width': 2.6 });
+    E('polyline', { points: ptsR.join(' '), fill: 'none', stroke: '#C2410C', 'stroke-width': 2.6 });
+
+    // Labels (placed in the two curve-free quadrants to prevent any overlap)
+    var tL = E('text', { x: x0 + 10, y: cy - 12, 'font-size': 11.5, 'font-weight': 600, fill: '#1D4ED8' });
+    tL.textContent = '有利（α=' + alpha.toFixed(1) + '）→ 需要増';
+    var tR = E('text', { x: x1 - 10, y: cy + 22, 'text-anchor': 'end', 'font-size': 11.5, 'font-weight': 600, fill: '#C2410C' });
+    tR.textContent = '不利（β=' + beta.toFixed(1) + '）→ 不公平感急増';
+    var tAx = E('text', { x: cx, y: 184, 'text-anchor': 'middle', 'font-size': 11.5, fill: '#5B6676' });
+    tAx.textContent = '隣接平均との価格差 Δᵢ（表示範囲 −30 〜 +30）';
+    var tY = E('text', { x: 14, y: cy + 4, 'font-size': 12, 'font-weight': 600, fill: '#16202E' });
+    tY.textContent = 'ηᵢ';
+
+    // Current point
+    var px = sx(delta), py = sy(eta);
+    var col = delta > 0 ? '#C2410C' : (delta < 0 ? '#1D4ED8' : '#16202E');
+    E('line', { x1: px, y1: cy, x2: px, y2: py, stroke: col, 'stroke-width': 1.4, 'stroke-dasharray': '3 3' });
+    E('circle', { cx: px, cy: py, r: 6, fill: col, stroke: '#FFFFFF', 'stroke-width': 2 });
+  }
+
+  function update() {
+    var pi = parseFloat(sPi.value);
+    var pnb = parseFloat(sPnb.value);
+    var delta = pi - pnb;
+    var eta = etaOf(delta, alpha, beta);
+    var dBase = Math.max(0, 1 - pi / GMAX);
+    var dAdj = (1 - eta) * dBase;
+    var profBase = (pi - COST) * dBase;
+    var profAdj = (pi - COST) * dAdj;
+
+    oPi.textContent = pi.toFixed(0);
+    oPnb.textContent = pnb.toFixed(0);
+
+    var signD = delta > 0 ? '+' + delta.toFixed(0) : (delta < 0 ? '−' + Math.abs(delta).toFixed(0) : '0');
+    var signE = eta > 0 ? '+' + eta.toFixed(3) : (eta < 0 ? '−' + Math.abs(eta).toFixed(3) : '0.000');
+
+    cDelta.className = 'lcard ' + (delta > 0 ? 'bad' : (delta < 0 ? 'ok' : ''));
+    vDelta.textContent = 'Δᵢ = ' + signD + ' · ηᵢ = ' + signE;
+    sDelta.textContent = delta > 0
+      ? '隣接平均より高く、感度 β=' + beta.toFixed(1) + ' で不公平感が生じる。'
+      : (delta < 0
+        ? '隣接平均より安く、感度 α=' + alpha.toFixed(1) + ' で好意的な知覚が生じる。'
+        : '隣接平均と同じ価格のため知覚は中立（ηᵢ = 0）。');
+
+    cDem.className = 'lcard ' + (delta > 0 ? 'bad' : (delta < 0 ? 'ok' : ''));
+    vDem.textContent = dBase.toFixed(3) + ' → ' + dAdj.toFixed(3) + '（利益 ' + profAdj.toFixed(1) + '）';
+    sDem.textContent = '基本期待利益 ' + profBase.toFixed(1) + ' に対し、需要係数は (1 − ηᵢ) = ' + (1 - eta).toFixed(2) + ' 倍。';
+
+    renderPlot(delta, eta);
+  }
+
+  preZ.addEventListener('click', function () {
+    alpha = 0.1; beta = 0.2;
+    preZ.setAttribute('aria-pressed', 'true');
+    preN.setAttribute('aria-pressed', 'false');
+    update();
+  });
+  preN.addEventListener('click', function () {
+    alpha = 0.2; beta = 0.4;
+    preZ.setAttribute('aria-pressed', 'false');
+    preN.setAttribute('aria-pressed', 'true');
+    update();
+  });
+  sPi.addEventListener('input', update);
+  sPnb.addEventListener('input', update);
+  update();
+})();
+</script>
+</body>
+</html>

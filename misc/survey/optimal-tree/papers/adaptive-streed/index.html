@@ -1,0 +1,755 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Adaptive STreeD：適応的な特徴量・標本削減による最適分類木のスケーリング（論文解説）</title>
+<meta name="description" content="Scaling Optimal Classification Trees via Adaptive Feature and Sample Reduction（J. Tu, W. Fan, arXiv:2609.05826）の非公式の解説。STreeD を土台に、固定候補特徴量への射影で生じる重複レコードを無損失に重み付き集約する Weighted STreeD と、候補集合を反復更新する Adaptive STreeD の理論と 5 データでの実験結果をまとめる。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE — Japanese-only unofficial explainer (optimal decision tree survey)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Section: kicker label -> one-sentence claim (h2) -> short prose -> one figure.
+   Colour : two semantic accents only, used consistently in text, maths, figures and the teaser.
+            --a  (orange) = full-feature unaggregated DP search (standard STreeD / DL8.5),
+                            high-dimensional binary features p and raw n records, time/memory limits
+            --b  (blue)   = joint feature- and sample-space reduction (Weighted STreeD lossless
+                            weighted aggregation n -> u_S, Adaptive STreeD bounded capacity K),
+                            speedups and extended feasible depth range
+   Lang   : Japanese only (unofficial explainer of someone else's paper). data-lang="ja" is fixed;
+            it stays only because ../../../assets/teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(1.85rem, 4.3vw, 2.95rem); font-weight: 650; line-height: 1.12; letter-spacing: -0.022em; max-width: 26ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.2rem; line-height: 1.65; max-width: 40rem; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-ja); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.25rem/1.25 var(--font-ja); }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-ja); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 24em; }
+h2, .lead, .subtitle, .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.55rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+
+/* ---------- self-drawn inline SVG ---------- */
+svg.fig { display: block; width: 100%; max-width: 58rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+
+/* ---------- interactive figure ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: minmax(15rem, 19rem) 1fr; gap: 1.6rem; background: var(--paper); }
+.ctrl { display: flex; flex-direction: column; gap: 1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl select { font: 500 0.9rem var(--font-ja); padding: 0.4rem 0.55rem; border: 1px solid var(--hair); border-radius: 8px; background: #fff; color: var(--ink); }
+.kv { display: grid; grid-template-columns: 1fr auto; gap: 0.36rem 0.8rem; font-size: 0.88rem; padding-top: 0.3rem; border-top: 1px solid var(--hair); }
+.kv span { color: var(--muted); }
+.kv output { font: 600 0.9rem var(--font-mono); color: var(--ink); text-align: right; }
+.kv output.B { color: var(--b); }
+.kv output.A { color: var(--a); }
+.lab svg { width: 100%; height: auto; display: block; }
+.note { font-size: 0.86rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- tables ---------- */
+.tblwrap { max-width: var(--wide); overflow-x: auto; }
+table.tbl { border-collapse: collapse; font-size: 0.88rem; width: 100%; max-width: var(--wide); }
+table.tbl th, table.tbl td { padding: 0.45rem 0.5rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; white-space: nowrap; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl td.A, table.tbl th.A { color: var(--a); font-weight: 600; }
+table.tbl td.B, table.tbl th.B { color: var(--b); font-weight: 600; }
+table.tbl tr.hl td { background: #F8FAFF; font-weight: 600; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; font-family: var(--font-ja); }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .lab { grid-template-columns: 1fr; padding: 1rem; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← 最適決定木 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">arXiv:2609.05826 · 2026</div>
+  <h1>Scaling Optimal Classification Trees via Adaptive Feature and Sample Reduction</h1>
+  <p class="subtitle">適応的な特徴量・標本削減による最適分類木のスケーリング</p>
+
+  <ul class="authors">
+    <li><b>Jiancheng Tu</b><span>Department of Computing, The Hong Kong Polytechnic University</span></li>
+    <li><b>Wenqi Fan</b><span>Department of Computing / Department of Management and Marketing, The Hong Kong Polytechnic University</span></li>
+  </ul>
+
+  <p class="lead">動的計画法による最適分類木（STreeD など）は浅い木で有効だが、二値化後の特徴量数 \(p\) や訓練データ数 \(n\) が増えると<span class="A">状態数と標本スキャンの負荷が急増し、深い木では時間やメモリの制限で解けなくなる</span>。本論文は固定候補特徴量への射影で生じる重複レコードを重み付き代表点へ無損失に集約する <span class="B">Weighted STreeD</span> と、上限 \(K\) の候補集合を反復更新しながら重み付き表現を再構築して解く <span class="B">Adaptive STreeD</span> を提案する。5 つの二値化公開データでの実験では、Weighted STreeD が標準 STreeD より最大 121.41 倍速く、Adaptive STreeD は深さ 2〜4 の計算時間を短縮しつつ全特徴量手法が時間やメモリの制限を受ける深さ 5〜7 でも実行可能な木を返した。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://arxiv.org/abs/2609.05826">arXiv</a>
+    <a class="btn" href="https://github.com/Tommytutu/AdaptiveSTreeD">Code</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。全特徴量と全標本を走査する動的計画法の負荷、深さ4で中央値607.11秒に達し深さ5以上で解けなくなる問題、候補特徴量の制限と射影後の無損失重み付き集約による反復更新、5データでの実行時間短縮と最大121.41倍の高速化結果、まとめとタイトルカードの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">最大 121.41 倍の高速化</span><span class="d">固定候補特徴量での比較（150 設定）で Weighted STreeD は 100/150 設定で標準 STreeD より速く、算術平均 8.20 倍、最大 121.41 倍（Transactions）の高速化を達成した。訓練誤分類数は 138/150 で一致し、残り 12 件はいずれも時間制限下で Weighted STreeD がより良い暫定解を得た。</span></li>
+    <li><span class="k">深さ 4 で 34.02 倍・深さ 5〜7 も全試行で解を返却</span><span class="d">600 秒制限の全体比較で Adaptive STreeD の実行時間中央値は深さ 2〜4 で 5.38・12.70・17.84 秒（全特徴量 STreeD は 7.19・98.48・607.11 秒）。全特徴量 STreeD が実行可能解を返せない深さ 5〜7 でも各 25/25 試行で実行可能な木を返した。</span></li>
+    <li><span class="k">固定候補の厳密性と条件付き近似保証</span><span class="d">Weighted STreeD は分離可能タスクと情報保存条件のもとで固定候補問題を無損失に保ち、Adaptive STreeD は内側解の最適性と支持被覆確率の下界から期待近似比の下界を示す。一方、全特徴量空間に対する最適性は保証しない。</span></li>
+  </ul>
+
+  <section id="problem">
+    <div class="kicker">背景と課題</div>
+    <h2>二値化で特徴量数と標本数が増えると動的計画法の状態数と標本スキャンが膨らみ深い最適木が解けなくなる</h2>
+    <p>信用スコアリング、医療予測、刑事司法などの重要な意思決定では、根から葉までの短い規則で予測を説明できる浅い分類木が広く使われる。CART や C4.5 のような貪欲法は高速だが局所的な分岐選択が最良の木につながるとは限らないため、木全体を同時に最適化する最適分類木の研究が進んできた。なかでも <a href="../streed/">STreeD</a> は、目的関数や制約が部分木ごとに独立に分解できる分離可能（separable）なタスクに対して動的計画法とキャッシュで厳密解を求める汎用的な枠組みである。</p>
+    <p>しかし STreeD の計算コストは二値化後の候補特徴量数 \(q = |S|\) と訓練データ数 \(n\) に強く依存する。連続特徴量を分位点ビンなどで二値化すると特徴量数 \(p\) は数百次元になり、深さ上限 \(D\)、内部ノード数上限 \(M\) の探索では長さ \(\ell\) 以下の経路状態の保守的な上界が次の式で増大する（論文 Eq. 2）。</p>
+    <div class="eq">\[ H_D(q) = \sum_{\ell=0}^{\min\{D, q\}} \binom{q}{\ell} 2^\ell = O\bigl((2q)^D\bigr) \]</div>
+    <p>さらに各状態 \((A, d, m)\) ではノードに到達した標本集合 \(A\)（件数 \(n_A = |A|\)）を走査してクラス集計や分岐評価を行うため、直接走査モデルでの計算時間とビットセットのキャッシュ空間は標本数と特徴量数の両方に比例して大きくなる（論文 Proposition 1）。</p>
+    <div class="eq">\[ \begin{aligned} T_{\mathrm{STreeD}} &= O\!\left(\sum_{(A,d,m)\in\mathcal{A}_{D,M}(S)} \bigl[(|\mathcal{K}|+q)n_A + qm\bigr]\right), \\ \mathrm{Space}_{\mathrm{STreeD}} &= O\!\left(|\mathcal{A}_{D,M}(S)|\left(\frac{n}{b}+1\right)\right) \end{aligned} \]</div>
+    <p>ここで \(\mathcal{K}\) はクラス集合、\(b\) はマシンワードのビット幅である。<span class="A">特徴量数が多いほど状態数と分岐評価が増え、標本数が多いほど各状態の走査とビットセット長が重くなる</span>という二重の負荷が、深い木や大規模データでの厳密探索を阻んでいる。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 880 286" role="img" aria-label="全特徴量pと全標本nのまま解く従来の動的計画法の負荷と、候補特徴量をq個以下へ制限して射影することで重複レコードが生まれ重み付き代表点u_S個へ圧縮される連携構造を示す模式図。">
+        <text x="20" y="26" font-size="14.5" font-weight="650" fill="#16202E">特徴量削減と標本集約の連携構造（模式図）</text>
+
+        <!-- Top: Standard full-feature DP (orange) -->
+        <rect x="20" y="46" width="840" height="94" rx="12" fill="#FCEBDF" stroke="#C2410C" stroke-width="1.6"/>
+        <text x="38" y="72" font-size="13.5" font-weight="700" fill="#C2410C">全特徴量・非集約の動的計画法（標準 STreeD）</text>
+        <rect x="38" y="84" width="180" height="42" rx="8" fill="#FFFFFF" stroke="#C2410C" stroke-width="1.2"/>
+        <text x="128" y="102" font-size="12" font-weight="650" fill="#16202E" text-anchor="middle">元の二値データ</text>
+        <text x="128" y="119" font-size="11.5" fill="#C2410C" text-anchor="middle">n 標本 × p 特徴量</text>
+        <line x1="218" y1="105" x2="262" y2="105" stroke="#C2410C" stroke-width="1.8"/>
+        <polygon points="256,99 267,105 256,111" fill="#C2410C"/>
+        <rect x="270" y="84" width="270" height="42" rx="8" fill="#FFFFFF" stroke="#C2410C" stroke-width="1.2"/>
+        <text x="405" y="102" font-size="12" font-weight="650" fill="#16202E" text-anchor="middle">状態数上界 H_D(p) = O((2p)^D)</text>
+        <text x="405" y="119" font-size="11.5" fill="#5B6676" text-anchor="middle">高次元では重複行が少なくほぼ全行が残る</text>
+        <line x1="540" y1="105" x2="584" y2="105" stroke="#C2410C" stroke-width="1.8"/>
+        <polygon points="578,99 589,105 578,111" fill="#C2410C"/>
+        <rect x="592" y="84" width="250" height="42" rx="8" fill="#C2410C"/>
+        <text x="717" y="102" font-size="12" font-weight="700" fill="#FFFFFF" text-anchor="middle">深い木で時間・メモリ超過</text>
+        <text x="717" y="119" font-size="11" fill="#FCEBDF" text-anchor="middle">各状態で n 件走査・長さ n/b のビットセット</text>
+
+        <!-- Bottom: Joint reduction (blue) -->
+        <rect x="20" y="156" width="840" height="114" rx="12" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.8"/>
+        <text x="38" y="182" font-size="13.5" font-weight="700" fill="#1D4ED8">提案の連携削減（Adaptive STreeD ＋ Weighted STreeD）</text>
+        <rect x="38" y="196" width="220" height="58" rx="8" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="1.4"/>
+        <text x="148" y="216" font-size="12" font-weight="700" fill="#1D4ED8" text-anchor="middle">1. 候補特徴量を制限</text>
+        <text x="148" y="234" font-size="11.5" fill="#16202E" text-anchor="middle">p → q ≤ K 個へ射影</text>
+        <text x="148" y="249" font-size="10.8" fill="#5B6676" text-anchor="middle">状態上界 H_D(p) → H_D(q)</text>
+        <line x1="258" y1="225" x2="296" y2="225" stroke="#1D4ED8" stroke-width="2"/>
+        <polygon points="290,219 301,225 290,231" fill="#1D4ED8"/>
+        <rect x="304" y="196" width="250" height="58" rx="8" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="1.4"/>
+        <text x="429" y="216" font-size="12" font-weight="700" fill="#1D4ED8" text-anchor="middle">2. 射影後の重複を無損失集約</text>
+        <text x="429" y="234" font-size="11.5" fill="#16202E" text-anchor="middle">n → u_S ≤ min{n, |K|2^q}</text>
+        <text x="429" y="249" font-size="10.8" fill="#5B6676" text-anchor="middle">同一キーを重み w_u の代表点へ統合</text>
+        <line x1="554" y1="225" x2="592" y2="225" stroke="#1D4ED8" stroke-width="2"/>
+        <polygon points="586,219 597,225 586,231" fill="#1D4ED8"/>
+        <rect x="600" y="196" width="242" height="58" rx="8" fill="#1D4ED8"/>
+        <text x="721" y="216" font-size="12" font-weight="700" fill="#FFFFFF" text-anchor="middle">3. 縮小 DP を厳密に解く</text>
+        <text x="721" y="234" font-size="11.5" fill="#E7EEFC" text-anchor="middle">u_S × q の表で Weighted STreeD</text>
+        <text x="721" y="249" font-size="10.8" fill="#DBEAFE" text-anchor="middle">暫定木の特徴量を保ち候補集合を反復更新</text>
+      </svg>
+      <figcaption>図1　従来の全特徴量・非集約の動的計画法（橙）と、候補特徴量の制限が重複レコードを増やして重み付き標本集約の圧縮効果を高める提案枠組み（青）の対比（論文 1・3・4 節にもとづく模式図）。</figcaption>
+    </figure>
+  </section>
+
+  <section id="weighted">
+    <div class="kicker">提案手法 1：Weighted STreeD</div>
+    <h2>固定候補特徴量への射影で重複する標本を重み付き代表点へ集約すれば最適解を変えずに標本依存の計算量を減らせる</h2>
+    <p>まず候補特徴量集合 \(S \subseteq \mathcal{F}\)（大きさ \(q = |S|\)）を固定した問題を考える。分岐に使える特徴量が \(S\) に限られるとき、各標本 \(i\) の特徴ベクトルは \(S\) への射影 \(\mathbf{x}_{iS} \in \{0, 1\}^q\) だけで決まる。そこでラベル \(y_i\) とタスク固有の追加情報 \(\eta_i\)（クラス別コストやグループ属性など）を合わせた集約キーを \(g_i(S) = (\mathbf{x}_{iS}, y_i, \eta_i)\) と定義し、同じキーを持つ標本を 1 件の重み付き代表点 \((\mathbf{z}_u, y_u, \eta_u, w_u)\) に統合して重み付きユニークデータセット \(\mathcal{U}(S)\) を作る（重み \(w_u\) は統合された元標本の件数で、\(\sum_u w_u = n\)）。</p>
+    <p>代表点数 \(u_S = |\mathcal{U}(S)|\) は \(\min\{n, |\mathcal{K}||\mathcal{E}|2^q\}\) 以下に抑えられる（訓練精度では追加情報 \(\mathcal{E}\) が不要なので \(|\mathcal{E}| = 1\)）。実際のデータでは起こり得る二値パターンの一部しか現れないため、小さい候補集合 \(S\) へ射影すると多くの重複レコードが生じ、\(u_S\) が \(n\) よりはるかに小さくなり得る。</p>
+    <p>論文の Proposition 2 は、分離可能な最適化タスクにおいて集約キーが必要な各標本の情報をすべて保持していれば、任意の実行可能木 \(T \in \mathcal{T}(S, D, M)\) の十分統計量ベクトルが次式で完全に一致することを示す。</p>
+    <div class="eq">\[ \sum_{i=1}^{n} \boldsymbol{\phi}_i(T) = \sum_{u \in \mathcal{U}(S)} w_u \boldsymbol{\phi}_u(T) \]</div>
+    <p>したがって、元の問題と <span class="B">Weighted STreeD</span> の重み付き問題は同じ固定候補集合 \(S\) のもとで最適値と最適木の集合が一致する。この等価性は訓練精度に限らず、混同行列の十分統計量を重み付きで再現できれば \(F_1\) スコアのような非線形だが分離可能な目的関数にも成り立つ（論文 Remark 1）。訓練精度に具体化した場合、葉コスト \(\mathrm{Leaf}(B) = \sum_{u \in B} w_u - \max_{k \in \mathcal{K}} \sum_{u \in B} w_u \mathbf{1}\{y_u = k\}\) を用いた再帰式 \(V(B, d, m)\) は元の再帰式と同じ構造を持ち、集約保存的な枝刈り規則のもとで同じ最適誤分類数を返す（論文 Corollary 1）。</p>
+    <p>計算量とキャッシュ空間では、標本側の項が \(n, n_A\) から \(u_S, u_B\) へ置き換わる（論文 Proposition 3・4）。論理状態が対応する場合、標本スキャン項の削減比 \(R_T^{\mathrm{scan}}\) とビットセット空間の削減比 \(R_S^{\mathrm{bitset}}\) は各状態の圧縮率が根の圧縮率に近いとき \(n/u_S\) で近似される。</p>
+    <div class="eq">\[ R_T^{\mathrm{scan}} = \frac{\sum_{(A,d,m)} n_A}{\sum_{(B,d,m)} u_B} \approx \frac{n}{u_S}, \qquad R_S^{\mathrm{bitset}} = \frac{n/b + 1}{u_S/b + 1} \approx \frac{n}{u_S} \]</div>
+    <p>ただし論文は、\(n/u_S\) が実時間の高速化倍率そのものを保証するわけではない点も明示している。特徴量の列挙、ノード予算の配分、キャッシュ管理、枝刈り、固定的なソルバオーバーヘッドは残るため、実際の高速化効果はデータ圧縮率と木の深さの両方に左右される。</p>
+  </section>
+
+  <section id="adaptive">
+    <div class="kicker">提案手法 2：Adaptive STreeD</div>
+    <h2>候補特徴量の上限を設けて暫定木の特徴量を保ちながら反復更新することで高次元データでも深い木を探索できる</h2>
+    <p>深さ \(D\) の二分木は内部ノードを高々 \(2^D - 1\) 個しか持たないため、実際に分岐に使う特徴量の種類も最大 \(2^D - 1\) 個に限られる。この構造的な疎性を活かし、<span class="B">Adaptive STreeD</span> は各反復 \(t\) で活性な候補特徴量集合 \(E_t\) の大きさを容量 \(K\) 以下（\(q_t = |E_t| \le K\)）に抑えながら、候補集合の更新と <span class="B">Weighted STreeD</span> による縮小問題の厳密求解を繰り返す（論文 Algorithm 1）。</p>
+    <p>初回反復ではランダムフォレストの重要度上位 \(K\) 特徴量を初期候補集合 \(E_1\) とし、暫定木 \(T^{\mathrm{inc}}\) は最良の定数葉（多数クラス予測）で初期化する。2 回目以降の反復では、現在の暫定木が使っている分岐特徴量集合 \(C = \operatorname{supp}(T^{\mathrm{inc}})\) を必ず残したうえで、残り最大 \(K - |C|\) 個の新規特徴量を、繰り返し学習した CART（実験では深さ 5・20 回）の上位特徴量から補う。改善がない反復が切替しきい値 \(P_{\mathrm{switch}}\) 回続くと、既採用集合 \(R\) だけでなく既提案集合 \(P\) も除外して新しい特徴量ブロックの探索を促す。</p>
+    <p>候補集合 \(E_t\) が決まるたびに元データを \(E_t\) へ射影して \(\mathcal{U}(E_t)\) を再構築し、内側時間上限 \(\tau_t = \min\{\bar{\tau}, T_{\max} - \mathrm{elapsed}\}\) のもとで Weighted STreeD を解く。訓練スコア \(Q(T; \mathcal{I})\) が現在の暫定値 \(Q^{\mathrm{inc}} + \epsilon\) を上回ったときだけ暫定木を更新するため、暫定解のスコア列は単調非減少となり、途中で打ち切られた内側求解が既存の最良木を失うことはない。また、ランダムフォレストと CART は特徴量提案にのみ使われ、最適性が証明された内側解は現在の候補集合 \(E_t\) に対して厳密最適である一方、外側の候補探索自体は全特徴量空間 \(\mathcal{F}\) に対するヒューリスティックにとどまる。</p>
+    <p>1 反復あたりの内側 DP の一様な計算量上界は、\(p\) に代わって \(K\) と \(\min\{n, |\mathcal{K}|2^K\}\) で決まる（論文 Proposition 5）。ただし、手続き全体では特徴量提案・射影・集約が元データ \((n, p)\) に作用するため、全パイプラインのコストは次式で表される（論文 Eq. 17）。</p>
+    <div class="eq">\[ C_{\mathrm{RF}}(n, p) + \sum_{t=2}^{N} C_{\mathrm{CART},t}(n, p) + O\!\left(n \sum_{t=1}^{N} q_t\right) + \sum_{t=1}^{N} T_{\mathrm{DP},t} \]</div>
+    <figure>
+      <svg class="fig" viewBox="0 0 880 286" role="img" aria-label="Adaptive STreeDの1反復サイクルを示す模式図。元データn標本×p特徴量から特徴量提案、射影、重み付き集約、Weighted STreeDによる厳密求解、暫定木更新と支持特徴量Cの保持を経て次の反復へ戻る流れ。">
+        <text x="20" y="26" font-size="14.5" font-weight="650" fill="#16202E">Adaptive STreeD の 1 反復サイクル（論文 Algorithm 1・4.2 節にもとづく模式図）</text>
+
+        <!-- Step boxes row -->
+        <rect x="20" y="54" width="136" height="92" rx="10" fill="#F2F4F7" stroke="#CBD2DC" stroke-width="1.4"/>
+        <text x="88" y="78" font-size="12.5" font-weight="700" fill="#16202E" text-anchor="middle">元の訓練データ</text>
+        <text x="88" y="102" font-size="11.5" fill="#5B6676" text-anchor="middle">n 標本</text>
+        <text x="88" y="120" font-size="11.5" fill="#5B6676" text-anchor="middle">p 二値特徴量</text>
+
+        <line x1="156" y1="100" x2="178" y2="100" stroke="#1D4ED8" stroke-width="1.8"/>
+        <polygon points="173,95 182,100 173,105" fill="#1D4ED8"/>
+
+        <rect x="184" y="54" width="156" height="92" rx="10" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.6"/>
+        <text x="262" y="76" font-size="12.5" font-weight="700" fill="#1D4ED8" text-anchor="middle">1. 特徴量提案</text>
+        <text x="262" y="96" font-size="11.5" fill="#16202E" text-anchor="middle">p → q_t ≤ K</text>
+        <text x="262" y="114" font-size="10.8" fill="#5B6676" text-anchor="middle">t=1：RF 上位 K</text>
+        <text x="262" y="131" font-size="10.8" fill="#5B6676" text-anchor="middle">t≥2：C ∪ CART 提案</text>
+
+        <line x1="340" y1="100" x2="362" y2="100" stroke="#1D4ED8" stroke-width="1.8"/>
+        <polygon points="357,95 366,100 357,105" fill="#1D4ED8"/>
+
+        <rect x="368" y="54" width="144" height="92" rx="10" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.6"/>
+        <text x="440" y="76" font-size="12.5" font-weight="700" fill="#1D4ED8" text-anchor="middle">2. 射影と集約</text>
+        <text x="440" y="96" font-size="11.5" fill="#16202E" text-anchor="middle">X → X_{E_t}</text>
+        <text x="440" y="114" font-size="11.5" fill="#16202E" text-anchor="middle">n → u_t（重み w_u）</text>
+        <text x="440" y="131" font-size="10.8" fill="#5B6676" text-anchor="middle">期待コスト O(n q_t)</text>
+
+        <line x1="512" y1="100" x2="534" y2="100" stroke="#1D4ED8" stroke-width="1.8"/>
+        <polygon points="529,95 538,100 529,105" fill="#1D4ED8"/>
+
+        <rect x="540" y="54" width="166" height="92" rx="10" fill="#1D4ED8"/>
+        <text x="623" y="76" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">3. Weighted STreeD</text>
+        <text x="623" y="98" font-size="11.5" fill="#E7EEFC" text-anchor="middle">入力規模：u_t × q_t</text>
+        <text x="623" y="116" font-size="10.8" fill="#DBEAFE" text-anchor="middle">時間上限 τ_t 内で</text>
+        <text x="623" y="133" font-size="10.8" fill="#DBEAFE" text-anchor="middle">縮小問題を厳密求解</text>
+
+        <line x1="706" y1="100" x2="728" y2="100" stroke="#1D4ED8" stroke-width="1.8"/>
+        <polygon points="723,95 732,100 723,105" fill="#1D4ED8"/>
+
+        <rect x="734" y="54" width="126" height="92" rx="10" fill="#FFFFFF" stroke="#16202E" stroke-width="1.5"/>
+        <text x="797" y="76" font-size="12.5" font-weight="700" fill="#16202E" text-anchor="middle">4. 暫定木更新</text>
+        <text x="797" y="98" font-size="11" fill="#16202E" text-anchor="middle">Q &gt; Q^inc + ε</text>
+        <text x="797" y="116" font-size="11" fill="#5B6676" text-anchor="middle">なら T^inc 更新</text>
+        <text x="797" y="133" font-size="11" fill="#1D4ED8" font-weight="650" text-anchor="middle">支持 C を保持</text>
+
+        <!-- Reduction summary callouts below -->
+        <rect x="184" y="176" width="156" height="58" rx="8" fill="#FFFFFF" stroke="#1D4ED8" stroke-dasharray="5 3" stroke-width="1.3"/>
+        <text x="262" y="198" font-size="11.5" font-weight="650" fill="#1D4ED8" text-anchor="middle">特徴量空間の削減</text>
+        <text x="262" y="218" font-size="11" fill="#5B6676" text-anchor="middle">H_D(p) → H_D(q_t)</text>
+        <line x1="262" y1="146" x2="262" y2="174" stroke="#1D4ED8" stroke-width="1.3" stroke-dasharray="3 2"/>
+
+        <rect x="368" y="176" width="144" height="58" rx="8" fill="#FFFFFF" stroke="#1D4ED8" stroke-dasharray="5 3" stroke-width="1.3"/>
+        <text x="440" y="198" font-size="11.5" font-weight="650" fill="#1D4ED8" text-anchor="middle">標本空間の削減</text>
+        <text x="440" y="218" font-size="11" fill="#5B6676" text-anchor="middle">n → u_t（無損失）</text>
+        <line x1="440" y1="146" x2="440" y2="174" stroke="#1D4ED8" stroke-width="1.3" stroke-dasharray="3 2"/>
+
+        <!-- Clean feedback path from box 4 bottom to box 1 bottom-left -->
+        <path d="M 797 146 L 797 268 L 170 268 L 170 128 L 182 128" fill="none" stroke="#16202E" stroke-width="1.5"/>
+        <polygon points="176,123 185,128 176,133" fill="#16202E"/>
+        <text x="510" y="258" font-size="11.5" fill="#16202E" text-anchor="middle">次の反復へ：支持特徴量 C を残し、未改善が P_switch 回続けば既提案集合 P も除外して再探索</text>
+      </svg>
+      <figcaption>図2　Adaptive STreeD の 1 反復サイクル。特徴量提案と射影・集約によって内側 DP の入力規模を \(n \times p\) から \(u_t \times q_t\) へ落とし、暫定木の支持特徴量 \(C\) を保ちながら反復する（論文 Algorithm 1・4.2 節にもとづく模式図）。</figcaption>
+    </figure>
+  </section>
+
+  <section id="theory">
+    <div class="kicker">条件付き解品質とトレードオフ</div>
+    <h2>期待近似比の下界は初期解の質と反復回数および最適支持の条件付き被覆確率で決まり候補容量にトレードオフが生じる</h2>
+    <p>Adaptive STreeD が全特徴量での最適解 \(T_D^\star\)（スコア \(Q_D^\star\)、使用特徴量集合 \(S_D^\star\)、サイズ \(K^\star = |S_D^\star| \le \min\{M, 2^D - 1\}\)）を回復するには、ある反復 \(t\) の候補集合 \(E_t\) が \(S_D^\star\) を含み、かつその縮小問題で最適性が証明される必要がある（前提として \(K^\star \le K\) が必要条件になる）。</p>
+    <p>過去の履歴 \(\mathcal{H}_{t-1}\) のもとで未被覆事象上で \(\Pr(S_D^\star \subseteq E_t \mid \mathcal{H}_{t-1}) \ge \underline{\rho}_t\) が成り立ち、被覆された反復で内側問題の最適性が証明されると仮定し、初期暫定解の近似比が \(r_0 \in [0, 1]\) 以上であるとする。このとき \(N\) 反復後の最終暫定スコア \(Q_{A,N}\) は次の期待近似比の下界を満たす（論文 Proposition 6）。</p>
+    <div class="eq">\[ \mathbb{E}\!\left[\frac{Q_{A,N}}{Q_D^\star}\right] \ge 1 - (1 - r_0)\prod_{t=1}^{N}(1 - \underline{\rho}_t) \]</div>
+    <p>訓練精度では多数クラス予測の定数葉で初期化し \(Q_D^\star \le 1\) であるため、多数クラス割合 \(\pi_{\max}\) をそのまま \(r_0 = \pi_{\max}\) として代入できる（論文 Corollary 2）。論文は、\(\underline{\rho}_t\) が理論上の下界であり、ランダムフォレストや CART の重要度スコア自体はこれらの確率を推定するものではないと明記している。</p>
+    <p>この解析は候補容量 \(K\) の選択に伴うトレードオフを示す。\(K\) を大きくすれば特徴量被覆の余地は広がるが、同時に経路状態上界 \(H_D(K)\) が急増し、射影後の重複も減って \(u_t\) が増えるため内側求解が重くなり、一定の時間予算内で回せる反復回数 \(N\) や最適性の証明率が落ちる。下の対話図でデータセットごとの二値特徴量数 \(p\)、深さ \(D\)、候補容量 \(K\) を動かすと、経路状態上界の縮小幅（論文 Eq. 2）と実験で観測された \(K\) ごとの実行時間・精度差（論文 Appendix Table 3）の関係を確かめられる。</p>
+
+    <figure>
+      <div class="lab" id="lab">
+        <div class="ctrl">
+          <label>
+            <span>データセット（Table 1 の \(p\)）</span>
+            <select id="labDs">
+              <option value="230">COMPAS（p = 230）</option>
+              <option value="375">Give Me Some Credit（p = 375）</option>
+              <option value="544" selected>Diabetic（p = 544）</option>
+              <option value="653">Transactions（p = 653）</option>
+              <option value="758">FICO（p = 758）</option>
+            </select>
+          </label>
+          <label>
+            <span class="row"><span>最大深さ \(D\)</span><output id="dOut">4</output></span>
+            <input type="range" id="labD" min="2" max="5" step="1" value="4">
+          </label>
+          <label>
+            <span class="row"><span>候補集合の容量 \(K\)</span><output id="kOut">20</output></span>
+            <input type="range" id="labK" min="10" max="40" step="5" value="20">
+          </label>
+          <div class="kv">
+            <span>全特徴量の上界 \(H_D(p)\)</span><output class="A" id="hpOut">—</output>
+            <span>縮小後の上界 \(H_D(K)\)</span><output class="B" id="hkOut">—</output>
+            <span>経路状態上界の比 \(H_D(p)/H_D(K)\)</span><output class="B" id="ratioOut">—</output>
+            <span>木が使い得る最大特徴量数 \(2^D-1\)</span><output id="nodesOut">—</output>
+            <span>実測の実行時間中央値（Table 3）</span><output id="rtOut">—</output>
+            <span>\(K=20\) 比テスト精度差（Table 3）</span><output id="accOut">—</output>
+          </div>
+          <p class="note" id="labNote"></p>
+        </div>
+        <div>
+          <svg id="labsvg" viewBox="0 0 540 315" role="img" aria-label="候補容量Kと深さDに対する経路状態上界の対数比較およびAppendix Table 3のKごとの実行時間中央値とテスト精度差を示す対話図。"></svg>
+        </div>
+      </div>
+      <figcaption>図3　論文 Eq. (2) の保守的経路状態上界 \(H_D(p)\)（橙）対 \(H_D(K)\)（青）の比較と、論文 Appendix Table 3 における候補容量 \(K \in \{10, \dots, 40\}\) の実測実行時間中央値・テスト精度差（全 5 データ・深さ 2〜7 集計）。\(H_D(\cdot)\) は計算量会計上の上界であり、実時間倍率そのものではない。</figcaption>
+    </figure>
+  </section>
+
+  <section id="experiments-overall">
+    <div class="kicker">実験 1：全体比較（深さ 2〜7）</div>
+    <h2>Adaptive STreeD は深さ 2〜4 の計算時間を最大 34.02 倍短縮し全特徴量 STreeD が解を返せない深さ 5〜7 でも実行可能な木を返す</h2>
+    <p>計算実験には 5 つの公開表形式データセット（表1）を用い、5 回の独立な 80/20 訓練・テスト分割で評価した。連続特徴量は最大 100 分位点ビンで累積二値化し、カテゴリ特徴量はワンホット符号化した（Bin100）。共通の制限時間は 600 秒、目的関数は訓練精度、内部ノード予算は \(M = 2^D - 1\) とし、Adaptive STreeD は \(K = 20\)、内側制限時間 \(\bar{\tau} = 100\) 秒、\(N_{\max} = 300\)、\(P_{\max} = 3\)、\(P_{\mathrm{switch}} = 2\)、\(\epsilon = 10^{-9}\)（特徴量提案・射影・集約を含む総時間予算が 600 秒）で CART、全特徴量 STreeD、<a href="../dl85/">DL8.5</a> と比較した。</p>
+
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead>
+          <tr>
+            <th>データセット</th>
+            <th>標本数 \(n\)</th>
+            <th>元の特徴量数</th>
+            <th>二値特徴量数 \(p\)</th>
+            <th>クラス数 \(|\mathcal{K}|\)</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td>COMPAS</td><td>12,381</td><td>22</td><td>230</td><td>2</td></tr>
+          <tr><td>Diabetic</td><td>101,766</td><td>47</td><td>544</td><td>3</td></tr>
+          <tr><td>Give Me Some Credit</td><td>150,000</td><td>10</td><td>375</td><td>2</td></tr>
+          <tr><td>FICO</td><td>10,459</td><td>23</td><td>758</td><td>2</td></tr>
+          <tr><td>Transactions</td><td>786,363</td><td>113</td><td>653</td><td>2</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表1　計算実験に用いた 5 つの二値化データセットの規模（論文 Table 1 から転記）。</p>
+
+    <p><strong>計算時間とスケーラビリティ</strong>：深さ 2〜4 における実行時間の中央値は、全特徴量 STreeD が <span class="A">7.19 秒、98.48 秒、607.11 秒</span>であったのに対し、Adaptive STreeD は <span class="B">5.38 秒、12.70 秒、17.84 秒</span>に短縮した（比率は 1.34 倍、7.75 倍、34.02 倍。深さ 4 の比率は全特徴量側が多く時間・メモリ上限に達したため頭打ち）。深さ 2 では提案・集約のオーバーヘッドが効くため差は小さいが、深さが増すにつれて差が大きく広がる。さらに深さ 5〜7 では全特徴量 STreeD が時間またはメモリ制限により 1 件も実行可能解を返せない一方、Adaptive STreeD は各深さ 25 試行すべてで実行可能な木を返し、中央値は 42.08 秒、94.91 秒、223.94 秒であった（600 秒上限に達した試行はそれぞれ 1 件、6 件、9 件）。DL8.5 は深さ 2 では Adaptive STreeD より速いものの、深さ 3 で 11/25、深さ 4 で 23/25、深さ 5〜7 では 75/75 試行すべてが時間上限に達し、最適性の証明がない暫定解のみを返した（論文 5.2 節）。</p>
+
+    <figure>
+      <svg class="fig" viewBox="0 0 880 344" role="img" aria-label="深さ2から7における全特徴量STreeDとAdaptive STreeDの実行時間中央値の比較グラフ。深さ2から4でAdaptive STreeDが1.34倍、7.75倍、34.02倍速く、全特徴量STreeDが解を返せない深さ5から7でも42.08秒、94.91秒、223.94秒で全25試行の実行可能解を返す。">
+        <text x="20" y="26" font-size="14.5" font-weight="650" fill="#16202E">深さ 2〜7 の実行時間中央値（5 データ × 5 分割、600 秒制限・対数軸）</text>
+        <!-- Legend -->
+        <rect x="20" y="40" width="12" height="12" rx="2" fill="#C2410C"/>
+        <text x="38" y="50" font-size="12" fill="#16202E">全特徴量 STreeD（深さ 5〜7 は実行可能解なし）</text>
+        <rect x="348" y="40" width="12" height="12" rx="2" fill="#1D4ED8"/>
+        <text x="366" y="50" font-size="12" fill="#16202E">Adaptive STreeD（K = 20、全深さ 25/25 試行で実行可能解を返却）</text>
+
+        <!-- Log scale axis: x from 110 (1s) to 750 (1000s), span = 640px for 3 decades => 213.33px/decade -->
+        <!-- x(v) = 110 + 213.333 * log10(v) -->
+        <!-- Grid lines: 1s=110, 10s=323.3, 100s=536.7, 600s=702.6, 1000s=750 -->
+        <line x1="110" y1="82" x2="110" y2="312" stroke="#CBD2DC" stroke-width="1"/>
+        <line x1="323.3" y1="82" x2="323.3" y2="312" stroke="#E5E9F0" stroke-width="1"/>
+        <line x1="536.7" y1="82" x2="536.7" y2="312" stroke="#E5E9F0" stroke-width="1"/>
+        <line x1="702.6" y1="82" x2="702.6" y2="312" stroke="#C2410C" stroke-width="1.4" stroke-dasharray="5 4"/>
+        <text x="702.6" y="74" font-size="11" font-weight="650" fill="#C2410C" text-anchor="middle">制限 600s</text>
+
+        <!-- Depth 2: STreeD 7.19s (x=292.7, w=182.7), Adaptive 5.38s (x=265.9, w=155.9) -->
+        <text x="98" y="106" font-size="13" font-weight="650" fill="#16202E" text-anchor="end">深さ 2</text>
+        <rect x="110" y="87" width="182.7" height="14" rx="3" fill="#C2410C"/>
+        <text x="300" y="98" font-size="11.5" font-weight="600" fill="#C2410C">7.19s</text>
+        <rect x="110" y="104" width="155.9" height="14" rx="3" fill="#1D4ED8"/>
+        <text x="273" y="115" font-size="11.5" font-weight="650" fill="#1D4ED8">5.38s（1.34×）</text>
+
+        <!-- Depth 3: STreeD 98.48s (x=535.2, w=425.2), Adaptive 12.70s (x=345.5, w=235.5) -->
+        <text x="98" y="144" font-size="13" font-weight="650" fill="#16202E" text-anchor="end">深さ 3</text>
+        <rect x="110" y="125" width="425.2" height="14" rx="3" fill="#C2410C"/>
+        <text x="542" y="136" font-size="11.5" font-weight="600" fill="#C2410C">98.48s</text>
+        <rect x="110" y="142" width="235.5" height="14" rx="3" fill="#1D4ED8"/>
+        <text x="353" y="153" font-size="11.5" font-weight="650" fill="#1D4ED8">12.70s（7.75×）</text>
+
+        <!-- Depth 4: STreeD 607.11s (x=703.7, w=593.7), Adaptive 17.84s (x=377.0, w=267.0) -->
+        <text x="98" y="182" font-size="13" font-weight="650" fill="#16202E" text-anchor="end">深さ 4</text>
+        <rect x="110" y="163" width="593.7" height="14" rx="3" fill="#C2410C"/>
+        <text x="711" y="174" font-size="11.5" font-weight="600" fill="#C2410C">607.11s（上限到達多数）</text>
+        <rect x="110" y="180" width="267.0" height="14" rx="3" fill="#1D4ED8"/>
+        <text x="384" y="191" font-size="11.5" font-weight="650" fill="#1D4ED8">17.84s（34.02×）</text>
+
+        <!-- Depth 5: STreeD Infeasible, Adaptive 42.08s (x=456.5, w=346.5) -->
+        <text x="98" y="220" font-size="13" font-weight="650" fill="#16202E" text-anchor="end">深さ 5</text>
+        <rect x="110" y="201" width="160" height="14" rx="3" fill="#FCEBDF" stroke="#C2410C" stroke-dasharray="4 3"/>
+        <text x="278" y="212" font-size="11.2" fill="#C2410C">実行可能解なし（時間・メモリ制限）</text>
+        <rect x="110" y="218" width="346.5" height="14" rx="3" fill="#1D4ED8"/>
+        <text x="464" y="229" font-size="11.5" font-weight="650" fill="#1D4ED8">42.08s（上限到達 1/25）</text>
+
+        <!-- Depth 6: STreeD Infeasible, Adaptive 94.91s (x=531.8, w=421.8) -->
+        <text x="98" y="258" font-size="13" font-weight="650" fill="#16202E" text-anchor="end">深さ 6</text>
+        <rect x="110" y="239" width="160" height="14" rx="3" fill="#FCEBDF" stroke="#C2410C" stroke-dasharray="4 3"/>
+        <text x="278" y="250" font-size="11.2" fill="#C2410C">実行可能解なし（時間・メモリ制限）</text>
+        <rect x="110" y="256" width="421.8" height="14" rx="3" fill="#1D4ED8"/>
+        <text x="539" y="267" font-size="11.5" font-weight="650" fill="#1D4ED8">94.91s（上限到達 6/25）</text>
+
+        <!-- Depth 7: STreeD Infeasible, Adaptive 223.94s (x=611.4, w=501.4) -->
+        <text x="98" y="296" font-size="13" font-weight="650" fill="#16202E" text-anchor="end">深さ 7</text>
+        <rect x="110" y="277" width="160" height="14" rx="3" fill="#FCEBDF" stroke="#C2410C" stroke-dasharray="4 3"/>
+        <text x="278" y="288" font-size="11.2" fill="#C2410C">実行可能解なし（時間・メモリ制限）</text>
+        <rect x="110" y="294" width="501.4" height="14" rx="3" fill="#1D4ED8"/>
+        <text x="619" y="305" font-size="11.5" font-weight="650" fill="#1D4ED8">223.94s（上限到達 9/25）</text>
+
+        <!-- Axis labels -->
+        <text x="110" y="330" font-size="11.5" fill="#5B6676" text-anchor="middle">1 秒</text>
+        <text x="323.3" y="330" font-size="11.5" fill="#5B6676" text-anchor="middle">10 秒</text>
+        <text x="536.7" y="330" font-size="11.5" fill="#5B6676" text-anchor="middle">100 秒</text>
+        <text x="750" y="330" font-size="11.5" fill="#5B6676" text-anchor="middle">1,000 秒</text>
+      </svg>
+      <figcaption>図4　深さ 2〜7 における実行時間の中央値比較（対数スケール）。論文 5.2 節に記載された中央値と上限到達件数から解説者が作図。</figcaption>
+    </figure>
+
+    <p><strong>予測性能</strong>：比較可能な深さ 2〜4 の 75 設定（5 データ × 5 分割 × 3 深さ）で、Adaptive STreeD と全特徴量 STreeD の訓練精度差は 60 件で 0.1 パーセントポイント（pp）以下、67 件で 0.2 pp 以下に収まった。平均差（Adaptive − STreeD）は訓練精度で −0.0553 pp、テスト精度で +0.08 pp であり（記述統計であり統計的有意性は主張していない）、高速化による系統的な精度低下はみられなかった。最大の Transactions（786,363 行）の深さ 4 では、全特徴量 STreeD と DL8.5 の多くが 600 秒制限に阻まれるなか、Adaptive STreeD が同一予算下でより高い予測性能を示した（有限予算下の優位性であり、全特徴量最適解の精度が低いという意味ではないと明記している）。また Adaptive STreeD の平均訓練精度は深さ 4 の 80.08% から深さ 5〜7 で 80.54%、80.87%、81.00% へ単調に上がる一方、5 分割平均の最高テスト精度は COMPAS・Give Me Some Credit で深さ 3、Diabetic・Transactions で深さ 4、FICO で深さ 5 に現れ、深い木での過学習と整合する傾向がみられた。</p>
+  </section>
+
+  <section id="experiments-ablation">
+    <div class="kicker">実験 2・3：重み付き集約の効果とパラメータ感度</div>
+    <h2>固定候補の重み付き集約は深さ 4 以上の全設定で高速化し候補容量の拡大は精度微増と引き換えに計算時間を大きく増やす</h2>
+    <p><strong>固定候補でのアブレーション（Weighted STreeD 単独）</strong>：500 本のランダムフォレストで選んだ上位 \(K \in \{10, 20, 30, 40, 50\}\) 特徴量を固定し、同じ分割・深さ・600 秒制限のもとで標準 STreeD と Weighted STreeD を 150 組比較した（表2）。Weighted STreeD は 100/150 設定でより速く、算術平均で <span class="B">8.20 倍</span>、最大で <span class="B">121.41 倍</span>（Transactions）の高速化を示した。速くならなかった 50 件はすべて問題が比較的易しい深さ 2・3 に集中しており、深さ 4 以上では全設定で Weighted STreeD が高速であった。圧縮率 \(n/u_S\) と対数高速化倍率のスピアマン相関係数は 0.342 と正の相関を示しつつ比例にはならず、標本スキャン以外の探索オーバーヘッドが残るという理論解析と一致した。訓練誤分類数は 138/150 で完全一致し、残る 12 件はいずれも時間制限下で Weighted STreeD がより良い暫定解を得た結果である（論文 5.3 節）。</p>
+
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead>
+          <tr>
+            <th>データセット</th>
+            <th>比較組数</th>
+            <th>平均圧縮率 \(n/u_S\)</th>
+            <th class="B">平均高速化</th>
+            <th class="B">最大高速化</th>
+            <th>高速化件数</th>
+            <th>誤分類一致</th>
+            <th>暫定解改善</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td>COMPAS</td><td>30</td><td>10.19</td><td class="B">2.44×</td><td class="B">7.48×</td><td>23/30</td><td>30/30</td><td>0</td></tr>
+          <tr><td>Diabetic</td><td>30</td><td>39.05</td><td class="B">3.83×</td><td class="B">36.68×</td><td>18/30</td><td>28/30</td><td>2</td></tr>
+          <tr><td>Give Me Some Credit</td><td>30</td><td>281.68</td><td class="B">9.53×</td><td class="B">40.02×</td><td>20/30</td><td>27/30</td><td>3</td></tr>
+          <tr><td>FICO</td><td>30</td><td>98.78</td><td class="B">2.14×</td><td class="B">7.96×</td><td>19/30</td><td>30/30</td><td>0</td></tr>
+          <tr><td>Transactions</td><td>30</td><td>538.46</td><td class="B">23.05×</td><td class="B">121.41×</td><td>20/30</td><td>23/30</td><td>7</td></tr>
+          <tr class="hl"><td>全体（All）</td><td>150</td><td>193.63</td><td class="B">8.20×</td><td class="B">121.41×</td><td>100/150</td><td>138/150</td><td>12</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表2　固定候補特徴量における標準 STreeD と Weighted STreeD の比較（論文 Table 2 から転記）。「暫定解改善」は時間制限下で Weighted STreeD がより少ない訓練誤分類数を得た件数。</p>
+
+    <p><strong>候補容量 \(K\) の感度分析</strong>：\(K \in \{10, 15, 20, 25, 30, 35, 40\}\) を深さ 2〜7・5 データ・5 分割（計画 1,050 試行、完了 1,043 試行）で変えた結果を表3に示す。\(K = 10\) から \(K = 40\) へ増やすと実行時間の中央値は 7.95 秒から 32.03 秒へ増え（\(K = 20\) 比のブロック内中央値比は 2.433 倍、深さ 6 では 7.75 倍に達する）、完了試行数も \(K = 30\) までの 150/150 から \(K = 35\) で 149、\(K = 40\) で 144 へ下がる。対照的に、\(K = 20\) を基準としたテスト精度差は \(K = 10\) の −0.127 pp から \(K = 40\) の +0.122 pp までの小幅な変化にとどまり、\(K = 20\) が計算効率と精度の均衡点となっている（論文 5.4 節・Appendix Table 3）。</p>
+
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead>
+          <tr>
+            <th>容量 \(K\)</th>
+            <th>完了試行</th>
+            <th>実行時間中央値 [IQR]（秒）</th>
+            <th>訓練精度（平均±SD）</th>
+            <th>テスト精度（平均±SD）</th>
+            <th>時間比（対 \(K=20\)）</th>
+            <th>テスト精度差（pp）</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td>10</td><td>150</td><td>7.95 [2.29–22.30]</td><td>0.7942 ± 0.1420</td><td>0.7892 ± 0.1449</td><td>0.788</td><td>−0.127</td></tr>
+          <tr><td>15</td><td>150</td><td>9.29 [2.72–24.74]</td><td>0.7953 ± 0.1415</td><td>0.7896 ± 0.1447</td><td>0.897</td><td>−0.088</td></tr>
+          <tr class="hl"><td>20</td><td>150</td><td>10.48 [3.35–27.44]</td><td>0.7965 ± 0.1408</td><td>0.7905 ± 0.1443</td><td>1.000</td><td>0.000</td></tr>
+          <tr><td>25</td><td>150</td><td>17.99 [4.42–30.66]</td><td>0.7976 ± 0.1408</td><td>0.7907 ± 0.1448</td><td>1.110</td><td>+0.027</td></tr>
+          <tr><td>30</td><td>150</td><td>20.89 [6.39–33.48]</td><td>0.7982 ± 0.1404</td><td>0.7909 ± 0.1447</td><td>1.241</td><td>+0.039</td></tr>
+          <tr><td>35</td><td>149</td><td>27.45 [8.19–39.61]</td><td>0.7995 ± 0.1403</td><td>0.7916 ± 0.1448</td><td>1.563</td><td>+0.064</td></tr>
+          <tr><td>40</td><td>144</td><td>32.03 [11.49–82.55]</td><td>0.8029 ± 0.1419</td><td>0.7946 ± 0.1465</td><td class="A">2.433</td><td>+0.122</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表3　Adaptive STreeD の候補集合容量 \(K\) に対する感度分析（論文 Appendix C.1 Table 3 から転記）。時間比とテスト精度差は \(K=20\) と両方が解を返した同一ブロック内で算出。</p>
+
+    <p>付録 A（Table 4）では適応的候補更新を使わず Weighted STreeD のみで前処理の最大分位点ビン数 \(B \in \{5, 10, 20, 50, 100\}\)（固定分割 1 種・深さ 2〜4 の 15 設定）の影響を調べている。\(B\) を 5 から 100 へ増やすと平均二値特徴量数は 100.8 から 512.0（5.1 倍）、実行時間中央値は 1.50 秒から 119.71 秒（深さ 4 では 7.74 秒から 609.26 秒）へ上昇し、圧縮率中央値は 1.28 から 1.01 へ下がった。一方、平均テスト精度は \(B = 20\) で 0.79275、\(B = 100\) で 0.79256 と差は 0.02 pp にとどまり、Bin100 は予測性能の最適値ではなく前処理段階でしきい値情報を過度に削らない保守的な上限として位置づけられている。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">最適決定木の研究の中での位置づけ</div>
+    <h2>部分木分解の厳密ソルバをもとに特徴量と標本の両面から探索空間を縮め大規模データと深い木へ広げた</h2>
+    <ul class="def">
+      <li><strong>解く問題と前提</strong>：二値化済みの単変量特徴量に対し、最大深さ \(D\)・内部ノード予算 \(M\) のもとで訓練誤分類数を最小化する分類木を学習する。固定候補の無損失等価性（Proposition 2）は分離可能な任意タスク（\(F_1\) スコアやコスト考慮分類など）に成り立ち、公開実装にも \(F_1\) スコアとコスト考慮分類の重み付き変種が含まれるが、明示的な再帰式・計算量解析・実験は二値特徴量での訓練精度を対象としている。</li>
+      <li><strong>先行研究との違い</strong>：<a href="../gosdt/">GOSDT</a> も固定二値特徴行列で重複行の正負の経験質量を保持するが、本論文は候補特徴量集合 \(S\) への射影ごとに重複レコードを動的に再集約し、特徴量削減によって標本圧縮をさらに進める構成をとる。<a href="../blossom/">Blossom</a> や限定逸脱探索が全特徴量空間を保ったまま探索順を工夫し、<a href="../split/">SPLIT</a> が木の下層を貪欲化して木構造側を近似するのに対し、Adaptive STreeD は候補特徴量空間側を上限 \(K\) に絞って各反復の内側問題を厳密に解く。</li>
+      <li><strong>限界と今後の課題</strong>：特徴量提案（RF・CART）が全特徴量最適木の分岐特徴量を取りこぼす可能性があるため、全特徴量空間に対する厳密最適性は保証しない。また、容量 \(K\)・時間配分・停止規則への依存や、木の深さに対する組合せ的増加自体は残る。安全な特徴量スクリーニング規則、より強い全空間下界、適応的な容量制御、連続特徴量への拡張、訓練精度以外のタスク向けの明示的再帰式と計算量解析が今後の課題として挙げられている。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <p class="src">このページの数値・数式・表は arXiv:2609.05826v1（2026 年 9 月 5 日）の LaTeX 原稿（main.tex および appendix_binning_summary_page_limited.tex）にもとづく。査読付き会議・論文誌での出版情報は確認できていない。arXiv のライセンスは非独占配布ライセンス（arXiv default non-exclusive license to distribute 1.0）であるため論文の図は転載せず、模式図および本文・表の数値からの作図を用いた。</p>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@misc{tu2026scaling,
+  title         = {Scaling Optimal Classification Trees via Adaptive Feature and Sample Reduction},
+  author        = {Tu, Jiancheng and Fan, Wenqi},
+  year          = {2026},
+  eprint        = {2609.05826},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.LG},
+  url           = {https://arxiv.org/abs/2609.05826}
+}</pre>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- interactive figure: Eq. (2) path-state bound & Appendix Table 3 tradeoff ----------
+(function () {
+  var TABLE3 = [
+    { k: 10, rt: 7.95,  diff: -0.127, ok: 150 },
+    { k: 15, rt: 9.29,  diff: -0.088, ok: 150 },
+    { k: 20, rt: 10.48, diff:  0.000, ok: 150 },
+    { k: 25, rt: 17.99, diff:  0.027, ok: 150 },
+    { k: 30, rt: 20.89, diff:  0.039, ok: 150 },
+    { k: 35, rt: 27.45, diff:  0.064, ok: 149 },
+    { k: 40, rt: 32.03, diff:  0.122, ok: 144 }
+  ];
+
+  function comb(n, r) {
+    if (r < 0 || r > n) return 0;
+    if (r > n - r) r = n - r;
+    var res = 1;
+    for (var i = 1; i <= r; i++) res = res * (n - r + i) / i;
+    return res;
+  }
+  function pathBound(D, q) {
+    var m = Math.min(D, q), sum = 0;
+    for (var l = 0; l <= m; l++) sum += comb(q, l) * Math.pow(2, l);
+    return sum;
+  }
+  function fmtSci(v) {
+    if (v < 1e6) return Math.round(v).toLocaleString('en-US');
+    var e = Math.floor(Math.log10(v));
+    return (v / Math.pow(10, e)).toFixed(2) + ' × 10^' + e;
+  }
+
+  var NS = 'http://www.w3.org/2000/svg';
+  var svg = document.getElementById('labsvg');
+  function mk(t, a, txt, parent) {
+    var e = document.createElementNS(NS, t);
+    for (var k in a) e.setAttribute(k, a[k]);
+    if (txt != null) e.textContent = txt;
+    (parent || svg).appendChild(e);
+    return e;
+  }
+
+  // Top panel: Log10 bar comparison of H_D(p) vs H_D(K)
+  mk('text', { x: 10, y: 20, 'font-size': 13.5, 'font-weight': 650, fill: '#16202E' }, '経路状態上界の比較（論文 Eq. 2・対数スケール）');
+  mk('text', { x: 10, y: 44, 'font-size': 12, 'font-weight': 600, fill: '#C2410C' }, '全特徴量 H_D(p)');
+  mk('rect', { x: 118, y: 31, width: 300, height: 18, rx: 4, fill: '#FCEBDF' });
+  var barP = mk('rect', { x: 118, y: 31, width: 0, height: 18, rx: 4, fill: '#C2410C' });
+  var txtP = mk('text', { x: 426, y: 44, 'font-size': 11.5, 'font-weight': 650, fill: '#C2410C', 'font-family': 'ui-monospace, Menlo, monospace' }, '');
+
+  mk('text', { x: 10, y: 74, 'font-size': 12, 'font-weight': 600, fill: '#1D4ED8' }, '候補制限 H_D(K)');
+  mk('rect', { x: 118, y: 61, width: 300, height: 18, rx: 4, fill: '#E7EEFC' });
+  var barK = mk('rect', { x: 118, y: 61, width: 0, height: 18, rx: 4, fill: '#1D4ED8' });
+  var txtK = mk('text', { x: 426, y: 74, 'font-size': 11.5, 'font-weight': 650, fill: '#1D4ED8', 'font-family': 'ui-monospace, Menlo, monospace' }, '');
+
+  var ratioBanner = mk('text', { x: 118, y: 98, 'font-size': 11.5, 'font-weight': 600, fill: '#1D4ED8' }, '');
+
+  // Divider
+  mk('line', { x1: 10, y1: 114, x2: 530, y2: 114, stroke: '#D9DEE6', 'stroke-width': 1 });
+
+  // Bottom panel: Empirical Table 3 bars across K = 10..40
+  mk('text', { x: 10, y: 136, 'font-size': 13.5, 'font-weight': 650, fill: '#16202E' }, '実測のトレードオフ：K ごとの実行時間中央値とテスト精度差（Table 3）');
+  mk('text', { x: 10, y: 154, 'font-size': 11, fill: '#5B6676' }, '棒：実行時間中央値（秒） ／ 上部数値：K=20 比テスト精度差（pp）');
+
+  var kBars = [];
+  var baseY = 278, maxBarH = 92;
+  for (var i = 0; i < TABLE3.length; i++) {
+    var row = TABLE3[i];
+    var cx = 56 + i * 71;
+    var h = (row.rt / 35) * maxBarH;
+    var bg = mk('rect', { x: cx - 26, y: 164, width: 52, height: 138, rx: 8, fill: 'transparent', stroke: 'none' });
+    var bar = mk('rect', { x: cx - 18, y: baseY - h, width: 36, height: h, rx: 4, fill: '#CBD2DC' });
+    var lblAcc = mk('text', { x: cx, y: baseY - h - 7, 'font-size': 10.5, 'font-weight': 600, fill: '#5B6676', 'text-anchor': 'middle' }, (row.diff > 0 ? '+' : '') + row.diff.toFixed(3));
+    var lblRt = mk('text', { x: cx, y: baseY + 15, 'font-size': 10.5, fill: '#16202E', 'text-anchor': 'middle', 'font-family': 'ui-monospace, Menlo, monospace' }, row.rt.toFixed(1) + 's');
+    var lblK = mk('text', { x: cx, y: baseY + 31, 'font-size': 11.5, 'font-weight': 650, fill: '#5B6676', 'text-anchor': 'middle' }, 'K=' + row.k);
+    kBars.push({ k: row.k, bg: bg, bar: bar, lblAcc: lblAcc, lblK: lblK });
+  }
+  mk('line', { x1: 20, y1: baseY, x2: 520, y2: baseY, stroke: '#CBD2DC', 'stroke-width': 1 });
+
+  var dsSel = document.getElementById('labDs');
+  var dRange = document.getElementById('labD');
+  var kRange = document.getElementById('labK');
+  var dOut = document.getElementById('dOut');
+  var kOut = document.getElementById('kOut');
+  var hpOut = document.getElementById('hpOut');
+  var hkOut = document.getElementById('hkOut');
+  var ratioOut = document.getElementById('ratioOut');
+  var nodesOut = document.getElementById('nodesOut');
+  var rtOut = document.getElementById('rtOut');
+  var accOut = document.getElementById('accOut');
+  var labNote = document.getElementById('labNote');
+
+  function update() {
+    var p = Number(dsSel.value);
+    var D = Number(dRange.value);
+    var K = Number(kRange.value);
+    dOut.textContent = String(D);
+    kOut.textContent = String(K);
+
+    var hp = pathBound(D, p);
+    var hk = pathBound(D, K);
+    var ratio = hp / hk;
+    var maxNodes = Math.pow(2, D) - 1;
+    var tRow = TABLE3.filter(function (r) { return r.k === K; })[0];
+
+    hpOut.textContent = fmtSci(hp);
+    hkOut.textContent = fmtSci(hk);
+    ratioOut.textContent = ratio >= 1e5 ? fmtSci(ratio) + '×' : Math.round(ratio).toLocaleString('en-US') + '×';
+    nodesOut.textContent = maxNodes + ' 個';
+    rtOut.textContent = tRow.rt.toFixed(2) + ' 秒（完了 ' + tRow.ok + '/150）';
+    accOut.textContent = (tRow.diff > 0 ? '+' : '') + tRow.diff.toFixed(3) + ' pp';
+    accOut.className = tRow.diff < 0 ? 'A' : 'B';
+
+    var logMax = 15; // log10(H_5(758)) ≈ 13.7
+    var wP = Math.max(8, Math.min(300, (Math.log10(hp) / logMax) * 300));
+    var wK = Math.max(8, Math.min(300, (Math.log10(hk) / logMax) * 300));
+    barP.setAttribute('width', wP.toFixed(1));
+    barK.setAttribute('width', wK.toFixed(1));
+    txtP.textContent = fmtSci(hp);
+    txtK.textContent = fmtSci(hk);
+    ratioBanner.textContent = '特徴量空間の経路状態上界は約 ' + (ratio >= 1e5 ? fmtSci(ratio) : Math.round(ratio).toLocaleString('en-US')) + ' 分の 1 に縮小';
+
+    for (var i = 0; i < kBars.length; i++) {
+      var kb = kBars[i];
+      var active = kb.k === K;
+      kb.bg.setAttribute('fill', active ? '#E7EEFC' : 'transparent');
+      kb.bar.setAttribute('fill', active ? '#1D4ED8' : (kb.k === 20 ? '#94A3B8' : '#CBD2DC'));
+      kb.lblAcc.setAttribute('fill', active ? '#1D4ED8' : '#5B6676');
+      kb.lblK.setAttribute('fill', active ? '#1D4ED8' : '#5B6676');
+    }
+
+    if (K < maxNodes) {
+      labNote.textContent = 'この深さ D=' + D + ' の木は最大 ' + maxNodes + ' 個の分岐特徴量を使い得るため、K=' + K + ' は上限より小さく、最適木が多くの特徴量を要する場面では被覆が制限され得る。';
+    } else if (K <= 20) {
+      labNote.textContent = 'K=' + K + ' は最大分岐数 ' + maxNodes + ' 個以上を確保しつつ、実測の実行時間中央値を ' + tRow.rt.toFixed(2) + ' 秒に抑えている（Table 3 では K=20 が効率と精度の均衡点）。';
+    } else {
+      labNote.textContent = 'K=' + K + ' へ広げると特徴量被覆の余地は増えるが、実測の実行時間中央値は ' + tRow.rt.toFixed(2) + ' 秒へ増加し、K=35・40 では未完了試行も生じる。';
+    }
+  }
+
+  dsSel.addEventListener('change', update);
+  dRange.addEventListener('input', update);
+  kRange.addEventListener('input', update);
+  update();
+})();
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

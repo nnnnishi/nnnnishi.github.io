@@ -1,0 +1,550 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>予算制約つき逐次インセンティブ配分のためのアップリフト考慮 Decision Transformer（論文解説）</title>
+<meta name="description" content="UADT: Uplift-Aware Decision Transformer for Budget-Constrained Sequential Marketing Incentive Allocation（arXiv 2026）の非公式の解説。観測収益の累積（RTG）を非介入との差の累積（UTG）に置き換え、二重頑健アップリフト損失・コスト制御・Critic 誘導で逐次方策を学ぶ。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE — template v0
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Section: kicker label -> one-sentence claim (h2) -> short prose -> one figure.
+   Colour : two semantic accents only, used consistently in text, maths, figures and the teaser.
+            --a  (orange) = observed returns / inherent user value (RTG-based baselines such as SACO)
+                            and the incentive cost side (lambda_c * C(a))
+            --b  (blue)   = intervention-induced incremental gain (uplift / UTG) and the proposed
+                            framework UADT; other baselines are drawn in grey
+   Lang   : Japanese only (unofficial explainer of someone else's paper). data-lang="ja" is fixed;
+            it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+html[data-lang="en"] .lead { line-height: 1.45; letter-spacing: -0.005em; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-en); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+html[data-lang="ja"] .tb { font-family: var(--font-ja); }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.5rem/1.15 var(--font-en); letter-spacing: -0.02em; }
+html[data-lang="ja"] .points .k { font-family: var(--font-ja); font-size: 1.3rem; letter-spacing: 0; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+html[data-lang="ja"] .kicker { letter-spacing: 0.08em; }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 30ch; }
+html[data-lang="en"] h2 { line-height: 1.2; letter-spacing: -0.018em; }
+html[data-lang="ja"] h2 { max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.75rem; }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 46rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+.points .k .katex { font-size: 1.1em; }
+
+/* ---------- result tables ---------- */
+.tblwrap { max-width: var(--wide); overflow-x: auto; }
+table.res { border-collapse: collapse; font-size: 0.88rem; line-height: 1.45; min-width: 38rem; }
+table.res th, table.res td { padding: 0.42rem 0.65rem; border-bottom: 1px solid var(--hair); text-align: right; white-space: nowrap; }
+table.res th:first-child, table.res td:first-child { text-align: left; }
+table.res thead th { font-weight: 600; color: var(--muted); font-size: 0.82rem; }
+table.res thead tr:first-child th { border-bottom: 0; padding-bottom: 0; }
+table.res td { font-family: var(--font-en); font-variant-numeric: tabular-nums; }
+table.res td:first-child { font-family: var(--font-ja); }
+table.res tr.ours td { color: var(--b); font-weight: 650; background: var(--b-soft); }
+table.res tr.sep td { border-top: 1.5px solid var(--hair); }
+table.res .gap { border-left: 1px solid var(--hair); }
+table.res .best { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 0.2em; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← 予算制約つきアップリフトモデリング 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">arXiv · 2026</div>
+  <h1>UADT: Uplift-Aware Decision Transformer for Budget-Constrained Sequential Marketing Incentive Allocation</h1>
+  <p class="subtitle">予算制約つき逐次インセンティブ配分のためのアップリフト考慮 Decision Transformer</p>
+
+  <ul class="authors">
+    <li><b>Zixing Shi</b><span>DiDi Chuxing · Inner Mongolia University</span></li>
+    <li><b>Yilei Zhao</b><span>DiDi Chuxing</span></li>
+    <li><b>Hua Wei</b><span>DiDi Chuxing</span></li>
+    <li><b>Shijiao Yu</b><span>DiDi Chuxing</span></li>
+    <li><b>Peng Li</b><span>DiDi Chuxing</span></li>
+    <li><b>Tianzhu Wei</b><span>DiDi Chuxing</span></li>
+    <li><b>Junjun Zhang</b><span>DiDi Chuxing</span></li>
+  </ul>
+
+  <p class="lead">金融プラットフォームでのインセンティブ配布では、限られた予算のもとで複数回にわたる決定を続け、施策による上乗せ分をユーザーの固有価値から見分ける必要がある。既存の Decision Transformer 系手法は<span class="A">観測収益の累積（RTG）</span>を条件にするため、もともと収益の高いユーザーに偏りやすい。この論文が提案する <span class="B">UADT</span> は非介入との差を未来まで足し上げた <span class="B">Uplift-to-Go（UTG）</span>を条件に使い、観察ログの選択バイアスを二重頑健損失で抑えながら、<span class="A">コスト制御</span>と長期価値の誘導を組み合わせて逐次方策を学ぶ。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://arxiv.org/abs/2612.05359">Paper</a>
+    <a class="btn" href="https://arxiv.org/pdf/2612.05359">arXiv PDF</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。観測収益の累積 RTG では固有価値の高いユーザーに偏る模式図、SCU で非介入の収益を差し引いて UTG を作る模式図、多目的損失とコスト係数 λ_c の粗密探索の模式図、論文 Table 1 の 4 データセットでの相対収益増の比較、タイトルの 5 場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">相対収益 +6.97%〜+9.55%</span><span class="d">9 通りの予算比で平均した Causal Forest に対する相対収益増（Table 1）。公開 2 種、合成、実務の 4 データセットすべてで比較 13 手法を上回った。</span></li>
+    <li><span class="k">ROI 1.1595〜1.1908</span><span class="d">4 データセットすべてで ROI が最も高かった。各データセットで 2 番目の SACO や EFIN を上回り、予算消化率 BARate も 0.9914〜0.9991 を保った（Table 1）。</span></li>
+    <li><span class="k">1 つのモデルで予算に対応</span><span class="d">学習時にコスト係数 \(\lambda_c \sim \mathrm{Uniform}(0,1)\) を軌跡ごとに割り当てる。推論時は粗密 2 段階のグリッド探索で予算 \(B\) を満たす \(\lambda_c^\ast\) を選ぶ。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景と問題</div>
+    <h2>従来のアップリフト手法は履歴の依存を扱えず、逐次手法は観測収益に固有価値が混ざるため配分を誤りやすい</h2>
+    <p>クレジット決済などの金融プラットフォームでは、クーポンや即時割引といったインセンティブを同じユーザーに何度も配る。現在の反応は過去の働きかけや利用履歴に左右され、全体には予算の上限があるため、誰にいつどの施策を配るかを逐次に決める問題になる。</p>
+    <p>論文は既存研究の課題を三つに整理する。第一に、メタラーナーや因果フォレスト、さらには決定志向の DFCL や Bi-DFCL のような因果マーケティング手法は、おおむね 1 回ごとの機会を独立に扱うため、過去の介入による時間的な依存や長期の効果をとらえにくい。第二に、Decision Transformer（DT）やそれをクーポン配分へ応用した SACO のような系列手法は、観測された収益を足し上げた <span class="A">Return-to-Go（RTG）</span>を条件にして方策を学ぶ。観測収益には施策なしでも発生するユーザーの固有価値と施策による増分が混ざるため、増分の小さい高価値ユーザーへ予算が向きやすくなる（図1）。第三に、大規模な無作為化実験を継続するのは費用が高く、学習データの多くは既存方策による観察ログであり、選択バイアスが含まれる。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 640 272" role="img" aria-label="観測収益 RTG とアップリフト UTG の違いを示す模式図。ユーザー A は固有価値が大きく施策による増分が小さい。ユーザー B は固有価値は小さいが施策による増分が大きい。観測収益で比べるとユーザー A が大きく見えるが、非介入との差である増分で比べるとユーザー B が大きい。">
+        <text x="20" y="28" font-size="15" font-weight="600" fill="#16202E">観測収益（RTG の材料）と増分収益（UTG の材料）の違い（模式図）</text>
+        <!-- Left panel: Observed revenue -->
+        <text x="155" y="60" font-size="14" font-weight="600" fill="#C2410C" text-anchor="middle">観測収益で比べる（RTG）</text>
+        <line x1="50" y1="205" x2="260" y2="205" stroke="#16202E" stroke-width="1.5"/>
+        <!-- User A: inherent 90, uplift 15 -->
+        <rect x="85" y="115" width="46" height="90" fill="#C2410C" opacity="0.85"/>
+        <rect x="85" y="100" width="46" height="15" fill="#1D4ED8"/>
+        <text x="108" y="225" font-size="13" fill="#16202E" text-anchor="middle">ユーザー A</text>
+        <text x="108" y="90" font-size="12" font-weight="600" fill="#C2410C" text-anchor="middle">大きく見える</text>
+        <!-- User B: inherent 30, uplift 45 -->
+        <rect x="175" y="175" width="46" height="30" fill="#C2410C" opacity="0.85"/>
+        <rect x="175" y="130" width="46" height="45" fill="#1D4ED8"/>
+        <text x="198" y="225" font-size="13" fill="#16202E" text-anchor="middle">ユーザー B</text>
+        <!-- Divider -->
+        <line x1="315" y1="48" x2="315" y2="232" stroke="#D9DEE6" stroke-width="1.5" stroke-dasharray="4 4"/>
+        <!-- Right panel: Uplift only -->
+        <text x="480" y="60" font-size="14" font-weight="600" fill="#1D4ED8" text-anchor="middle">非介入との差で比べる（UTG）</text>
+        <line x1="375" y1="205" x2="585" y2="205" stroke="#16202E" stroke-width="1.5"/>
+        <!-- User A uplift 15 -->
+        <rect x="410" y="190" width="46" height="15" fill="#1D4ED8"/>
+        <text x="433" y="225" font-size="13" fill="#16202E" text-anchor="middle">ユーザー A</text>
+        <!-- User B uplift 45 -->
+        <rect x="500" y="160" width="46" height="45" fill="#1D4ED8"/>
+        <text x="523" y="225" font-size="13" fill="#16202E" text-anchor="middle">ユーザー B</text>
+        <text x="523" y="150" font-size="12" font-weight="600" fill="#1D4ED8" text-anchor="middle">増分が大きい</text>
+        <!-- Legend -->
+        <rect x="165" y="248" width="14" height="12" rx="2" fill="#C2410C" opacity="0.85"/>
+        <text x="185" y="258" font-size="13" fill="#5B6676">非介入でも生じる固有価値</text>
+        <rect x="375" y="248" width="14" height="12" rx="2" fill="#1D4ED8"/>
+        <text x="395" y="258" font-size="13" fill="#5B6676">施策による上乗せ分（アップリフト）</text>
+      </svg>
+      <figcaption>図1　観測収益と増分収益の違い（論文の主張をもとに解説者が描いた模式図）。観測収益をそのまま条件にすると、固有価値の高いユーザー A が選ばれやすく、施策の上乗せが大きいユーザー B に予算を回しにくい。</figcaption>
+    </figure>
+  </section>
+
+  <section id="setup">
+    <div class="kicker">問題設定</div>
+    <h2>各時点までの履歴から離散のインセンティブを選び、総費用を予算 B 以下に抑えて累積収益を最大にする</h2>
+    <p>ユーザーの集合を \(\mathcal{U}=\{1,\dots,N\}\)、離散の行動空間を \(\mathcal{A}=\{0,1,\dots,K\}\) とする。行動 \(0\) は非介入を表し、それ以外の行動はインセンティブの種類や強さに対応する。ユーザー \(i\) は \(T_i\) 回の決定時点を持ち、時点 \(t\) の決定前の入力は \(o_{i,t}=(x_i, a_{i,t-1}, y_{i,t-1}, c_{i,t-1}, t)\) である。\(x_i\) は静的なユーザー特徴、\(a_{i,t-1}\)、\(y_{i,t-1}\)、\(c_{i,t-1}\) は直前の行動、観測収益、発生コストを表す。時点 \(t\) までの履歴を \(H_{i,t}\triangleq o_{i,1:t}\) と書く。</p>
+    <p>学習データは過去の運用方策から集めた観察軌跡 \(\mathcal{D}_{\mathrm{OBS}}=\{(x_i,(a_{i,t},y_{i,t},c_{i,t})_{1\le t\le T_i}):i\in\mathcal{U}\}\) である。履歴 \(H_{i,t}\) のもとで行動 \(a\) を選んだときの潜在収益を \(Y_{i,t}(a)\) とすると、ログで観測できるのは実際に選ばれた行動 \(a_{i,t}\) の収益 \(y_{i,t}=Y_{i,t}(a_{i,t})\) だけで、他の行動の潜在収益は観測されない。各行動のコスト \(C(a)=\kappa_a\) はプラットフォーム側であらかじめ定まっており、非介入は \(\kappa_0=0\) である。</p>
+    <p>総予算 \(B\) のもとで、方策 \(\pi\) が選ぶ行動 \(a_{i,t}^\pi\) について、総コストを \(B\) 以下に抑えながら累積収益を最大にする。</p>
+    <div class="eq">\[ \max_{\pi}\ \sum_{i=1}^{N}\sum_{t=1}^{T_i} Y_{i,t}\!\left(a_{i,t}^{\pi}\right) \qquad \text{s.t.}\quad \sum_{i=1}^{N}\sum_{t=1}^{T_i} \color{#C2410C}{C\!\left(a_{i,t}^{\pi}\right)} \le \color{#C2410C}{B} \]</div>
+  </section>
+
+  <section id="scu-utg">
+    <div class="kicker">提案手法 1：SCU と UTG</div>
+    <h2>系列因果アップリフトモデルで非介入時の潜在収益を推定し、増分だけを未来へ足し上げた UTG を作る</h2>
+    <p><span class="B">UADT</span> は系列因果アップリフト（Sequential Causal Uplift、SCU）モデルの学習、UTG の構築、アップリフト考慮の方策学習、予算制約つき推論の 4 段階で構成される（図2）。</p>
+    <p>第 1 段階の <b>SCU モデル</b>は因果自己注意マスクを持つデコーダ型の Transformer（Causal Transformer）で履歴 \(o_{i,1:t}\) をエンコードし、現在時点の表現 \(g_{i,t}\) を得る。そこから二つのヘッドで、各行動 \(a\) の潜在収益 \(\widehat{\mu}_{i,t}(a)=\mathrm{MLP}_\mu(g_{i,t},a)\) と、過去方策の行動選択確率（傾向スコア）\(\widehat{e}_{i,t}(a)=\mathrm{softmax}_a(\mathrm{MLP}_e(g_{i,t}))\) を同時に推定する。学習は事実行動の二乗誤差と、係数 \(\beta\) を掛けた負の対数尤度の和 \(\mathcal{L}_{\mathrm{SCU}}=\mathcal{L}_{\mathrm{out}}+\beta\mathcal{L}_{\mathrm{prop}}\) で行い、学習後はパラメータを固定する。</p>
+    <p>第 2 段階ではこの固定した SCU を使って <span class="B">Uplift-to-Go（UTG）</span>を作る。まず、事実行動なら観測収益 \(y_{i,t}\)、それ以外の行動なら SCU の推定値 \(\widehat{\mu}_{i,t}(a)\) を採る利用可能収益 \(\widetilde{Y}_{i,t}(a)\) を定め、非介入との差 \(\widetilde{r}_{i,t}^{\mathrm{up}}=\widetilde{Y}_{i,t}(a_{i,t})-\widetilde{Y}_{i,t}(0)\) を 1 ステップのアップリフトとする。これを現在時点 \(t\) から軌跡の末尾 \(T_i\) まで足し上げたものが UTG である。</p>
+    <div class="eq">\[ \color{#1D4ED8}{\mathrm{UTG}_{i,t}} = \sum_{\tau=t}^{T_i} \widetilde{r}_{i,\tau}^{\mathrm{up}},\qquad \widetilde{r}_{i,t}^{\mathrm{up}} = \widetilde{Y}_{i,t}(a_{i,t}) - \color{#C2410C}{\widetilde{Y}_{i,t}(0)} \]</div>
+    <p>非介入時の収益 \(\widetilde{Y}_{i,t}(0)\) を引くことで、ユーザーの固有価値を除いた長期の増分価値を条件信号として取り出せる。隣接する時点では \(\mathrm{UTG}_{i,t+1}=\mathrm{UTG}_{i,t}-\widetilde{r}_{i,t}^{\mathrm{up}}\) の漸化式が成り立つ。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 640 270" role="img" aria-label="UADT の 4 段階の流れを示す模式図。1. 観察軌跡から SCU を学習して固定し、潜在収益 μ̂ と傾向スコア ê を得る。2. 非介入との差を末尾まで足し上げて UTG を作る。3. 特徴・UTG・λ_c を Decision Transformer に入れ、行動予測、二重頑健アップリフト、コスト制御、固定 UTG Critic 誘導の 4 つの損失で方策 π_θ を学ぶ。4. 推論時は初期 UTG と粗密グリッド探索で予算 B 以内の λ_c* を選ぶ。">
+        <defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#5B6676"/></marker></defs>
+        <!-- Stage 1 -->
+        <rect x="12" y="24" width="142" height="110" rx="10" fill="#F2F4F7" stroke="#D9DEE6" stroke-width="1.2"/>
+        <text x="83" y="48" font-size="13" font-weight="650" fill="#16202E" text-anchor="middle">1. SCU（固定）</text>
+        <text x="83" y="72" font-size="12" fill="#5B6676" text-anchor="middle">履歴から同時に推定</text>
+        <text x="83" y="96" font-size="13" fill="#16202E" text-anchor="middle">潜在収益 <tspan class="mi">μ̂</tspan>(<tspan class="mi">a</tspan>)</text>
+        <text x="83" y="118" font-size="13" fill="#16202E" text-anchor="middle">傾向スコア <tspan class="mi">ê</tspan>(<tspan class="mi">a</tspan>)</text>
+        <!-- Arrow 1->2 -->
+        <path d="M154,79 L174,79" stroke="#5B6676" stroke-width="1.5" fill="none" marker-end="url(#arr)"/>
+        <!-- Stage 2 -->
+        <rect x="176" y="24" width="134" height="110" rx="10" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.2"/>
+        <text x="243" y="48" font-size="13" font-weight="650" fill="#1D4ED8" text-anchor="middle">2. UTG 構築</text>
+        <text x="243" y="74" font-size="12" fill="#16202E" text-anchor="middle">非介入との差を抽出</text>
+        <text x="243" y="98" font-size="13" fill="#1D4ED8" text-anchor="middle"><tspan class="mi">r̃</tspan> = <tspan class="mi">Ỹ</tspan>(<tspan class="mi">a</tspan>) − <tspan class="mi">Ỹ</tspan>(0)</text>
+        <text x="243" y="120" font-size="12" fill="#16202E" text-anchor="middle">未来へ累積 → UTG</text>
+        <!-- Arrow 2->3 -->
+        <path d="M310,79 L330,79" stroke="#5B6676" stroke-width="1.5" fill="none" marker-end="url(#arr)"/>
+        <!-- Stage 3 -->
+        <rect x="332" y="16" width="154" height="126" rx="10" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.5"/>
+        <text x="409" y="40" font-size="13" font-weight="650" fill="#1D4ED8" text-anchor="middle">3. UADT 方策学習</text>
+        <text x="409" y="62" font-size="12" fill="#16202E" text-anchor="middle">入力: <tspan class="mi">z</tspan> ⊕ UTG ⊕ <tspan class="mi" fill="#C2410C">λ</tspan><tspan font-size="9" dy="3" fill="#C2410C">c</tspan></text>
+        <text x="409" y="84" font-size="12" fill="#16202E" text-anchor="middle">行動予測 + DR 損失</text>
+        <text x="409" y="104" font-size="12" fill="#C2410C" text-anchor="middle">+ λ<tspan font-size="9" dy="3">c</tspan><tspan dy="-3"> コスト損失</tspan></text>
+        <text x="409" y="124" font-size="12" fill="#1D4ED8" text-anchor="middle">+ Critic 誘導損失</text>
+        <!-- Arrow 3->4 -->
+        <path d="M486,79 L506,79" stroke="#5B6676" stroke-width="1.5" fill="none" marker-end="url(#arr)"/>
+        <!-- Stage 4 -->
+        <rect x="508" y="24" width="120" height="110" rx="10" fill="#FCEBDF" stroke="#C2410C" stroke-width="1.2"/>
+        <text x="568" y="48" font-size="13" font-weight="650" fill="#C2410C" text-anchor="middle">4. 予算つき推論</text>
+        <text x="568" y="74" font-size="12" fill="#16202E" text-anchor="middle">初期 UTG = <tspan class="mi">G</tspan><tspan font-size="9" dy="3">0</tspan></text>
+        <text x="568" y="96" font-size="12" fill="#16202E" text-anchor="middle">粗密探索で</text>
+        <text x="568" y="118" font-size="12" fill="#C2410C" text-anchor="middle"><tspan class="mi">C</tspan>(<tspan class="mi">λ</tspan><tspan font-size="9" dy="3">c</tspan><tspan dy="-3">) ≤ </tspan><tspan class="mi">B</tspan> を満たす</text>
+        <!-- Critic box below Stage 3 -->
+        <rect x="332" y="176" width="154" height="64" rx="10" fill="#F2F4F7" stroke="#D9DEE6" stroke-width="1.2"/>
+        <text x="409" y="200" font-size="13" font-weight="600" fill="#16202E" text-anchor="middle">UTG Critic（固定）</text>
+        <text x="409" y="222" font-size="12" fill="#5B6676" text-anchor="middle">条件付き平均と分散を予測</text>
+        <!-- Arrows connecting SCU -> Policy (DR) and Critic -> Policy -->
+        <path d="M83,134 L83,208 L330,208" stroke="#5B6676" stroke-width="1.2" stroke-dasharray="4 3" fill="none" marker-end="url(#arr)"/>
+        <text x="205" y="200" font-size="12" fill="#5B6676" text-anchor="middle">UTG で事前学習（<tspan class="mi">μ̂</tspan>, <tspan class="mi">ê</tspan> は DR 損失にも供給）</text>
+        <path d="M409,176 L409,144" stroke="#1D4ED8" stroke-width="1.4" fill="none" marker-end="url(#arr)"/>
+        <text x="628" y="262" font-size="12" fill="#5B6676" text-anchor="end">模式図（論文の定式化から解説者が作成）</text>
+      </svg>
+      <figcaption>図2　UADT の 4 段階の構成（論文の構成をもとに解説者が描いた模式図）。第 1 段階の SCU と別途事前学習する UTG Critic は、方策学習のあいだパラメータを固定して使う。</figcaption>
+    </figure>
+  </section>
+
+  <section id="policy-inference">
+    <div class="kicker">提案手法 2：多目的学習と推論</div>
+    <h2>二重頑健アップリフト、コスト制御、Critic 誘導を合わせた損失で学び、推論時は粗密探索で予算に合う \(\lambda_c\) を選ぶ</h2>
+    <p>第 3 段階の方策モデルには Decision Transformer を採用する。各時点の入力表現 \(z_{i,s}\)、\(\mathrm{UTG}_{i,s}\)、<span class="A">コスト制御パラメータ \(\lambda_c\)</span> を連結した \(u_{i,s}=z_{i,s}\oplus\mathrm{UTG}_{i,s}\oplus\lambda_c\) を Causal Transformer に通し、行動分布 \(\pi_\theta(a\mid u_{i,1:t})\) を出力する。学習目的は次の 4 つの損失項を組み合わせたものである。</p>
+    <div class="eq">\[ \mathcal{L}_{\mathrm{UADT}} = \mathcal{L}_{\mathrm{act}} + \alpha\Big(\,\color{#1D4ED8}{\mathcal{L}_{\mathrm{DR}}} + \color{#C2410C}{\lambda_c\,\mathcal{L}_{\mathrm{cost}}}\,\Big) + \gamma\,\color{#1D4ED8}{\mathcal{L}_{\mathrm{guide}}} \]</div>
+    <ul class="def">
+      <li><b>行動予測損失 \(\mathcal{L}_{\mathrm{act}}\)</b>　観察軌跡の事実行動に対する負の対数尤度 \(-\log\pi_\theta(a_{i,t}\mid u_{i,1:t})\)。過去の行動分布から過度に外れるのを防ぐ。</li>
+      <li><b>二重頑健アップリフト損失 \(\mathcal{L}_{\mathrm{DR}}\)</b>　行動予測だけでは過去方策の選択バイアスを引き継ぐため、SCU の潜在収益と傾向スコアから現在方策の二重頑健収益 \(\widehat{V}_{i,t}^{\mathrm{DR}}(\pi_\theta)\) と非介入の収益 \(\widehat{V}_{i,t}^{\mathrm{DR}}(0)\) を作り、その差の符号を反転して最小化する。重要度重みは傾向スコア下限 \(\varepsilon=10^{-6}\)、上限 \(M=10\) でクリップして安定化する。</li>
+      <li><b>コスト考慮損失 \(\mathcal{L}_{\mathrm{cost}}\)</b>　1 ステップの期待費用 \(\sum_a \pi_\theta(a\mid u_{i,1:t})\,C(a)\) に \(\lambda_c\) を掛ける。学習時は軌跡ごとに \(\lambda_c\sim\mathrm{Uniform}(0,1)\) を引き直し、1 つのモデルでさまざまな予算水準に対応できるようにする。</li>
+      <li><b>Critic 誘導損失 \(\mathcal{L}_{\mathrm{guide}}\)</b>　履歴と行動から UTG の条件付き平均 \(\mu_\psi^C\) と不確実性 \(\sigma_\psi^C\) を予測する Critic（CGDT に着想）を、ガウス負の対数尤度で事前に学習して固定する。方策学習では各候補行動の整合誤差 \(\ell_{i,t}^C(a)\) の期待値を最小化し、たまたま高い UTG を得ただけの事実行動を盲目的に模倣するのを抑える。</li>
+    </ul>
+    <p>第 4 段階の推論では未来のアップリフトが分からないため、学習データの初期 UTG 分布の \(q\) 分位点 \(G_0=Q_q(\mathcal{G}_{\mathrm{train}})\) で各ユーザーの目標 \(\mathrm{UTG}_{i,1}^{\mathrm{tar}}\) を初期化する。各時点で \(\arg\max_a \pi_\theta(a\mid u_{i,1:t}^{\mathrm{tar}})\) を選び、SCU が推定した単一ステップの増分 \(\widehat{r}_{i,t}^{\mathrm{up}}=\widehat{\mu}_{i,t}(a_{i,t}^\pi)-\widehat{\mu}_{i,t}(0)\) を引いて次の目標 UTG を更新する。予算 \(B\) を満たす \(\lambda_c^\ast\) は区間 \([0,1]\) をまず刻み \(0.1\) で粗く探索し、最良の \(\bar{\lambda}_c\) の前後 \(0.1\) を刻み \(0.02\) で細かく探索して、総費用 \(C(\lambda_c)\le B\) の範囲で推定総収益 \(\widehat{R}(\lambda_c)\) が最大の値を選ぶ。</p>
+  </section>
+
+  <section id="data">
+    <div class="kicker">実験の設定</div>
+    <h2>公開データ 2 種、合成データ、実務データを用い、観察データで学習して独立な RCT で評価した</h2>
+    <p>評価には 4 つのデータセットを使う。すべてのデータで、選択バイアスのある観察データ（OBS）でモデルを学習し、無作為割付の検証・テストデータ（RCT）でモデル選択と評価を行う。</p>
+    <ul class="def">
+      <li><b>CRITEO-UPLIFT v2</b>　約 1,390 万件、12 特徴量、二値処置の公開 RCT データ。conversion を収益に使う。Bi-DFCL の手順にならい、5% でログ方策シミュレータを学習し、75% からバイアス付きの OBS 学習データを作り、残りの 10%・10% を元の無作為割付のまま検証・テストに使う。単一ラウンドの標本を比較的安定した特徴量でまとめて元の記録順に並べ、系列軌跡を構成している。</li>
+      <li><b>Hillstrom</b>　64,000 件、論文の記述では 18 特徴量、3 行動（メールなしと 2 種類のメール）の公開 RCT データ。spend を収益に使う。CRITEO と同じく 5% / 75% / 10% / 10% に分け、OBS の構築と特徴量による系列化を行う。</li>
+      <li><b>Synthetic</b>　Yan ら（2023）の生成手順にもとづく 10,000 人 × 30 時点、12 特徴量、4 行動の合成系列データ。現在の行動が次の状態にも影響する。ユーザー単位で 8 : 1 : 1 に分け、学習は選択的なログ方策、検証・テストは無作為割付とする。</li>
+      <li><b>Industrial</b>　実運用のオンライン金融クレジット決済プラットフォームの 1 週間分の記録。1,224 次元の特徴量、4 行動（非介入と 3 種の施策）。ユーザー ID と実時刻で自然な系列を構成し、ユーザー単位で 8 : 1 : 1 に分ける。学習は過去方策の OBS、検証・テストは独立な無作為化実験のデータである。</li>
+    </ul>
+    <p>予算の上限はテストデータの全決定ステップで最大費用の行動を選んだときの総費用 \(B_{\max}=N_{\mathrm{dec}}C_{\max}\) に対し、9 通りの予算比 \(r_B\in\{0.2,0.3,\dots,1.0\}\) を掛けた \(B=r_B B_{\max}\) で設定する。指標は Causal Forest に対する相対収益増（Rel. Rev.）、\(\mathrm{ROI}=R(\pi)/C(\pi)\)、予算消化率 \(\mathrm{BARate}=C(\pi)/B\) で、5 試行の平均を報告する。比較対象はアップリフト手法 7 種（Causal Forest、T-Learner、DR-Learner、TARNet、CFRNet、DragonNet、EFIN）、決定志向 2 種（DFCL、Bi-DFCL）、予算制約つき逐次手法 4 種（SACO、CMDP-25/50/75）の計 13 手法である。</p>
+    <p class="src">このページの数値は arXiv v1（2026 年 12 月 3 日）の LaTeX ソースと PDF の本文・表による。オフライン評価では、RCT テストデータで事実行動と異なる行動が選ばれたときの反実仮想収益を、ユーザー単位の 5 分割交差適合で別途学習した SCU モデルで推定し、全手法の比較に共通で使っている（付録 F・G）。各データセットの具体的な行動コスト \(\kappa_a\) の数値は本文・付録の公開記述には明記されていない。</p>
+  </section>
+
+  <section id="overall">
+    <div class="kicker">実験の結果 1</div>
+    <h2>4 つのデータセットすべてで、相対収益と ROI の両方が比較した 13 手法を上回った</h2>
+    <p>9 通りの予算比で平均した結果（表1、図3）では、<span class="B">UADT</span> が 4 データセットすべてにおいて相対収益と ROI の両方で首位だった。相対収益は Causal Forest 比で CRITEO-UPLIFT v2 が +9.55%、Hillstrom が +6.97%、Synthetic が +8.06%、Industrial が +7.59% であった。次点はすべてのデータセットで <span class="A">SACO</span>（それぞれ +5.89%、+0.93%、+5.15%、+4.15%）であり、同じ Decision Transformer 系の逐次手法と比べても差が開いた。</p>
+    <p>ROI でも UADT は 1.1595〜1.1908 と全手法で最も高く、BARate も 0.9914〜0.9991 と高い予算消化率を保っている。単一ラウンドのアップリフト手法や決定志向手法は履歴の依存を使えないため伸び悩み、論文の Figure 2 が示す予算比ごとの推移でも、低・中・高のどの予算帯でも UADT が他手法を上回ったと報告されている。</p>
+    <figure>
+      <svg class="fig" id="fig-overall" viewBox="0 0 640 310" role="img" aria-label="論文 Table 1 の相対収益増の棒グラフ。4 つのデータセットで UADT と 2 番目の SACO を比較。CRITEO-UPLIFT v2 は UADT +9.55% 対 SACO +5.89%、Hillstrom は +6.97% 対 +0.93%、Synthetic は +8.06% 対 +5.15%、Industrial は +7.59% 対 +4.15%。"></svg>
+      <figcaption>図3　4 データセットにおける相対収益増（Causal Forest 基準、9 予算比・5 試行の平均）。<span class="B">■</span> UADT（提案）、<span class="A">■</span> SACO（RTG ベースの DT、全データセットで 2 番目）（論文 Table 1 の数値から解説者が作図）。</figcaption>
+    </figure>
+    <div class="tblwrap">
+      <table class="res">
+        <thead>
+          <tr><th></th><th colspan="3">CRITEO-UPLIFT v2</th><th colspan="3" class="gap">Hillstrom</th><th colspan="3" class="gap">Synthetic</th><th colspan="3" class="gap">Industrial</th></tr>
+          <tr><th>手法</th><th>Rel. Rev.</th><th>ROI</th><th>BARate</th><th class="gap">Rel. Rev.</th><th>ROI</th><th>BARate</th><th class="gap">Rel. Rev.</th><th>ROI</th><th>BARate</th><th class="gap">Rel. Rev.</th><th>ROI</th><th>BARate</th></tr>
+        </thead>
+        <tbody>
+          <tr class="ours"><td>UADT（提案）</td><td class="best">9.55%</td><td class="best">1.1595</td><td class="best">0.9937</td><td class="gap best">6.97%</td><td class="best">1.1848</td><td>0.9914</td><td class="gap best">8.06%</td><td class="best">1.1908</td><td>0.9946</td><td class="gap best">7.59%</td><td class="best">1.1806</td><td class="best">0.9991</td></tr>
+          <tr class="sep"><td>Causal Forest</td><td>0.00%</td><td>1.0956</td><td>0.9602</td><td class="gap">0.00%</td><td>1.1152</td><td>0.9897</td><td class="gap">0.00%</td><td>1.1146</td><td>0.9829</td><td class="gap">0.00%</td><td>1.1033</td><td>0.9989</td></tr>
+          <tr><td>T-Learner</td><td>-1.79%</td><td>1.0734</td><td>0.9498</td><td class="gap">-1.10%</td><td>1.0875</td><td>0.9980</td><td class="gap">-1.69%</td><td>1.0909</td><td>0.9746</td><td class="gap">-0.82%</td><td>1.0912</td><td>0.9984</td></tr>
+          <tr><td>DR-Learner</td><td>-0.11%</td><td>1.1083</td><td>0.9404</td><td class="gap">-0.31%</td><td>1.1018</td><td>0.9883</td><td class="gap">-0.17%</td><td>1.1280</td><td>0.9571</td><td class="gap">-1.16%</td><td>1.0861</td><td>0.9986</td></tr>
+          <tr><td>TARNet</td><td>-1.36%</td><td>1.0846</td><td>0.9452</td><td class="gap">-0.70%</td><td>1.1224</td><td>0.9747</td><td class="gap">-1.27%</td><td>1.1054</td><td>0.9699</td><td class="gap">-0.10%</td><td>1.0983</td><td>0.9986</td></tr>
+          <tr><td>CFRNet</td><td>-0.51%</td><td>1.1012</td><td>0.9412</td><td class="gap">-0.03%</td><td>1.1320</td><td>0.9696</td><td class="gap">-0.27%</td><td>1.1113</td><td>0.9682</td><td class="gap">0.56%</td><td>1.1058</td><td>0.9984</td></tr>
+          <tr><td>DragonNet</td><td>-0.15%</td><td>1.1049</td><td>0.9408</td><td class="gap">-0.26%</td><td>1.1122</td><td>0.9818</td><td class="gap">0.18%</td><td>1.1175</td><td>0.9728</td><td class="gap">-0.42%</td><td>1.0943</td><td>0.9985</td></tr>
+          <tr><td>EFIN</td><td>0.10%</td><td>1.1113</td><td>0.9396</td><td class="gap">-0.05%</td><td>1.1354</td><td>0.9688</td><td class="gap">4.42%</td><td>1.1351</td><td class="best">0.9979</td><td class="gap">-0.06%</td><td>1.0980</td><td>0.9989</td></tr>
+          <tr class="sep"><td>DFCL</td><td>-0.87%</td><td>1.0936</td><td>0.9429</td><td class="gap">-0.44%</td><td>1.1064</td><td>0.9860</td><td class="gap">-0.79%</td><td>1.0995</td><td>0.9711</td><td class="gap">1.30%</td><td>1.1146</td><td>0.9988</td></tr>
+          <tr><td>Bi-DFCL</td><td>-0.79%</td><td>1.0982</td><td>0.9416</td><td class="gap">0.04%</td><td>1.1170</td><td>0.9813</td><td class="gap">0.14%</td><td>1.1226</td><td>0.9640</td><td class="gap">1.46%</td><td>1.1139</td><td>0.9986</td></tr>
+          <tr class="sep"><td>SACO</td><td>5.89%</td><td>1.1168</td><td>0.9865</td><td class="gap">0.93%</td><td>1.1308</td><td>0.9737</td><td class="gap">5.15%</td><td>1.1385</td><td>0.9974</td><td class="gap">4.15%</td><td>1.1429</td><td>0.9985</td></tr>
+          <tr><td>CMDP-25</td><td>-1.12%</td><td>1.0878</td><td>0.9447</td><td class="gap">-0.76%</td><td>1.0947</td><td>0.9927</td><td class="gap">-1.32%</td><td>1.0841</td><td>0.9768</td><td class="gap">0.14%</td><td>1.1014</td><td>0.9985</td></tr>
+          <tr><td>CMDP-50</td><td>-1.64%</td><td>1.0761</td><td>0.9494</td><td class="gap">-1.15%</td><td>1.0779</td><td>0.9975</td><td class="gap">-1.68%</td><td>1.0732</td><td>0.9821</td><td class="gap">-0.47%</td><td>1.0939</td><td>0.9988</td></tr>
+          <tr><td>CMDP-75</td><td>-2.21%</td><td>1.0647</td><td>0.9542</td><td class="gap">-1.53%</td><td>1.0625</td><td class="best">0.9981</td><td class="gap">-2.34%</td><td>1.0608</td><td>0.9885</td><td class="gap">-1.71%</td><td>1.0801</td><td>0.9988</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表1　論文 Table 1 の値（9 通りの予算比の平均、5 試行の平均。下線は各列の最良値）。Rel. Rev. は各データセットの Causal Forest を基準とした相対収益増である。</p>
+  </section>
+
+  <section id="ablation">
+    <div class="kicker">実験の結果 2</div>
+    <h2>どの損失項や逐次方策を外しても収益が下がり、系列長と初期 UTG 分位点は中程度から高めの値がよかった</h2>
+    <p>主要部品を一つずつ外したアブレーション（表2）では、すべてのデータセットで性能が下がった。最も落ち込みが大きいのは SCU が推定した単一ステップのアップリフトだけで順位づけして配る SCU-only（相対収益 −7.06%〜−10.16%）であり、逐次の方策学習の寄与が大きい。次いで二重頑健アップリフト損失を外した w/o DR Loss（−4.83%〜−6.67%）、コスト損失を外した w/o Cost Loss（−3.48%〜−5.22%）、Critic 誘導を外した w/o Guidance Loss（−1.43%〜−2.38%）の順に低下した。</p>
+    <div class="tblwrap">
+      <table class="res">
+        <thead>
+          <tr><th></th><th colspan="2">CRITEO-UPLIFT v2</th><th colspan="2" class="gap">Hillstrom</th><th colspan="2" class="gap">Synthetic</th><th colspan="2" class="gap">Industrial</th></tr>
+          <tr><th>構成</th><th>Rel. Rev.</th><th>ROI</th><th class="gap">Rel. Rev.</th><th>ROI</th><th class="gap">Rel. Rev.</th><th>ROI</th><th class="gap">Rel. Rev.</th><th>ROI</th></tr>
+        </thead>
+        <tbody>
+          <tr class="ours"><td>Full UADT</td><td class="best">0.00%</td><td class="best">1.1595</td><td class="gap best">0.00%</td><td class="best">1.1848</td><td class="gap best">0.00%</td><td class="best">1.1908</td><td class="gap best">0.00%</td><td class="best">1.1806</td></tr>
+          <tr><td>w/o DR Loss</td><td>-4.83%</td><td>1.1143</td><td class="gap">-5.52%</td><td>1.1297</td><td class="gap">-6.67%</td><td>1.1232</td><td class="gap">-5.88%</td><td>1.1219</td></tr>
+          <tr><td>w/o Cost Loss</td><td>-3.48%</td><td>1.1402</td><td class="gap">-4.14%</td><td>1.1564</td><td class="gap">-5.22%</td><td>1.1496</td><td class="gap">-4.01%</td><td>1.1543</td></tr>
+          <tr><td>w/o Guidance Loss</td><td>-1.60%</td><td>1.1430</td><td class="gap">-1.43%</td><td>1.1699</td><td class="gap">-2.38%</td><td>1.1652</td><td class="gap">-1.87%</td><td>1.1612</td></tr>
+          <tr><td>SCU-only</td><td>-7.06%</td><td>1.0874</td><td class="gap">-8.72%</td><td>1.0913</td><td class="gap">-10.16%</td><td>1.0803</td><td class="gap">-8.56%</td><td>1.0899</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表2　論文 Table 2 のアブレーション結果（9 通りの予算比・5 試行の平均）。Rel. Rev. は同一データセットの Full UADT を基準とした相対変化である。</p>
+    <p>履歴の系列長 \(L\) の感度分析（論文の Figure 3）では、単一ステップに縮退する \(L=1\) から中程度の長さへ伸ばすと 4 データセットすべてで収益増が改善した。最良の系列長は CRITEO-UPLIFT v2 と Hillstrom で \(L=10\) 付近、Synthetic で \(L=15\)、Industrial で \(L=20\) であり、長すぎると関連の薄い過去の雑音が入り性能がわずかに落ちるという。</p>
+    <p>付録では推論時の初期目標 UTG の分位点 \(q\in\{0.5,0.6,0.7,0.8,0.9,1.0\}\) も比較している（図4）。\(q\) を 0.5 から上げるにつれて相対収益増は伸び、CRITEO-UPLIFT v2 と Synthetic では \(q=0.9\)、Hillstrom と Industrial では \(q=0.8\) で最高になった。一方で学習データの最大値を使う \(q=1.0\) では 4 データセットすべてで性能が下がっており、極端に大きい外れ値的な目標を全員に課すと条件つき行動予測が不安定になると論文は述べている。また、事前学習した SCU の傾向スコア予測 NLL（0.2864〜0.6841）はいずれも一様予測の \(\log|\mathcal{A}|\)（0.6931〜1.3863）を大きく下回り、UTG Critic の予測 RMSE も 5 試行を通じて安定していた（付録 Table 3・4）。</p>
+    <figure>
+      <svg class="fig" id="fig-quantile" viewBox="0 0 640 280" role="img" aria-label="論文付録 Table 5 の折れ線グラフ。初期目標 UTG の分位点 q を 0.5 から 1.0 まで変えたときの平均相対収益増。CRITEO-UPLIFT v2 は q=0.9 で 9.55%、Synthetic は q=0.9 で 8.06%、Industrial は q=0.8 で 7.59%、Hillstrom は q=0.8 で 6.97% が最高で、q=1.0 ではすべて下がる。"></svg>
+      <figcaption>図4　推論時の初期目標 UTG の分位点 \(q\) と平均相対収益増（論文付録 Table 5 の数値から解説者が作図）。黒丸は各データセットの最良点を示す。</figcaption>
+    </figure>
+  </section>
+
+  <section id="budget">
+    <div class="kicker">予算制約つきアップリフトの中での位置づけ</div>
+    <h2>非介入との差を未来まで足した UTG とコスト係数 \(\lambda_c\) を条件にし、一つの逐次方策で総予算の上限を守る</h2>
+    <ul class="def">
+      <li><b>推定するもの</b>　第 1 段階の SCU で行動ごとの潜在収益 \(\widehat{\mu}_{i,t}(a)\) と過去方策の傾向スコア \(\widehat{e}_{i,t}(a)\) を推定し、UTG Critic で長期アップリフトの条件付き分布を学ぶ。そのうえで Decision Transformer により逐次方策 \(\pi_\theta(a\mid u_{i,1:t})\) を直接学習する。</li>
+      <li><b>コストの扱い</b>　行動 \(a\) ごとにあらかじめ決まった費用 \(C(a)=\kappa_a\)（非介入は 0）。学習では期待費用を \(\lambda_c\) 倍して損失に加え、推論では総費用 \(C(\lambda_c)\le B\) の制約に使う。</li>
+      <li><b>処置の種類</b>　離散の多値（実験では 2 値、3 値、4 値）。</li>
+      <li><b>予算制約</b>　全ユーザー・全決定時点の総費用の上限 \(B\)。学習時に \(\lambda_c\sim\mathrm{Uniform}(0,1)\) をサンプリングして 1 つのモデルに多様なトレードオフを学ばせ、推論時に粗密グリッド探索で予算 \(B\) を満たす \(\lambda_c^\ast\) を選ぶ。</li>
+      <li><b>データ</b>　選択バイアスのある観察軌跡（OBS）で学習し、独立な RCT で検証・評価する。公開データ 2 種（Criteo、Hillstrom）は Bi-DFCL の手順で OBS と系列を構築し、合成データと実務の金融プラットフォームデータでも検証している。</li>
+    </ul>
+    <p>関連する逐次手法との関係を補足しておく（解説者の注）。コスト係数を条件に入れて 1 つのモデルで複数の予算水準に対応する考え方は BCORLE(\(\lambda\)) や GOAL と共通する。UADT の特徴は Decision Transformer の条件信号を観測収益の RTG から非介入との差の累積である UTG に置き換え、観察ログの選択バイアスを二重頑健アップリフト損失で補正した点にある。一方で、オフライン評価では非事実行動の収益を 5 分割交差適合の SCU モデルで補っており（全手法で共通の推定値を使用）、本番環境でのオンライン A/B テストは報告されていない点には留意が要る。</p>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@misc{shi2026uadt,
+  title         = {UADT: Uplift-Aware Decision Transformer for Budget-Constrained Sequential Marketing Incentive Allocation},
+  author        = {Shi, Zixing and Zhao, Yilei and Wei, Hua and Yu, Shijiao and Li, Peng and Wei, Tianzhu and Zhang, Junjun},
+  year          = {2026},
+  eprint        = {2612.05359},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.LG}
+}</pre>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false
+});
+
+var NS = 'http://www.w3.org/2000/svg', A = '#C2410C', B = '#1D4ED8', INK = '#16202E', MUTED = '#5B6676', HAIR = '#D9DEE6';
+function mk(svg) {
+  return function (tag, a, txt) {
+    var e = document.createElementNS(NS, tag);
+    for (var k in a) e.setAttribute(k, a[k]);
+    if (txt != null) e.textContent = txt;
+    svg.appendChild(e);
+    return e;
+  };
+}
+
+// ---------- figure 3: Table 1 (arXiv v1), Rel. Rev. of UADT vs SACO ----------
+(function () {
+  var svg = document.getElementById('fig-overall'); if (!svg) return;
+  var el = mk(svg);
+  var rows = [
+    ['CRITEO-UPLIFT v2', 9.55, 5.89],
+    ['Hillstrom', 6.97, 0.93],
+    ['Synthetic', 8.06, 5.15],
+    ['Industrial', 7.59, 4.15]
+  ];
+  var X0 = 160, SC = 40, Y0 = 46, DY = 62;
+  [0, 2, 4, 6, 8, 10].forEach(function (v) {
+    el('line', { x1: X0 + v * SC, x2: X0 + v * SC, y1: Y0 - 18, y2: Y0 + DY * 3 + 34, stroke: HAIR });
+    el('text', { x: X0 + v * SC, y: Y0 + DY * 3 + 54, 'font-size': 13, fill: MUTED, 'text-anchor': 'middle' }, '+' + v + '%');
+  });
+  rows.forEach(function (r, i) {
+    var y = Y0 + DY * i;
+    el('text', { x: X0 - 14, y: y + 14, 'font-size': 14, 'font-weight': 600, fill: INK, 'text-anchor': 'end' }, r[0]);
+    // UADT bar
+    el('rect', { x: X0, y: y - 10, width: r[1] * SC, height: 18, rx: 3, fill: B });
+    el('text', { x: X0 + r[1] * SC + 8, y: y + 4, 'font-size': 13, 'font-weight': 650, fill: B }, '+' + r[1].toFixed(2) + '%');
+    // SACO bar
+    el('rect', { x: X0, y: y + 12, width: r[2] * SC, height: 18, rx: 3, fill: A, opacity: 0.85 });
+    el('text', { x: X0 + r[2] * SC + 8, y: y + 26, 'font-size': 13, fill: A }, '+' + r[2].toFixed(2) + '%');
+  });
+  // Legend
+  el('rect', { x: 430, y: 10, width: 14, height: 12, rx: 2, fill: B });
+  el('text', { x: 450, y: 21, 'font-size': 13, fill: INK }, 'UADT（提案）');
+  el('rect', { x: 545, y: 10, width: 14, height: 12, rx: 2, fill: A, opacity: 0.85 });
+  el('text', { x: 565, y: 21, 'font-size': 13, fill: INK }, 'SACO');
+})();
+
+// ---------- figure 4: Appendix Table 5, Target UTG quantile sensitivity ----------
+(function () {
+  var svg = document.getElementById('fig-quantile'); if (!svg) return;
+  var el = mk(svg);
+  var qs = [0.5, 0.6, 0.7, 0.8, 0.9, 1.0];
+  var series = [
+    { name: 'CRITEO-UPLIFT v2', vals: [7.08, 7.92, 8.67, 9.21, 9.55, 8.91], best: 4, col: B, dash: '' },
+    { name: 'Synthetic',        vals: [5.87, 6.48, 7.13, 7.72, 8.06, 7.41], best: 4, col: '#2563EB', dash: '6 4' },
+    { name: 'Industrial',       vals: [5.34, 6.09, 6.79, 7.59, 7.24, 6.68], best: 3, col: A, dash: '' },
+    { name: 'Hillstrom',        vals: [4.83, 5.66, 6.31, 6.97, 6.55, 5.92], best: 3, col: '#7C8798', dash: '4 3' }
+  ];
+  var X0 = 76, X1 = 460, Y0 = 225, Y1 = 36;
+  function px(i) { return X0 + (X1 - X0) * (i / 5); }
+  function py(v) { return Y0 - ((v - 4) / 6) * (Y0 - Y1); }
+  [4, 6, 8, 10].forEach(function (v) {
+    el('line', { x1: X0, x2: X1, y1: py(v), y2: py(v), stroke: HAIR });
+    el('text', { x: X0 - 10, y: py(v) + 4, 'font-size': 13, fill: MUTED, 'text-anchor': 'end' }, '+' + v + '%');
+  });
+  qs.forEach(function (q, i) {
+    el('line', { x1: px(i), x2: px(i), y1: Y1, y2: Y0, stroke: HAIR, opacity: 0.6 });
+    el('text', { x: px(i), y: Y0 + 22, 'font-size': 13, fill: MUTED, 'text-anchor': 'middle' }, q.toFixed(1));
+  });
+  el('text', { x: (X0 + X1) / 2, y: Y0 + 44, 'font-size': 13, fill: INK, 'text-anchor': 'middle' }, '初期目標 UTG の分位点 q');
+  var labelY = [56, 102, 146, 188];
+  series.forEach(function (s, si) {
+    var pts = s.vals.map(function (v, i) { return px(i) + ',' + py(v); }).join(' ');
+    var attr = { points: pts, fill: 'none', stroke: s.col, 'stroke-width': 2.4 };
+    if (s.dash) attr['stroke-dasharray'] = s.dash;
+    el('polyline', attr);
+    s.vals.forEach(function (v, i) {
+      el('circle', { cx: px(i), cy: py(v), r: i === s.best ? 5.5 : 3.5, fill: i === s.best ? INK : s.col });
+    });
+    // Legend on right
+    var ly = labelY[si];
+    var la = { x1: 484, x2: 508, y1: ly, y2: ly, stroke: s.col, 'stroke-width': 2.5 };
+    if (s.dash) la['stroke-dasharray'] = s.dash;
+    el('line', la);
+    el('text', { x: 515, y: ly + 4, 'font-size': 13, 'font-weight': 600, fill: INK }, s.name);
+    el('text', { x: 515, y: ly + 20, 'font-size': 12, fill: MUTED }, '最良 q=' + qs[s.best].toFixed(1) + ' (+' + s.vals[s.best].toFixed(2) + '%)');
+  });
+})();
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

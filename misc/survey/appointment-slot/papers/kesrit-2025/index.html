@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Keşrit ら（2025）：二段階外来のブロック・スケジューリングによる予約テンプレート設計（論文解説）</title>
+<meta name="description" content="Block Scheduling in Two-stage Outpatient Clinics: Appointment Template Design（arXiv 2025）の非公式の解説。医師補助（PA）と医師（P）の二段階外来で、患者タイプ別の需要比をそろえたブロックを繰り返す予約テンプレートを設計し、強 NP 困難な問題に対する空き時間ゼロのヒューリスティックと確率的診察時間での検証を示す。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = SAA's heavy computation, FCFA's provider idle/overtime, and Algorithm 1/3's stage-2 waiting
+            --b (blue)   = proposed two-stage block scheduling (especially alternating Algorithm 2/4) and provider efficiency
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+html[data-lang="en"] .lead { line-height: 1.45; letter-spacing: -0.005em; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-en); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+html[data-lang="ja"] .tb { font-family: var(--font-ja); }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.5rem/1.15 var(--font-en); letter-spacing: -0.02em; }
+html[data-lang="ja"] .points .k { font-family: var(--font-ja); font-size: 1.3rem; letter-spacing: 0; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+html[data-lang="ja"] .kicker { letter-spacing: 0.08em; }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 30ch; }
+html[data-lang="en"] h2 { line-height: 1.2; letter-spacing: -0.018em; }
+html[data-lang="ja"] h2 { max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.75rem; }
+figure.narrow img { max-width: 36rem; }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 48rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+.points .k .katex { font-size: 1.1em; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--wide); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.42rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl td:not(:first-child), table.tbl th:not(:first-child) { white-space: nowrap; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { max-width: var(--wide); overflow-x: auto; }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← 予約枠の断片化と予約受付 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">arXiv · 2025</div>
+  <h1>Block Scheduling in Two-stage Outpatient Clinics: Appointment Template Design</h1>
+  <p class="subtitle">二段階外来におけるブロック・スケジューリングによる予約テンプレート設計</p>
+
+  <ul class="authors">
+    <li><b>Pelin Keşrit</b><span>Department of Industrial &amp; Systems Engineering, Texas A&amp;M University</span></li>
+    <li><b>Chelliah Sriskandarajah</b><span>Mays Business School, Texas A&amp;M University</span></li>
+    <li><b>Jon M. Stauffer</b><span>Mays Business School, Texas A&amp;M University</span></li>
+  </ul>
+
+  <p class="lead">医師補助（PA）と医師（P）の二段階で患者を診る外来では、患者ごとに必要な段階と診察時間が異なるため、待ち時間・空き時間・残業のすべてを抑える予約表づくりが難しい。<span class="A">先着順（FCFA）の割当は医療者の空き時間と残業を増やし、確率計画の標本平均近似（SAA）は 1 シナリオに 50 時間超を要して現場で運用しにくい</span>。Keşrit らは需要比どおりに患者タイプを並べる<span class="B">二段階ブロック・スケジューリング</span>を定式化し、医師の空き時間を抑えつつ約 1.16 秒で生成できる繰り返し予約テンプレートを示した。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://arxiv.org/abs/2511.06557">arXiv</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。PAと医師の二段階外来で患者タイプにより経路が異なる設定、強NP困難性とSAAの50時間超の計算負担、PAの隙間へ第1段階のみの患者を差し込むAlgorithm 2・4の仕組み、確率的診察時間での空き時間と残業時間の比較、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">50 時間超 → 1.16 秒</span><span class="d">確率的診察時間の 2 ブロック問題で、SAA が 1 シナリオに 50 時間超を要するのに対し、提案する Algorithm 4 は 1.16 秒で繰り返しテンプレートを作る（論文 Table 8）。</span></li>
+    <li><span class="k">医師の空き時間 8.33 分</span><span class="d">32 人規模の確率的実験で Algorithm 4 の医師空き時間は平均 8.33 分となり、FCFA（43.19 分）や SAA（13.89〜52.73 分）を下回る（論文 Tables 9–10）。</span></li>
+    <li><span class="k">平均偏差 46% 未満で空きゼロ</span><span class="d">診察時間にばらつきがあっても、100 個のランダム事例では平均からの偏差が平均 46% 未満（17〜69%）なら医師の空き時間ゼロを保てる（論文 Lemma 6・Section 5.2）。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景と問題設定</div>
+    <h2>医師補助と医師の二段階外来で需要比をそろえたブロックを繰り返すと、1 日の負荷を平準化できる</h2>
+    <p>米国をはじめ外来診療の需要は増え続けており、診療能力を高めて人件費を抑えるために、医師（Physician、以下 P）に加えて医師補助（Physician Assistant、以下 PA。ナース・プラクティショナーなどの中間職種を含む）を置く二段階外来が広がっている。しかし二段階にすると、第 1 段階の遅れが第 2 段階に波及し、各段階での患者待ち時間と医療者の空き時間・残業を同時に抑えることが難しくなる。また数理最適化で得た複雑な予約表は現場で運用しにくいという課題もある。</p>
+    <p>本論文は第 1 段階に PA を 1 人、第 2 段階に P を 1 人置く二段階外来を対象とする（付録 G で PA・P 各 \(p\) 人の並列構成を \(p\) 個の部分系に分解する拡張にも触れる）。患者は \(m\) 個のタイプに分かれ、事前予約の時点でタイプが分かっているとする。各患者は受診経路によって次の 2 群に分かれる。</p>
+    <ul class="def">
+      <li><strong>\(Q\) 群（タイプ \(1, \dots, q\)）</strong>：PA の診察（平均時間 \(\lambda_i > 0\)）だけで完了し、P には回らない（\(\mu_i = 0\)）。1 ブロックあたりの人数は合計 \(v = \sum_{i=1}^q r_i\)。</li>
+      <li><strong>\(Q^+\) 群（タイプ \(q+1, \dots, m\)）</strong>：PA で診察（\(\lambda_i > 0\)）を受けたあと続けて P の診察（\(\mu_i \ge \lambda_i > 0\)）を受ける。1 ブロックあたりの人数は \(r - v\)。</li>
+    </ul>
+    <p>著者らはトヨタ生産方式の平準化に由来し、単一段階外来で Lee ら（2018）が用いた<strong>ブロック・スケジューリング</strong>を二段階外来へ拡張する。各患者タイプの需要比 \(r_i\)（合計 \(r = \sum_{i=1}^m r_i\) 人）を 1 つのブロック \(\pi\) にまとめ、その同じブロックを 1 日の計画期間（通常診療時間 \(R\)）にわたって \(k\) 回繰り返すことで、計 \(n = kr\) 人の予約テンプレート \(\Gamma = (\pi_1, \dots, \pi_k)\) を作る。基本モデルでは全員が時間どおりに来院し、飛び込みや無断キャンセルはないと仮定する（無断キャンセルとオーバーブッキングは付録 H で別に検証する）。また PA 負荷 \(L_a = \sum_{i=1}^m r_i \lambda_i\) が P 負荷 \(L_p = \sum_{i=1}^m r_i \mu_i\) 以下の場合を扱う（\(L_a > L_p\) のときは付録 A の Algorithm 5 で余剰の \(Q\) 群患者を最終 \((k+1)\) ブロックへ移して調整する）。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 760 220" role="img" aria-label="二段階外来の患者の流れとブロックの繰り返しを示す模式図。全患者が第1段階のPAを通り、Q群はそのまま退院し、Q+群は第2段階のPへ進む。同じ患者比のブロックをk回繰り返して1日の予約テンプレートを作る。">
+        <defs>
+          <marker id="arr-ink" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+            <path d="M 0 1 L 8 5 L 0 9 z" fill="#16202E"/>
+          </marker>
+          <marker id="arr-b" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+            <path d="M 0 1 L 8 5 L 0 9 z" fill="#1D4ED8"/>
+          </marker>
+          <marker id="arr-a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+            <path d="M 0 1 L 8 5 L 0 9 z" fill="#C2410C"/>
+          </marker>
+        </defs>
+        <text x="20" y="24" font-size="13" font-weight="600" fill="#5B6676">二段階外来の流れ（模式図）</text>
+        <!-- Left: arrival -->
+        <rect x="20" y="76" width="110" height="58" rx="10" fill="#F2F4F7" stroke="#D9DEE6" stroke-width="1.5"/>
+        <text x="75" y="101" font-size="13" font-weight="600" fill="#16202E" text-anchor="middle">予約患者</text>
+        <text x="75" y="120" font-size="11.5" fill="#5B6676" text-anchor="middle">m タイプ（比 rᵢ）</text>
+        <!-- Arrow to PA -->
+        <line x1="130" y1="105" x2="176" y2="105" stroke="#16202E" stroke-width="1.8" marker-end="url(#arr-ink)"/>
+        <!-- Stage 1 PA -->
+        <rect x="180" y="72" width="140" height="66" rx="10" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="2"/>
+        <text x="250" y="99" font-size="13.5" font-weight="650" fill="#1D4ED8" text-anchor="middle">第 1 段階：PA</text>
+        <text x="250" y="121" font-size="11.5" fill="#16202E" text-anchor="middle">全員を診察（時間 λᵢ）</text>
+        <!-- Branch Q group (top right) -->
+        <path d="M 320 90 L 372 52 L 420 52" fill="none" stroke="#C2410C" stroke-width="1.8" marker-end="url(#arr-a)"/>
+        <text x="366" y="44" font-size="11.5" font-weight="600" fill="#C2410C" text-anchor="middle">Q 群（μᵢ = 0）</text>
+        <rect x="424" y="28" width="128" height="48" rx="9" fill="#FCEBDF" stroke="#C2410C" stroke-width="1.5"/>
+        <text x="488" y="49" font-size="12.5" font-weight="600" fill="#C2410C" text-anchor="middle">第 1 段階で完了</text>
+        <text x="488" y="66" font-size="11" fill="#16202E" text-anchor="middle">P には回らず退院</text>
+        <!-- Branch Q+ group (bottom right) -->
+        <path d="M 320 120 L 372 154 L 420 154" fill="none" stroke="#1D4ED8" stroke-width="1.8" marker-end="url(#arr-b)"/>
+        <text x="366" y="176" font-size="11.5" font-weight="600" fill="#1D4ED8" text-anchor="middle">Q⁺ 群（λᵢ ≤ μᵢ）</text>
+        <rect x="424" y="124" width="144" height="60" rx="10" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="2"/>
+        <text x="496" y="149" font-size="13.5" font-weight="650" fill="#1D4ED8" text-anchor="middle">第 2 段階：医師 P</text>
+        <text x="496" y="170" font-size="11.5" fill="#16202E" text-anchor="middle">続けて診察（時間 μᵢ）</text>
+        <!-- Right: Repeat blocks -->
+        <line x1="590" y1="24" x2="590" y2="196" stroke="#D9DEE6" stroke-width="1" stroke-dasharray="4 4"/>
+        <text x="608" y="24" font-size="13" font-weight="600" fill="#5B6676">1 日のテンプレート Γ</text>
+        <rect x="610" y="48" width="130" height="36" rx="8" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.5"/>
+        <text x="675" y="71" font-size="12.5" font-weight="600" fill="#1D4ED8" text-anchor="middle">ブロック π₁（r 人）</text>
+        <rect x="610" y="96" width="130" height="36" rx="8" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.5"/>
+        <text x="675" y="119" font-size="12.5" font-weight="600" fill="#1D4ED8" text-anchor="middle">ブロック π₂（r 人）</text>
+        <text x="675" y="152" font-size="14" fill="#5B6676" text-anchor="middle">⋮</text>
+        <rect x="610" y="162" width="130" height="36" rx="8" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.5"/>
+        <text x="675" y="185" font-size="12.5" font-weight="600" fill="#1D4ED8" text-anchor="middle">ブロック πₖ（r 人）</text>
+      </svg>
+      <figcaption>図1　二段階外来の患者フローとブロックの繰り返し構造（解説者による模式図）。全員が PA を通ったあと、\(Q\) 群は退院し、\(Q^+\) 群のみ P へ進む。同じ患者比のブロック \(\pi\) を \(k\) 回繰り返して 1 日のテンプレート \(\Gamma\) を作る。</figcaption>
+    </figure>
+  </section>
+
+  <section id="complexity">
+    <div class="kicker">単一ブロックの数理モデルと計算量</div>
+    <h2>医療者の空き時間ゼロを保ちつつ患者待ち時間を最小化する問題は強 NP 困難であり、Algorithm 1 は空きゼロの基準解を \(O(r \log r)\) 時間で作る</h2>
+    <p>まず 1 ブロック \(\pi\)（\(r\) 人）だけを取り上げ、患者待ち時間（単価 \(\alpha\)）、PA 空き時間（単価 \(\beta_a\)）、P 空き時間（単価 \(\beta_p\)）の重み付き和を最小にする混合整数線形計画（Single Block Model）を定式化する。決定変数 \(x_{lj} \in \{0, 1\}\) は患者 \(l\) をブロック内の第 \(j\) 枠へ割り当てるとき 1 をとる。先頭の枠には \(Q\) 群の患者を置かず、P の開始が遅れすぎないようにする。さらに計画期間全体（\(k\) ブロック・計 \(n = kr\) 人）のモデル（Planning Horizon Model、Section 4）では、第 1 段階の待ち時間 \(w_a^t\) と PA・P の残業 \(b_a, b_p\)（単価 \(o_a, o_p\)）を加えた総費用を最小化する。</p>
+    <div class="eq">\[ \min \; \alpha \sum_{t=1}^{n} \bigl(w_a^t + \bar{w}_p^t\bigr) + \beta_a \sum_{t=1}^{n} d_a^t + \beta_p \sum_{t=1}^{n} d_p^t + o_a b_a + o_p b_p \]</div>
+    <p>次に、診察時間が確定的な場合に PA・P 双方の空き時間をゼロに保ちつつ患者待ち時間 \(W_a(\pi) + W_p(\pi)\) を最小化する問題（Problem P1）を解析する。論文の Theorem 1 は 3-Partition 問題からの帰着によって Problem P1 が<strong>強 NP 困難</strong>であることを証明した（付録 B）。\(Q^+\) 群の患者を第 2 段階の待ちなしで並べたときに PA 側に生じる空き枠へ、\(Q\) 群の患者を隙間なく詰め切れるかどうかが 3-Partition と同値になるためである。</p>
+    <p>そこで著者らはまず単純な空きゼロ解を作る <strong>Algorithm 1</strong> を提案した。計算量は \(O(r \log r)\) である。</p>
+    <ul class="def">
+      <li><strong>前半列 \(\sigma_f\)（\(Q^+\) 群）</strong>：第 1 段階の診察時間 \(\lambda_i\) の降順（\(\lambda_{q+1} \ge \dots \ge \lambda_m\)）に並べる。同じ \(\lambda_i\) なら \(\mu_i - \lambda_i\)（同値に \(\mu_i\)）が小さい患者を先にする。</li>
+      <li><strong>後半列 \(\sigma_b\)（\(Q\) 群）</strong>：\(Q\) 群の患者を任意の順で後半に並べる。</li>
+    </ul>
+    <p>論文は Algorithm 1 が必ず PA・P 双方の空き時間ゼロのブロック \(\pi\) を与えること（Lemma 1）、その総待ち時間が \(\sum_{j=1}^{\gamma-1}(\gamma - j)(\mu_{v+j} - \lambda_{v+j+1})\)（\(\gamma = r - v\)）と閉じた式で表せること（Lemma 2）、\(\lambda_i\) の降順を保つ前半列の中で最小の待ち時間を与えること（Lemma 3）、そして待ち時間の上界がタイトであること（Lemma 4）を証明した。ただし \(Q^+\) 群を連続して並べる構造上、\(\mu_i \ge \lambda_i\) の差が積み重なって第 2 段階の待ち時間が長くなりやすい。</p>
+  </section>
+
+  <section id="improved">
+    <div class="kicker">交互配置による改善と複数ブロックへの展開</div>
+    <h2>PA の隙間へ \(Q\) 群の患者を差し込む Algorithm 2・4 は、医師の空きゼロを保ったまま待ち時間を大きく減らす</h2>
+    <p>Algorithm 1 で患者の待ち時間が膨らむ原因は、前の \(Q^+\) 群の患者がまだ P で診察を受けている間に次の \(Q^+\) 群の患者を PA へ通してしまい、P の前で待たせることにある。そこで著者らは \(Q^+\) 群と \(Q\) 群を交互に組む <strong>Algorithm 2</strong>（計算量 \(O(m^2)\)）を考案した。</p>
+    <ul class="def">
+      <li><strong>手順 1〜3（\(Q^+\) 群の無待ち配置）</strong>：\(Q^+\) 群を \(\lambda_i\) の降順に並べ、PA の終了時刻と P の開始時刻が一致する（第 2 段階の待ちゼロ）ように配置する。すると PA 側に空き区間が生じる。</li>
+      <li><strong>手順 4〜5（\(Q\) 群の差し込み）</strong>：\(Q\) 群を \(\lambda_i\) の昇順に並べ、PA 側の空き区間のうち収まる最も早い区間へ順に詰め込む。</li>
+      <li><strong>手順 6〜7（隙間の解消と残り患者の配置）</strong>：PA に空きが残れば以降の患者を前倒しして隙間を詰め、入り切らなかった \(Q\) 群の患者を末尾に置く。</li>
+    </ul>
+    <p>こうして得た単一ブロック \(\pi\) を計画期間にわたって \(k\) 回繰り返し、次のブロックで P が診察を始める時刻を前ブロックの P の終了時刻に合わせる（\((e_p^1)_{c+1} = (f_p^r)_c\)）ことで、Algorithm 1 から <strong>Algorithm 3</strong>、Algorithm 2 から <strong>Algorithm 4</strong> の 1 日テンプレートを得る（Section 4.1）。いずれのテンプレートでも P の空き時間はゼロに保たれ、Algorithm 3 の総待ち時間の上界（Lemma 5）は Algorithm 4 にも成り立つ。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 760 310" role="img" aria-label="論文 Table 4 の例1（9人）に対する Algorithm 1 と Algorithm 2 のガントチャート比較（模式図）。Algorithm 1 は Q+ 群（T3, T4×3）を連続配置し第2段階の待ち時間が計90分生じる。Algorithm 2 は PA の隙間に Q 群（T1×3, T2）を差し込み、PA・P の空き時間ゼロを保ったまま待ち時間を大きく減らす。">
+        <!-- Scale: t=0..150 mapped to x=75..715 (scale = 640/150 = 4.2667 px/min) -->
+        <text x="18" y="22" font-size="13" font-weight="600" fill="#16202E">論文 Example 1（Table 4：T1 λ=10×3、T2 λ=15×2、T3 λ=20/μ=25×1、T4 λ=15/μ=35×3）の比較（模式図）</text>
+        <!-- Legend -->
+        <rect x="18" y="34" width="14" height="11" rx="2" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.2"/>
+        <text x="38" y="44" font-size="11.5" fill="#16202E">Q⁺ 群（T3・T4：PA → P）</text>
+        <rect x="200" y="34" width="14" height="11" rx="2" fill="#FCEBDF" stroke="#C2410C" stroke-width="1.2"/>
+        <text x="220" y="44" font-size="11.5" fill="#16202E">Q 群（T1・T2：PA のみ）</text>
+
+        <!-- Panel A: Algorithm 1 -->
+        <text x="18" y="72" font-size="12.5" font-weight="650" fill="#C2410C">Algorithm 1：Q⁺ 群を前半に連続配置（PA・P 空きゼロ、第 2 段階の総待ち時間 90 分）</text>
+        <text x="64" y="102" font-size="12" font-weight="600" fill="#5B6676" text-anchor="end">PA</text>
+        <text x="64" y="136" font-size="12" font-weight="600" fill="#5B6676" text-anchor="end">P</text>
+        <!-- Alg 1 PA bars: T3[0,20], T4[20,35], T4[35,50], T4[50,65], T2[65,80], T2[80,95], T1[95,105], T1[105,115], T1[115,125] -->
+        <g transform="translate(75, 84)">
+          <rect x="0" y="0" width="85.3" height="26" rx="3" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.2"/>
+          <text x="42.6" y="17" font-size="11.5" font-weight="600" fill="#1D4ED8" text-anchor="middle">T3 (20)</text>
+          <rect x="85.3" y="0" width="64" height="26" rx="3" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.2"/>
+          <text x="117.3" y="17" font-size="11.5" font-weight="600" fill="#1D4ED8" text-anchor="middle">T4 (15)</text>
+          <rect x="149.3" y="0" width="64" height="26" rx="3" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.2"/>
+          <text x="181.3" y="17" font-size="11.5" font-weight="600" fill="#1D4ED8" text-anchor="middle">T4 (15)</text>
+          <rect x="213.3" y="0" width="64" height="26" rx="3" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.2"/>
+          <text x="245.3" y="17" font-size="11.5" font-weight="600" fill="#1D4ED8" text-anchor="middle">T4 (15)</text>
+          <rect x="277.3" y="0" width="64" height="26" rx="3" fill="#FCEBDF" stroke="#C2410C" stroke-width="1.2"/>
+          <text x="309.3" y="17" font-size="11" fill="#C2410C" text-anchor="middle">T2 (15)</text>
+          <rect x="341.3" y="0" width="64" height="26" rx="3" fill="#FCEBDF" stroke="#C2410C" stroke-width="1.2"/>
+          <text x="373.3" y="17" font-size="11" fill="#C2410C" text-anchor="middle">T2 (15)</text>
+          <rect x="405.3" y="0" width="42.7" height="26" rx="3" fill="#FCEBDF" stroke="#C2410C" stroke-width="1.2"/>
+          <text x="426.6" y="17" font-size="10.5" fill="#C2410C" text-anchor="middle">T1</text>
+          <rect x="448" y="0" width="42.7" height="26" rx="3" fill="#FCEBDF" stroke="#C2410C" stroke-width="1.2"/>
+          <text x="469.3" y="17" font-size="10.5" fill="#C2410C" text-anchor="middle">T1</text>
+          <rect x="490.7" y="0" width="42.7" height="26" rx="3" fill="#FCEBDF" stroke="#C2410C" stroke-width="1.2"/>
+          <text x="512" y="17" font-size="10.5" fill="#C2410C" text-anchor="middle">T1</text>
+          <!-- Alg 1 P bars: T3[20,45], T4[45,80], T4[80,115], T4[115,150] -->
+          <rect x="85.3" y="34" width="106.7" height="26" rx="3" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.2"/>
+          <text x="138.6" y="51" font-size="11.5" font-weight="600" fill="#1D4ED8" text-anchor="middle">T3 (25)</text>
+          <rect x="192" y="34" width="149.3" height="26" rx="3" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.2"/>
+          <text x="266.6" y="51" font-size="11.5" font-weight="600" fill="#1D4ED8" text-anchor="middle">T4 (35)</text>
+          <rect x="341.3" y="34" width="149.3" height="26" rx="3" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.2"/>
+          <text x="416" y="51" font-size="11.5" font-weight="600" fill="#1D4ED8" text-anchor="middle">T4 (35)</text>
+          <rect x="490.7" y="34" width="149.3" height="26" rx="3" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.2"/>
+          <text x="565.3" y="51" font-size="11.5" font-weight="600" fill="#1D4ED8" text-anchor="middle">T4 (35)</text>
+          <!-- Wait annotations (dashed red arrows from PA end to P start for T4s) -->
+          <line x1="149.3" y1="26" x2="192" y2="34" stroke="#C2410C" stroke-width="1.2" stroke-dasharray="3 2"/>
+          <line x1="213.3" y1="26" x2="341.3" y2="34" stroke="#C2410C" stroke-width="1.2" stroke-dasharray="3 2"/>
+          <line x1="277.3" y1="26" x2="490.7" y2="34" stroke="#C2410C" stroke-width="1.2" stroke-dasharray="3 2"/>
+        </g>
+
+        <!-- Divider -->
+        <line x1="18" y1="164" x2="740" y2="164" stroke="#D9DEE6" stroke-width="1"/>
+
+        <!-- Panel B: Algorithm 2 -->
+        <text x="18" y="188" font-size="12.5" font-weight="650" fill="#1D4ED8">Algorithm 2：PA の隙間に Q 群を差し込んで交互配置（PA・P 空きゼロのまま待ちを大幅削減）</text>
+        <text x="64" y="218" font-size="12" font-weight="600" fill="#5B6676" text-anchor="end">PA</text>
+        <text x="64" y="252" font-size="12" font-weight="600" fill="#5B6676" text-anchor="end">P</text>
+        <!-- Alg 2 PA bars: T3[0,20], T1[20,30], T4[30,45], T1[45,55], T1[55,65], T4[65,80], T2[80,95], T4[95,110], T2[110,125] -->
+        <g transform="translate(75, 200)">
+          <rect x="0" y="0" width="85.3" height="26" rx="3" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.2"/>
+          <text x="42.6" y="17" font-size="11.5" font-weight="600" fill="#1D4ED8" text-anchor="middle">T3 (20)</text>
+          <rect x="85.3" y="0" width="42.7" height="26" rx="3" fill="#FCEBDF" stroke="#C2410C" stroke-width="1.2"/>
+          <text x="106.6" y="17" font-size="10.5" fill="#C2410C" text-anchor="middle">T1</text>
+          <rect x="128" y="0" width="64" height="26" rx="3" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.2"/>
+          <text x="160" y="17" font-size="11.5" font-weight="600" fill="#1D4ED8" text-anchor="middle">T4 (15)</text>
+          <rect x="192" y="0" width="42.7" height="26" rx="3" fill="#FCEBDF" stroke="#C2410C" stroke-width="1.2"/>
+          <text x="213.3" y="17" font-size="10.5" fill="#C2410C" text-anchor="middle">T1</text>
+          <rect x="234.7" y="0" width="42.7" height="26" rx="3" fill="#FCEBDF" stroke="#C2410C" stroke-width="1.2"/>
+          <text x="256" y="17" font-size="10.5" fill="#C2410C" text-anchor="middle">T1</text>
+          <rect x="277.3" y="0" width="64" height="26" rx="3" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.2"/>
+          <text x="309.3" y="17" font-size="11.5" font-weight="600" fill="#1D4ED8" text-anchor="middle">T4 (15)</text>
+          <rect x="341.3" y="0" width="64" height="26" rx="3" fill="#FCEBDF" stroke="#C2410C" stroke-width="1.2"/>
+          <text x="373.3" y="17" font-size="11" fill="#C2410C" text-anchor="middle">T2 (15)</text>
+          <rect x="405.3" y="0" width="64" height="26" rx="3" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.2"/>
+          <text x="437.3" y="17" font-size="11.5" font-weight="600" fill="#1D4ED8" text-anchor="middle">T4 (15)</text>
+          <rect x="469.3" y="0" width="64" height="26" rx="3" fill="#FCEBDF" stroke="#C2410C" stroke-width="1.2"/>
+          <text x="501.3" y="17" font-size="11" fill="#C2410C" text-anchor="middle">T2 (15)</text>
+          <!-- Alg 2 P bars (identical P timeline!) -->
+          <rect x="85.3" y="34" width="106.7" height="26" rx="3" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.2"/>
+          <text x="138.6" y="51" font-size="11.5" font-weight="600" fill="#1D4ED8" text-anchor="middle">T3 (25)</text>
+          <rect x="192" y="34" width="149.3" height="26" rx="3" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.2"/>
+          <text x="266.6" y="51" font-size="11.5" font-weight="600" fill="#1D4ED8" text-anchor="middle">T4 (35)</text>
+          <rect x="341.3" y="34" width="149.3" height="26" rx="3" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.2"/>
+          <text x="416" y="51" font-size="11.5" font-weight="600" fill="#1D4ED8" text-anchor="middle">T4 (35)</text>
+          <rect x="490.7" y="34" width="149.3" height="26" rx="3" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.2"/>
+          <text x="565.3" y="51" font-size="11.5" font-weight="600" fill="#1D4ED8" text-anchor="middle">T4 (35)</text>
+          <!-- Time axis ticks -->
+          <line x1="0" y1="74" x2="640" y2="74" stroke="#5B6676" stroke-width="1"/>
+          <text x="0" y="90" font-size="11" fill="#5B6676" text-anchor="middle">0</text>
+          <text x="85.3" y="90" font-size="11" fill="#5B6676" text-anchor="middle">20</text>
+          <text x="192" y="90" font-size="11" fill="#5B6676" text-anchor="middle">45</text>
+          <text x="341.3" y="90" font-size="11" fill="#5B6676" text-anchor="middle">80</text>
+          <text x="490.7" y="90" font-size="11" fill="#5B6676" text-anchor="middle">115</text>
+          <text x="533.3" y="90" font-size="11" fill="#5B6676" text-anchor="middle">125</text>
+          <text x="640" y="90" font-size="11" fill="#5B6676" text-anchor="middle">150（分）</text>
+        </g>
+      </svg>
+      <figcaption>図2　論文 Table 4 の例 1（\(r = 9\) 人、\(L_a = 125\) 分、\(L_p = 130\) 分）に対する Algorithm 1 と Algorithm 2 の配置比較（解説者による模式図。配置は論文の Figures 2・7 に対応）。Algorithm 2 は PA の隙間に \(Q\) 群（\(T1, T2\)）を挟むことで、P の終了時刻 150 分と双方の空きゼロを保ったまま第 2 段階の待ち時間を大幅に減らす。</figcaption>
+    </figure>
+    <p>確定的診察時間の 100 事例（\(R = 200\) 分、\(\alpha = 1\)、\(\beta_a = \beta_p = 5\)、付録 E）で Planning Horizon Model の最適解と比べると、Algorithm 3 は患者待ち時間が 200.08 分（最適解は約 29〜31 分）まで増えるのに対し、Algorithm 4 は PA・P の空き時間と残業時間を Algorithm 3 と同じ水準に保ったまま患者待ち時間を 62.16 分へ約 70% 減らした。最適解でもブロック内の多くで \(Q\) 群と \(Q^+\) 群が交互に並んでおり、Algorithm 4 と同じ構造をとっている（論文 Table EC.6）。</p>
+    <div class="tblwrap">
+    <table class="tbl">
+      <thead><tr><th>手法（確定的・\(R = 200\) 分）</th><th>PA 残業（分）</th><th>P 残業（分）</th><th>PA 空き（分）</th><th>P 空き（分）</th><th>患者待ち（分）</th></tr></thead>
+      <tbody>
+        <tr><td>最適モデル（\(o_a = o_p = 1 \sim 30\)）</td><td>38.18〜38.19</td><td>79.71〜80.35</td><td>0.02〜0.03</td><td>0.00〜0.01</td><td>29.34〜31.11</td></tr>
+        <tr><td>Algorithm 3（\(Q^+\) を前半に集中）</td><td>51.53</td><td>85.91</td><td>14.23</td><td>0.00</td><td class="A">200.08</td></tr>
+        <tr><td>Algorithm 4（\(Q^+\) と \(Q\) を交互配置）</td><td>51.53</td><td>85.91</td><td>14.23</td><td class="B">0.00</td><td class="B">62.16</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="src">表1　確定的診察時間の 100 事例における計画期間スケジュール比較（論文 Tables EC.3–EC.5 の集計値、\(\alpha = 1, \beta_a = \beta_p = 5, R = 200\) 分）。Algorithm 3・4 は費用係数に依存しないため時間指標は一定である。</p>
+  </section>
+
+  <section id="stochastic">
+    <div class="kicker">確率的な診察時間と SAA モデル</div>
+    <h2>診察時間にばらつきがあっても平均からの偏差が平均 46% 未満なら空きゼロを保て、SAA は 1 シナリオに 50 時間超を要する</h2>
+    <p>実際の外来では診察時間が毎回変動する。Section 5 では各患者タイプ \(i\) の診察時間 \(\tilde{\lambda}_i, \tilde{\mu}_i\) がそれぞれ区間 \([(1 - w/2)\lambda_i, (1 + w/2)\lambda_i]\) および \([(1 - w/2)\mu_i, (1 + w/2)\mu_i]\) の一様分布に従う設定を考え、変動幅 \(w\) のもとで Algorithm 1 がすべての実現経路において P の空き時間ゼロを保つ十分条件を示した（Lemma 6）。予約時刻を \(\tau_a^{\sigma_j} = (1 - w/2)\sum_{\ell=1}^{j-1} \lambda_{\sigma_\ell}\) と前倒しし、\(w\) が次の上界以下であれば空きゼロが成り立つ。</p>
+    <div class="eq">\[ w \le \min_{1 \le j \le r - v - 1} \frac{2 \sum_{\ell=1}^{j} (\mu_{\sigma_\ell} - \lambda_{\sigma_{\ell+1}})}{\sum_{\ell=1}^{j} (\mu_{\sigma_\ell} + \lambda_{\sigma_{\ell+1}})} \]</div>
+    <p>論文 Table 4 の例 1 ではこの上限が \(w \le 0.5\)（平均から 50% の偏差）になる。さらに Section 6.1 の設定にもとづく 100 個のランダム事例で計算すると、上界 \(w\) の平均は 0.46（最小 0.17、最大 0.69）であった。平均からの偏差が平均 46% 未満の現実的な範囲であれば、Algorithm 1 は医師の空きゼロを維持できることになる。</p>
+    <p>一方、期待総費用を厳密に最小化する確率計画モデル（付録 F）はシナリオ数が指数的に膨らむため、標本平均近似（Sample Average Approximation、以下 SAA）で近似解を求める。実験では 1 回の反復あたり \(K = 15\) シナリオを抽出し、相対誤差 \(\xi = 0.04\)（95% 信頼区間）を満たすまで \(\nu = 5 \sim 10\) 回反復した（すべての費用組合せで 5 反復・計 75 経路で収束）。しかし SAA は 1 シナリオの計算に <strong>50 時間超</strong>を要する（Table 8）。これに対し、提案ヒューリスティックは平均診察時間から 1 度テンプレートを作るだけでよく、Algorithm 3 は 0.70 秒、Algorithm 4 は 1.16 秒、比較対象の先着順ルール（FCFA）は 0.21 秒で終わる。</p>
+  </section>
+
+  <section id="experiments">
+    <div class="kicker">計算実験の結果</div>
+    <h2>Algorithm 4 は 1.16 秒で医師の空き時間と残業を FCFA や SAA より抑え、待ち時間単価が低い条件で SAA に近い総費用を出す</h2>
+    <p>Section 6 では先行研究（Huang と Verduzco 2015、Oh ら 2013）にもとづく 6 種類の患者タイプ（\(Q^+\) 群 3 種・計 10 人、\(Q\) 群 3 種・計 6 人、1 ブロック \(r = 16\) 人）の診察時間を正規分布から生成し、午前シフトに相当する \(k = 2\) ブロック（計 32 人、通常診療時間 \(R = 300\) 分）で SAA、Algorithm 3、Algorithm 4、および White ら（2017）に沿った先着順ルール（FCFA）を同じサンプル経路で比較した。文献の費用構造にならい、空き時間単価を \(\beta_a = \beta_p = 1\) として残業単価 \(o_a = o_p \in \{1.2, 1.5, 1.8\}\)（比較図では \(0.9 \sim 2.1\)）、待ち時間単価 \(\alpha \in \{0.1, \dots, 1.0\}\) を動かした。</p>
+    <div class="tblwrap">
+    <table class="tbl">
+      <thead><tr><th>手法・費用設定（確率的・\(R = 300\) 分、32 人）</th><th>計算時間</th><th>PA 残業（分）</th><th>P 残業（分）</th><th>PA 空き（分）</th><th>P 空き（分）</th><th>総待ち時間（分）</th></tr></thead>
+      <tbody>
+        <tr><td>SAA（\(o = 1.2, \alpha = 0.20\)）</td><td class="A">50 時間超</td><td>50.57</td><td>114.66</td><td>26.69</td><td>50.57</td><td>663.18</td></tr>
+        <tr><td>SAA（\(o = 1.5, \alpha = 0.20\)）</td><td class="A">50 時間超</td><td>40.37</td><td>108.57</td><td>16.48</td><td>14.74</td><td>825.88</td></tr>
+        <tr><td>SAA（\(o = 1.5, \alpha = 0.60\)）</td><td class="A">50 時間超</td><td>72.16</td><td>124.08</td><td>48.27</td><td>30.76</td><td>456.45</td></tr>
+        <tr><td>SAA（\(o = 1.5, \alpha = 0.80\)）</td><td class="A">50 時間超</td><td>91.11</td><td>136.65</td><td>67.22</td><td>42.69</td><td>325.33</td></tr>
+        <tr><td>SAA（\(o = 1.8, \alpha = 0.20\)）</td><td class="A">50 時間超</td><td>38.47</td><td>107.99</td><td>14.47</td><td>13.89</td><td>852.98</td></tr>
+        <tr><td>Algorithm 3（\(Q^+\) 集中型）</td><td>0.70 秒</td><td>41.87</td><td>109.71</td><td>17.98</td><td>7.30</td><td class="A">1477.16</td></tr>
+        <tr><td><strong>Algorithm 4（交互配置型）</strong></td><td class="B">1.16 秒</td><td class="B">42.18</td><td class="B">110.74</td><td class="B">18.30</td><td class="B">8.33</td><td>1333.69</td></tr>
+        <tr><td>FCFA（先着順）</td><td>0.21 秒</td><td class="A">58.52</td><td class="A">136.77</td><td class="A">34.63</td><td class="A">43.19</td><td>1025.94</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="src">表2　確率的診察時間（正規分布、\(k = 2\) ブロック・計 32 人、\(R = 300\) 分、\(\beta_a = \beta_p = 1\)）における計算時間と各時間指標（論文 Tables 8–10 より抜粋。SAA は 9 通りのうち代表的な 5 行を掲載。なお論文 Table 9 の \(o = 1.2, \alpha = 0.20\) 行は PA 残業・P 空きとも 50.57 と記載されている）。</p>
+    <ul class="def">
+      <li><strong>SAA との比較</strong>：Algorithm 4 の P 空き時間（8.33 分）は調べた全 9 通りの費用組合せで SAA（13.89〜52.73 分）を下回った。待ち時間単価 \(\alpha\) が小さいほど Algorithm 4 の目的関数値は SAA に近づく。\(o_a = o_p = 1.5, \alpha = 0.20\) では総待ち時間が 825.88 分から 1333.69 分へ増えるものの、32 人あたりで見ると 1 人約 16 分の増加にとどまる。</li>
+      <li><strong>Algorithm 3 との比較</strong>：Algorithm 3 は P 空き時間が最も短い（7.30 分）が、Algorithm 4 は PA・P の空き時間と残業時間の増加を 1.5 分未満に抑えながら総待ち時間を約 143 分（1477.16 → 1333.69 分）短縮し、通常の費用範囲では Algorithm 3 を上回る（Algorithm 3 が有利になるのは \(o_a, o_p, \beta_a, \beta_p\) が 10 を超え \(\alpha = 0.1\) のような極端な場合）。</li>
+      <li><strong>FCFA との比較</strong>：Algorithm 4 は FCFA に比べて PA・P の残業と空き時間をすべて大きく減らす一方、総待ち時間は 1025.94 分から 1333.69 分へ増える（論文 Section 1.2 では 1 人あたり約 9.7 分の増と述べる）。待ち時間単価 \(\alpha\) が低く残業単価 \(o_a, o_p\) が高い（医療機関が医療者の効率を重視する）領域では Algorithm 4 が最低費用となり、3 種の費用単価が互いに近い領域では FCFA が低費用となる（論文 Figure 10）。</li>
+      <li><strong>無断キャンセルとオーバーブッキング（付録 H）</strong>：単一ブロック（\(R = 150\) 分、確定的診察時間）で \(Q^+\) 群に無断キャンセル率 \(p^+ = 0.2\)、\(Q\) 群に \(p = 0.3\) を入れ、Algorithm 2（オーバーブッキングなし）と先頭集中型（\(S_{FF}\)）・分散前倒し型（\(S_{LF}\)）の 4 人オーバーブッキング（20 人・全 \(2^{20} = 1,048,576\) 経路を列挙）を比べた。\(\beta_a = \beta_p = 1\) ではごく低い \(\alpha\) を除き Algorithm 2 自体が低費用（1 人あたり費用は \(o = 1.2, 1.5, 1.8\) で 6.77, 7.33, 7.89）で頑健であり、空き時間単価が \(\beta_a = \beta_p = 3\) と高い場合にはオーバーブッキング（なかでも \(S_{LF}\)）がより広い \(\alpha\) の範囲で有利になった。</li>
+    </ul>
+  </section>
+
+  <section id="position">
+    <div class="kicker">予約枠の断片化と予約受付の研究の中での位置づけ</div>
+    <h2>二段階外来の日内予約テンプレート設計に生産平準化のブロック構造と交互配置を持ち込んだ研究である</h2>
+    <ul class="def">
+      <li><strong>扱うもの</strong>：PA と P の二段階外来で、複数タイプの患者を需要比どおりにまとめた単一ブロックを設計し、1 日の計画期間に繰り返す予約テンプレート設計問題。待ち時間・空き時間・残業の重み付き和を最小化する。</li>
+      <li><strong>このリストの関連研究との違い</strong>：同じ「動的な予約スケジューリング」系統の <a href="../patrick-2008/">Patrick ら（2008）</a>、<a href="../liu-ziya-2010/">Liu ら（2010）</a>、<a href="../saure-2012/">Sauré ら（2012）</a>は複数日にまたがる予約受付を MDP や近似動的計画法で扱い、<a href="../khalilpourazari-2026/">Khalilpourazari と Doulabi（2026）</a>は単一医師の日内予約時刻を状態変数モデルで厳密に求める。本論文は単一段階ではなく PA と P の二段階連携を扱い、厳密解の代わりに繰り返し運用しやすいブロック・テンプレートと \(O(m^2)\) の交互配置ヒューリスティックを与えている。</li>
+      <li><strong>限界</strong>：基本モデルでは患者・医療者とも定刻どおりに行動し、飛び込み患者はないと仮定する。無断キャンセルは付録 H で確定的診察時間のもと単一ブロックに限り検証しており、確率的診察時間と無断キャンセルの同時分析や、PA 診察後に \(Q\) 群から \(Q^+\) 群へ経路が変わる場合の扱いは今後の課題としている。また実験の診察時間パラメータは先行研究から採った合成データであり、実クリニックでの導入評価は行っていない。</li>
+      <li><strong>可変長・複数段階の予約枠設計への示唆</strong>：補助スタッフによる前処置やカウンセリングと本担当者の施術が連続する美容室・クリニックなどでは、全工程を要する予約（\(Q^+\) 群）の間に前工程のみの短い予約（\(Q\) 群）を差し込む発想が、本担当者の空き時間をゼロに保ちながら待ち時間や空き枠の細切れを抑えるテンプレート設計の参考になる可能性がある。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@misc{kesrit2025block,
+  title         = {Block Scheduling in Two-stage Outpatient Clinics: Appointment Template Design},
+  author        = {Ke{\c{s}}rit, Pelin and Sriskandarajah, Chelliah and Stauffer, Jon M.},
+  year          = {2025},
+  eprint        = {2511.06557},
+  archivePrefix = {arXiv},
+  primaryClass  = {math.OC}
+}</pre>
+    </div>
+    <p class="src">ページの数式・数値は arXiv 版（2511.06557v1、2025 年 11 月 9 日、arXiv 非独占ライセンスのため論文の図は転載せず、図1・図2 は解説者による模式図）の本文および補足資料（e-companion）による。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

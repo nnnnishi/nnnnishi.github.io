@@ -1,0 +1,853 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MOCTSVM：SVM 分岐による多クラス最適分類木（論文解説）</title>
+<meta name="description" content="Multiclass Optimal Classification Trees with SVM-splits（Víctor Blanco, Alberto Japón, Justo Puerto, arXiv:2111.08674）の非公式の解説。分岐ノードで元のラベルを一時的に外して仮想 2 クラスを SVM 超平面で分離し、葉ノードで元の多クラス誤分類を最小化する最適分類木 MOCTSVM を混合整数二次錐最適化で定式化し、UCI の 13 データで評価する。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE — Japanese-only unofficial explainer (optimal decision tree survey)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Section: kicker label -> one-sentence claim (h2) -> short prose -> one figure.
+   Colour : two semantic accents only, used consistently in text, maths, figures and the teaser.
+            --a  (orange) = existing methods & limitations (greedy CART, margin-free OCT / OCT-H,
+                            binary-only OCTSVM, linear OVA/OVO multiclass SVMs)
+            --b  (blue)   = proposed MOCTSVM (fictitious 2-class SVM-splits at branch nodes,
+                            leaf-level multiclass misclassification, MISOCP & valid inequalities)
+   Lang   : Japanese only (unofficial explainer of someone else's paper). data-lang="ja" is fixed;
+            it stays only because ../../../assets/teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(1.9rem, 4.4vw, 3.1rem); font-weight: 650; line-height: 1.12; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.2rem; line-height: 1.65; max-width: 40rem; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-ja); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.22rem/1.22 var(--font-ja); }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-ja); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 24em; }
+h2, .lead, .subtitle, .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.55rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+svg.fig { display: block; width: 100%; max-width: 58rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+
+/* ---------- interactive MOCTSVM walkthrough lab ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: 1fr; gap: 1.4rem; background: var(--paper); }
+@media (min-width: 761px) {
+  .lab { grid-template-columns: minmax(16.5rem, 20rem) 1fr; }
+}
+.ctrl { display: flex; flex-direction: column; gap: 0.95rem; }
+.ctrl-title { font-size: 0.92rem; font-weight: 650; color: var(--ink); }
+.presets { display: flex; flex-direction: column; gap: 0.45rem; }
+.pbtn {
+  font: 600 0.85rem/1.35 var(--font-ja); padding: 0.5rem 0.85rem; border-radius: 10px; text-align: left;
+  border: 1.5px solid var(--hair); background: var(--panel); color: var(--ink); cursor: pointer;
+}
+.pbtn:hover { border-color: var(--ink); }
+.pbtn.on { border-color: var(--b); background: var(--b-soft); color: var(--b); }
+.chkrow { display: flex; align-items: flex-start; gap: 0.55rem; font-size: 0.86rem; color: var(--ink); line-height: 1.5; background: #FAFBFC; border: 1px solid var(--hair); border-radius: 10px; padding: 0.65rem 0.8rem; cursor: pointer; }
+.chkrow input { margin-top: 0.22rem; accent-color: var(--b); }
+.labnote { font-size: 0.85rem; color: var(--muted); line-height: 1.6; }
+.lab-right { display: flex; flex-direction: column; gap: 0.9rem; }
+.lab-plot { border: 1px solid var(--hair); border-radius: 10px; background: #FAFBFC; padding: 0.45rem; }
+.lab-plot svg { display: block; width: 100%; height: auto; }
+.statgrid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0.7rem; }
+.statcard { border: 1px solid var(--hair); border-radius: 10px; padding: 0.7rem 0.9rem; display: flex; flex-direction: column; gap: 0.18rem; background: var(--paper); }
+.statcard.hi { border-color: var(--b); background: #F8FAFF; }
+.statcard .stag { font-size: 0.78rem; font-weight: 650; color: var(--muted); }
+.statcard.hi .stag { color: var(--b); }
+.statcard .sval { font: 700 1.12rem/1.25 var(--font-en); color: var(--ink); font-variant-numeric: tabular-nums; }
+.statcard.hi .sval { color: var(--b); }
+.statcard .sdesc { font-size: 0.8rem; color: var(--muted); line-height: 1.45; }
+
+/* ---------- results table ---------- */
+.tblwrap { max-width: var(--wide); overflow-x: auto; }
+table.tbl { border-collapse: collapse; font-size: 0.9rem; width: 100%; max-width: var(--wide); }
+table.tbl th, table.tbl td { padding: 0.46rem 0.65rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; white-space: nowrap; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl td.A, table.tbl th.A { color: var(--a); font-weight: 600; }
+table.tbl td.B, table.tbl th.B { color: var(--b); font-weight: 600; }
+table.tbl td.best { font-weight: 700; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; font-family: var(--font-ja); }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .lab { padding: 1rem; }
+  .statgrid { grid-template-columns: 1fr; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← 最適決定木 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">arXiv:2111.08674 · 2021</div>
+  <h1>Multiclass Optimal Classification Trees with SVM-splits</h1>
+  <p class="subtitle">SVM 分岐による多クラス最適分類木</p>
+
+  <ul class="authors">
+    <li><b>Víctor Blanco</b><span>Institute of Mathematics (IMAG), Universidad de Granada</span></li>
+    <li><b>Alberto Japón</b><span>Institute of Mathematics (IMUS), Universidad de Sevilla</span></li>
+    <li><b>Justo Puerto</b><span>Institute of Mathematics (IMUS), Universidad de Sevilla</span></li>
+  </ul>
+
+  <p class="lead">数理最適化で分類木と SVM を組み合わせる<span class="A">従来の手法は二値分類に限られており</span>、既存の斜め最適分類木（OCT-H）は分離境界と点の距離を制御しない。この論文は分岐ノードで元のクラスラベルを一時的に外してモデルが選ぶ仮想 2 クラスを SVM 超平面で分け、葉ノードでのみ元の多クラス誤分類を評価する<span class="B">多クラス最適分類木 MOCTSVM</span> を混合整数二次錐最適化として定式化した。UCI の 13 データ（2〜7 クラス、深さ 3）の実験では、11 データで CART・OCT・OCT-H を上回る平均テスト精度を示した。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://arxiv.org/abs/2111.08674">arXiv</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。従来の CART・OCT-H・二値 OCTSVM の課題、多クラス分類で分岐ノードに二値 SVM をそのまま置けない理由、分岐ノードで仮想 2 クラスを SVM 超平面で分けて葉で元のラベルを復元する MOCTSVM の仕組み、UCI 13 データのうち主要データでのテスト精度比較、論文タイトルの 5 場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">13 データ中 11 件で最高精度</span><span class="d">UCI の 2〜7 クラス分類（深さ 3・制限時間 300 秒）で CART・OCT・OCT-H と比較し、13 データ中 11 データで平均テスト精度が首位だった（論文 Table 3）。</span></li>
+    <li><span class="k">仮想 2 クラスの SVM 分岐 ＋ 葉で多クラス評価</span><span class="d">分岐ノードでは元のラベルを一時的に外してモデルが選ぶ仮想 2 クラスを SVM 超平面で分離し、葉ノードで元のラベルに戻して誤分類を最小化する（論文 3 節）。</span></li>
+    <li><span class="k">最良既存法から最大 +5.91 ポイント</span><span class="d">最良の既存手法との差は Parkinson で +5.91、Dermatology（6 クラス）で +3.98、Zoo（7 クラス）で +3.20 ポイントとなり、標準偏差も全体的に小さかった（論文 Table 3）。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>多クラス分類で高い予測精度と解釈しやすさを両立するには、従来の決定木と多クラス SVM の双方に課題がある</h2>
+    <p>教師あり多クラス分類では \(p\) 個の特徴量 \(x_i \in \mathbb{R}^p\) と \(K\) クラスのラベル \(y_i \in \{1,\dots,K\}\) からなる訓練データ \(\mathcal{X}=\{(x_1,y_1),\dots,(x_n,y_n)\}\) をもとに、未知の標本のクラスを予測する規則を求める。浅い分類木は分岐の経路を人がそのまま追えて解釈しやすいが、<span class="A">CART</span> や C4.5、ID3 などの貪欲法は各ノードで局所的に不純度を最小化するだけで後続の分岐を見通さないため、最適でない深い木になり過学習しやすい。</p>
+    <p>これに対し <a href="../oct/">Bertsimas と Dunn（2017）</a>は木全体の構造と剪定を 1 つの混合整数線形最適化で解く最適分類木（OCT）と、複数特徴量の線形結合による斜めの超平面で分岐する <span class="A">OCT-H</span> を提案した。しかし分類木は境界と各標本の距離を評価しないため、訓練誤差が 0 の木であっても分離の余白（マージン）が狭くなり、未知データで誤分類が起きやすい。著者らは先の研究 <a href="../octsvm/">OCTSVM（Blanco ら 2021）</a>で最適分類木に SVM のマージン最大化分岐を組み込んだが、対象は二値分類に限られていた。</p>
+    <p>一方、SVM を多クラスへ拡張する代表的な方法である One-Versus-All（OVA）や One-Versus-One（OVO）は、線形カーネルでは同じクラスに属する離れた点群（separated clouds）を正しく分離できない。複数の超平面を同時に解く CS・WW・LLW や GenSVM、超平面配置による方法（Blanco ら 2020）も提案されているが、実データで十分な精度が出ない場合や木構造の解釈性を欠く点が課題だった（論文 1.1 節・2 節）。</p>
+
+    <figure>
+      <svg class="fig" viewBox="0 0 900 295" role="img" aria-label="CART、OCT-H、MOCTSVM の空間分割の考え方を比べる 3 パネルの模式図。左の CART は軸に平行な局所分岐で誤分類が残り、中央の OCT-H は斜めの超平面で訓練誤りを減らせるが境界が点に近く余白が狭い。右の MOCTSVM は多クラスの点群に対し、マージンの広い SVM 超平面で段階的に分割する。">
+        <text x="16" y="24" font-size="14.5" font-weight="650" fill="#16202E">3 つの分類木における分岐の考え方（模式図）</text>
+
+        <!-- Panel (a) CART -->
+        <rect x="16" y="40" width="278" height="222" rx="8" fill="#FAFBFD" stroke="#D9DEE6"/>
+        <text x="30" y="62" font-size="13.5" font-weight="700" fill="#C2410C">(a) CART（軸平行・貪欲）</text>
+        <line x1="156" y1="74" x2="156" y2="232" stroke="#C2410C" stroke-width="2.2"/>
+        <line x1="28" y1="152" x2="156" y2="152" stroke="#5B6676" stroke-width="1.8"/>
+        <line x1="156" y1="176" x2="282" y2="176" stroke="#5B6676" stroke-width="1.8"/>
+        <g fill="#16202E">
+          <circle cx="58" cy="100" r="4.8"/><circle cx="88" cy="92" r="4.8"/><circle cx="116" cy="118" r="4.8"/><circle cx="136" cy="134" r="4.8"/>
+          <circle cx="176" cy="196" r="4.8"/><circle cx="212" cy="212" r="4.8"/><circle cx="246" cy="194" r="4.8"/>
+        </g>
+        <g fill="#fff" stroke="#16202E" stroke-width="1.8">
+          <circle cx="64" cy="184" r="4.8"/><circle cx="96" cy="202" r="4.8"/><circle cx="132" cy="176" r="4.8"/>
+          <circle cx="182" cy="108" r="4.8"/><circle cx="218" cy="126" r="4.8"/><circle cx="254" cy="106" r="4.8"/><circle cx="244" cy="154" r="4.8"/>
+        </g>
+        <!-- Misclassified highlight -->
+        <circle cx="136" cy="134" r="11" fill="none" stroke="#C2410C" stroke-width="1.8" stroke-dasharray="3 2"/>
+        <text x="30" y="250" font-size="12" fill="#5B6676">局所最適の軸平行分岐で誤りが残る</text>
+
+        <!-- Panel (b) OCT-H -->
+        <rect x="311" y="40" width="278" height="222" rx="8" fill="#FAFBFD" stroke="#D9DEE6"/>
+        <text x="325" y="62" font-size="13.5" font-weight="700" fill="#C2410C">(b) OCT-H（斜め・余白の制御なし）</text>
+        <line x1="322" y1="210" x2="578" y2="112" stroke="#C2410C" stroke-width="2.2"/>
+        <line x1="378" y1="74" x2="432" y2="168" stroke="#16202E" stroke-width="1.8"/>
+        <line x1="478" y1="150" x2="516" y2="234" stroke="#16202E" stroke-width="1.8"/>
+        <g fill="#16202E">
+          <circle cx="354" cy="100" r="4.8"/><circle cx="384" cy="92" r="4.8"/><circle cx="412" cy="118" r="4.8"/><circle cx="432" cy="134" r="4.8"/>
+          <circle cx="472" cy="196" r="4.8"/><circle cx="508" cy="212" r="4.8"/><circle cx="542" cy="194" r="4.8"/>
+        </g>
+        <g fill="#fff" stroke="#16202E" stroke-width="1.8">
+          <circle cx="360" cy="184" r="4.8"/><circle cx="392" cy="202" r="4.8"/><circle cx="428" cy="176" r="4.8"/>
+          <circle cx="478" cy="108" r="4.8"/><circle cx="514" cy="126" r="4.8"/><circle cx="550" cy="106" r="4.8"/><circle cx="540" cy="154" r="4.8"/>
+        </g>
+        <circle cx="428" cy="176" r="11" fill="none" stroke="#C2410C" stroke-width="1.8" stroke-dasharray="3 2"/>
+        <circle cx="478" cy="154" r="11" fill="none" stroke="#C2410C" stroke-width="1.8" stroke-dasharray="3 2"/>
+        <text x="325" y="250" font-size="12" fill="#5B6676">訓練誤り 0 でも境界が点に近い</text>
+
+        <!-- Panel (c) MOCTSVM -->
+        <rect x="606" y="40" width="278" height="222" rx="8" fill="#FAFBFD" stroke="#1D4ED8" stroke-width="1.4"/>
+        <text x="620" y="62" font-size="13.5" font-weight="700" fill="#1D4ED8">(c) MOCTSVM（多クラス・SVM 分岐）</text>
+        <!-- Margin band around root split -->
+        <polygon points="618,196 872,102 872,130 618,224" fill="#E7EEFC"/>
+        <line x1="618" y1="210" x2="872" y2="116" stroke="#1D4ED8" stroke-width="2.4"/>
+        <line x1="686" y1="74" x2="740" y2="165" stroke="#1D4ED8" stroke-width="2"/>
+        <line x1="740" y1="165" x2="778" y2="234" stroke="#1D4ED8" stroke-width="2"/>
+        <!-- 4 classes: blue circles, orange squares, teal triangles, dark diamonds -->
+        <g fill="#1D4ED8">
+          <circle cx="644" cy="102" r="4.8"/><circle cx="668" cy="94" r="4.8"/><circle cx="662" cy="124" r="4.8"/>
+        </g>
+        <g fill="#C2410C">
+          <rect x="752" y="90" width="8.5" height="8.5" rx="1"/><rect x="784" y="102" width="8.5" height="8.5" rx="1"/><rect x="816" y="88" width="8.5" height="8.5" rx="1"/>
+        </g>
+        <g fill="#0F766E">
+          <polygon points="668,200 662,211 674,211"/><polygon points="700,210 694,221 706,221"/><polygon points="722,190 716,201 728,201"/>
+        </g>
+        <g fill="#475569">
+          <polygon points="802,174 808,180 802,186 796,180"/><polygon points="834,194 840,200 834,206 828,200"/><polygon points="852,166 858,172 852,178 846,172"/>
+        </g>
+        <text x="620" y="250" font-size="12" fill="#1D4ED8">広いマージンの SVM 分岐で多クラス分割</text>
+
+        <text x="884" y="284" font-size="12" fill="#5B6676" text-anchor="end">点の配置は解説者による模式図（論文 2 節・3 節の議論にもとづく）</text>
+      </svg>
+      <figcaption>図1　CART、OCT-H、MOCTSVM の分岐の違いを示す模式図（論文 2 節・3 節にもとづき解説者が作図）。OCT-H は訓練誤りを 0 にできても境界と点の余白を制御しないのに対し、MOCTSVM は各分岐ノードで SVM のマージン最大化超平面を用いて多クラスの空間分割を行う。</figcaption>
+    </figure>
+  </section>
+
+  <section id="method">
+    <div class="kicker">提案手法</div>
+    <h2>MOCTSVM は分岐ノードで元のラベルを外して仮想 2 クラスを SVM 超平面で分け、葉ノードでのみ多クラス誤分類を評価する</h2>
+    <p>二値分類向けの <a href="../octsvm/">OCTSVM</a> を 3 クラス以上へ広げるのは自明ではない。各分岐ノードは 2 つの子ノードへデータを分けるため、多クラスのまま二値 SVM を当てはめることができないからである。そこで本論文が提案する <span class="B">MOCTSVM</span>（Multiclass Optimal Classification Trees with Support Vector Machines based splits）は、分岐ノードと葉ノードの役割をはっきり分ける（論文 3 節）。</p>
+    <p>木を構成するとき、すべての分岐ノードでは訓練標本の元のラベル \(y_i \in \{1,\dots,K\}\) を一時的に無視する。代わりに最適化モデル自身がそのノードにある標本を 2 つの<span class="B">仮想クラス（fictitious classes）</span>に振り分け、その 2 群を最大マージンで隔てる二値 SVM 超平面 \(\mathcal{H}_t = \{z \in \mathbb{R}^p : \omega_t' z + \omega_{t0} = 0\}\) を作る。標本は超平面のどちら側の半空間にあるかに従って左右の子ノードへ進み、葉ノードに到達した段階で初めて元のラベルを戻して各葉の多数決クラスと誤分類数を評価する。</p>
+    <p>仮想クラスの割当てと超平面の決定、葉のクラス割当ては別々に解くのではなく 1 つの最適化問題の中で同時に決める。そのため、同じクラスが空間上で複数の塊に分かれていても、途中の分岐で都合よく束ねておき、下位の分岐で別々の葉へ切り分けることができる。未知の標本を予測するときは、通常の決定木と同じように根から葉まで超平面の符号をたどり、到達した葉（途中で剪定された場合は剪定ノード）の多数決クラスを出力する。</p>
+
+    <p>下の対話パネルでは論文 3 節の 4 クラス例（模式図）をもとに、仮想 2 クラスによる SVM 分岐と葉でのラベル復元、さらに制約 (C6c)・(C6d) による剪定の仕組みを段階ごとに確認できる。</p>
+
+    <div class="lab" id="moctsvm-lab">
+      <div class="ctrl">
+        <div class="ctrl-title">MOCTSVM の構成手順（模式図）</div>
+        <div class="presets" id="lab-steps">
+          <button type="button" class="pbtn on" data-step="0">1. 元データ（4 クラス）</button>
+          <button type="button" class="pbtn" data-step="1">2. 根ノード：仮想 2 クラスと SVM 分岐</button>
+          <button type="button" class="pbtn" data-step="2">3. 子ノード：仮想 2 クラスと SVM 分岐</button>
+          <button type="button" class="pbtn" data-step="3">4. 葉ノード：元のラベルを復元して分類</button>
+        </div>
+        <label class="chkrow">
+          <input type="checkbox" id="chk-prune">
+          <span>右の子ノード \(t=3\) を剪定する（\(d_3=0\)、全標本を片側へ寄せて誤差 \(e_{i3}\) を防ぐ）</span>
+        </label>
+        <div class="labnote" id="lab-note"></div>
+      </div>
+      <div class="lab-right">
+        <div class="lab-plot">
+          <svg id="lab-svg" viewBox="0 0 560 280" role="img" aria-label="4 クラスの点群に対する MOCTSVM の仮想 2 クラス分岐、葉でのラベル復元、および剪定時の動作を示す対話的な模式図"></svg>
+        </div>
+        <div class="statgrid">
+          <div class="statcard hi">
+            <span class="stag">有効な分岐数 \(\sum d_t\)</span>
+            <span class="sval" id="out-splits">—</span>
+            <span class="sdesc" id="out-splits-sub">—</span>
+          </div>
+          <div class="statcard">
+            <span class="stag">ノード 3 の状態 \((v_3, d_3)\)</span>
+            <span class="sval" id="out-node3">—</span>
+            <span class="sdesc" id="out-node3-sub">—</span>
+          </div>
+          <div class="statcard">
+            <span class="stag">葉の誤分類数 \(\sum L_t\)</span>
+            <span class="sval" id="out-err">—</span>
+            <span class="sdesc" id="out-err-sub">—</span>
+          </div>
+          <div class="statcard hi">
+            <span class="stag">この段階でのラベルの扱い</span>
+            <span class="sval" id="out-label">—</span>
+            <span class="sdesc" id="out-label-sub">—</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="formulation">
+    <div class="kicker">定式化</div>
+    <h2>最小マージン・葉の誤分類・距離誤差・分岐数の 4 項を 1 つの混合整数二次錐最適化で同時に最小化する</h2>
+    <p>特徴量は一般性を失わず \(x_1,\dots,x_n \in [0,1]^p\) に正規化し、ラベル \(y_i\) を二値指示変数 \(Y_{ik} \in \{0,1\}\)（\(y_i=k\) のとき 1）で表す。最大深さ \(D\) の完全二分木は最大 \(T = 2^{D+1}-1\) 個のノードを持ち、ノード集合 \(\tau=\{1,\dots,T\}\) は分岐ノード \(\tau_b\) と葉ノード \(\tau_l=\{2^D,\dots,2^{D+1}-1\}\) に分かれる。根を除く各ノード \(t\) の親を \(p(t)\)、親から左枝へ進むノードを \(\tau_{bl}\)（偶数番号）、右枝へ進むノードを \(\tau_{br}\)（奇数番号）、深さ \(s\) のノード集合を \(u_s \in U\) とおく（論文 4 節）。</p>
+    <p>各分岐ノード \(t \in \tau_b\) の超平面 \((\omega_t, \omega_{t0})\) が作るマージンは \(2/\|\omega_t\|_2\) である。論文は最小マージンを最大化するため補助変数 \(\delta \ge 0\) を導入し、葉ノードの誤分類数 \(L_t \in \mathbb{Z}_+\)、分岐ノードの距離誤差 \(e_{it} \ge 0\)、分岐の有無を表す二値変数 \(d_t \in \{0,1\}\) と合わせて次の目的関数を最小化する（論文 4.2 節・式 (OBJ)）。</p>
+    <div class="eq">\[ \min \quad \color{#1D4ED8}{\delta} + c_1 \sum_{t \in \tau_l} L_t + c_2 \sum_{i \in N} \sum_{t \in \tau_b} e_{it} + c_3 \sum_{t \in \tau_b} d_t \]</div>
+    <p>ここで \(c_1, c_2, c_3\) はそれぞれ葉の誤分類、SVM 分岐の距離誤差、分岐数（木の複雑さ）の重みを調整する正則化パラメータである。木の構造と SVM 分岐の整合性は 4 組の制約で記述する（論文 4.3 節）。</p>
+    <ul class="def">
+      <li>最小マージンの表現 (C1) ではすべての分岐ノード \(t \in \tau_b\) に \(\delta \ge \frac{1}{2}\|\omega_t\|_2^2\) を課す（論文 4.3 節の総括式では \(\delta \ge \frac{1}{2}\|\omega_t\|\) とも記されている）。いずれの表記でも二次錐制約として扱え、全体は混合整数二次錐最適化（MISOCP）となる。</li>
+      <li>仮想 2 クラスの SVM 分岐と経路整合性 (C2a)–(C5b) では、標本 \(i\) がノード \(t\) に属するかを表す \(z_{it} \in \{0,1\}\) と、ノード \(t\) で基準側の仮想クラス（正の半空間）に属するかを表す \(\alpha_{it} \in \{0,1\}\) を用いる。各層 \(u \in U\) で \(\sum_{t \in u} z_{it} = 1\)（C3）、親子間で \(z_{it} \le z_{ip(t)}\)（C4）を課し、\(\omega_t' x_i + \omega_{t0} \ge 1 - e_{it} - (2 - z_{it} - \alpha_{it})\)（C2a）と \(\omega_t' x_i + \omega_{t0} \le -1 + e_{it} + (1 - z_{it} + \alpha_{it})\)（C2b）で超平面とマージン違反 \(e_{it}\) を結ぶ。さらに \(z_{ip(t)} - z_{it} \le \alpha_{ip(t)}\)（\(t \in \tau_{bl}\)、C5a）および \(z_{ip(t)} - z_{it} \le 1 - \alpha_{ip(t)}\)（\(t \in \tau_{br}\)、C5b）により、\(\alpha_{ip(t)}=0\) なら左枝へ、\(\alpha_{ip(t)}=1\) なら右枝へ送る。</li>
+      <li>SVM 誤差を起こさない剪定の制御 (C6a)–(C6d) では、分岐しないノード（\(d_t=0\)）に対し \(\|\omega_t\|_2^2 \le M d_t\) で係数を 0 にすると制約 (C2a)・(C2b) により全標本で \(e_{it}=1\) の誤差が生じてしまう問題を避けるため、積 \(h_{it} = z_{it}\alpha_{it}\) を線形化した補助変数（C6a–C6b）と二値変数 \(v_t \in \{0,1\}\) を導入し、\(\sum_{i \in N}(z_{it}-h_{it}) \le n v_t\)（C6c）と \(\sum_{i \in N} h_{it} \le n(1+d_t-v_t)\)（C6d）を課す。これにより、全標本が正側にある（\(v_t=0\)）か、あるいは負側だけにある（\(v_t=1, d_t=0\)）ときは剪定とみなして不要な距離誤差を避け、両側に標本が分かれたときに限って \(d_t=1\) が立つ。</li>
+      <li>葉ノードのクラス割当てと誤分類数 (C7)–(C8) では、OCT-H と同様に各葉 \(t \in \tau_l\) がちょうど 1 つのクラス \(k\) を選ぶ \(\sum_{k=1}^K q_{kt} = 1\)（C7）と、選んだクラス以外の標本数を数える \(L_t \ge \sum_{i \in N} z_{it} - \sum_{i \in N} Y_{ik} z_{it} - n(1 - q_{kt})\)（C8）を置く。論文は式 (C8) の定数 \(n\) を訓練データ全体の最頻クラス以外の標本数まで小さくできることも指摘している。</li>
+    </ul>
+  </section>
+
+  <section id="strengthening">
+    <div class="kicker">定式化の強化</div>
+    <h2>5 種類の妥当不等式と近傍標本の事前固定により、連続緩和の隙間と対称性を抑える</h2>
+    <p>上記の混合整数非線形（二次錐）定式化は Gurobi・CPLEX・XPRESS などの汎用ソルバーで解けるものの計算負荷が高く、そのままでは小〜中規模データしか最適解を求めにくい。そこで論文 4.4 節は連続緩和と整数最適解の隙間を縮める 5 種類の妥当不等式と、対称性を崩す前処理ヒューリスティックを導入している。</p>
+    <ul class="def">
+      <li>異なるノードへ分かれた 2 標本 \(i, i'\) がより深い層で同じノードへ再合流しないよう、\(u \le u'\) なる層と \(t \in u, s \in u'\) について \(z_{is} + z_{i's} \le z_{it} + z_{i't}\) を課す。</li>
+      <li>親 \(p(t)=p(s)\) が実際に分岐した（\(d_{p(t)}=1\)）兄弟の葉に同じクラスを割り当てないよう、\(q_{kt} + q_{ks} \le 2 - d_{p(t)}\) を課す。</li>
+      <li>標本 \(i\) がノード \(t\) に属さないときは仮想クラス変数を 0 にする \(\alpha_{it} \le z_{it}\) と、\(\alpha_{it}=0\) のとき \(h_{it}=0\) とする \(h_{it} \le \alpha_{it}\) を加える。</li>
+      <li>訓練データに現れるすべてのクラス \(k\) が少なくとも 1 つの葉に割り当てられる前提のもと、各クラスの割当て葉数に \(1 \le \sum_{t \in \tau_l} q_{kt} \le 2^D - 1\) の上下界を課す。</li>
+      <li>対称性を除く前処理では距離 \(\varepsilon\) 以内に同一クラスの標本を最も多く持つ代表点 \(i_0\) を選び、その同一クラス \(\varepsilon\) 近傍をすべて最左の葉 \(t_0\) に固定する（\(z_{it_0}=1\)）。さらに \(i_0\) から最も遠い標本 \(i_f\) についても、その同一クラス \(\varepsilon\) 近傍を最右の葉 \(t_f\) に固定する（\(z_{it_f}=1\)）。これにより次元を下げつつ、左右対称な同値解の探索を減らす。</li>
+    </ul>
+  </section>
+
+  <section id="experiments">
+    <div class="kicker">実験結果</div>
+    <h2>UCI の 13 データ（2〜7 クラス）で深さ 3 の木を学習すると、MOCTSVM は 11 データで既存 3 手法を上回った</h2>
+    <p>論文 5 節は UCI Machine Learning Repository の実データ（2〜7 クラス、標本数 \(n=101\text{–}1{,}372\)、特徴量数 \(p=4\text{–}40\)）を用い、CART・OCT・OCT-H・MOCTSVM の 4 手法を比べた。全手法で最大深さを \(D=3\) とし、CART・OCT・OCT-H ではノードごとの最小標本数を訓練データの 5% に設定した。評価は 5 分割交差検証（1 分割を訓練、残り 4 分割をテストに使用）を 5 回繰り返し、テスト精度の平均と標準偏差を報告している。</p>
+    <p>CART は R の <code>rpart</code>、OCT・OCT-H・MOCTSVM は Python と Gurobi 8.1.1（Intel Xeon E-2146G 3.50 GHz・RAM 64 GB）で実行し、各訓練分割の制限時間は 300 秒とした。複雑さの調整では、CART と OCT は有効ノード数 \(\{1,\dots,7\}\) を探索し、OCT-H は \(\{10^{-5},\dots,10^5\}\)、MOCTSVM は \(c_1, c_2 \in \{10^{-5},\dots,10^5\}\)・\(c_3 \in \{10^{-2},\dots,10^2\}\) の格子から選んだ。300 秒以内に最適性が証明できなかった例も含まれるが、得られた解の時点で MOCTSVM が他手法を上回ったと論文は報告している。</p>
+
+    <figure>
+      <svg class="fig" viewBox="0 0 820 508" role="img" aria-label="UCI 13 データにおける CART、OCT、OCT-H、MOCTSVM の平均テスト精度を比較するドットプロット。Australian と BalanceScale では OCT-H がわずかに上回るが、残る 11 データすべてで MOCTSVM が最高精度となり、特に Parkinson で +5.91、Dermatology で +3.98、Zoo で +3.20 ポイントの差をつけた。">
+        <text x="16" y="25" font-size="14.5" font-weight="650" fill="#16202E">UCI 13 データにおける平均テスト精度（%）と最良既存法との差（論文 Table 3）</text>
+        <!-- Legend -->
+        <circle cx="184" cy="48" r="5.5" fill="#1D4ED8"/><text x="195" y="53" font-size="12.5" font-weight="700" fill="#1D4ED8">MOCTSVM</text>
+        <rect x="282" y="43.5" width="9" height="9" fill="#C2410C"/><text x="297" y="53" font-size="12.5" fill="#16202E">OCT-H</text>
+        <circle cx="364" cy="48" r="4.5" fill="#5B6676"/><text x="374" y="53" font-size="12.5" fill="#16202E">OCT</text>
+        <circle cx="424" cy="48" r="4.5" fill="#fff" stroke="#C2410C" stroke-width="2"/><text x="434" y="53" font-size="12.5" fill="#16202E">CART</text>
+        <text x="678" y="53" font-size="12" fill="#5B6676">MOCTSVM（Diff）</text>
+
+        <!-- Vertical gridlines: 40% to 100%, x = 180 + (v - 40) * 8 -->
+        <g stroke="#E5E9F0" stroke-width="1">
+          <line x1="180" y1="64" x2="180" y2="472"/>
+          <line x1="260" y1="64" x2="260" y2="472"/>
+          <line x1="340" y1="64" x2="340" y2="472"/>
+          <line x1="420" y1="64" x2="420" y2="472"/>
+          <line x1="500" y1="64" x2="500" y2="472"/>
+          <line x1="580" y1="64" x2="580" y2="472"/>
+          <line x1="660" y1="64" x2="660" y2="472"/>
+        </g>
+        <g font-size="11.5" fill="#5B6676" text-anchor="middle">
+          <text x="180" y="490">40</text><text x="260" y="490">50</text><text x="340" y="490">60</text>
+          <text x="420" y="490">70</text><text x="500" y="490">80</text><text x="580" y="490">90</text><text x="660" y="490">100%</text>
+        </g>
+
+        <!-- 13 exact rows from Table 3 -->
+        <!-- 0 Australian (K=2): CART 85.54, OCT 85.22, OCT-H 85.65, MOCTSVM 85.27, Diff -0.38 -->
+        <line x1="180" y1="82" x2="660" y2="82" stroke="#F2F4F7"/>
+        <text x="166" y="86" font-size="12.5" fill="#16202E" text-anchor="end">Australian <tspan fill="#5B6676" font-size="11">(K=2)</tspan></text>
+        <line x1="541.8" y1="82" x2="545.2" y2="82" stroke="#CBD2DC" stroke-width="2"/>
+        <circle cx="544.3" cy="82" r="4.5" fill="#fff" stroke="#C2410C" stroke-width="2"/>
+        <circle cx="541.8" cy="82" r="4.5" fill="#5B6676"/>
+        <circle cx="542.2" cy="82" r="5.5" fill="#1D4ED8"/>
+        <rect x="540.7" y="77.5" width="9" height="9" fill="#C2410C"/>
+        <text x="678" y="86" font-size="12.5" fill="#16202E">85.27 <tspan fill="#C2410C">(-0.38)</tspan></text>
+
+        <!-- 1 BalanceScale (K=3): CART 69.55, OCT 73.30, OCT-H 90.43, MOCTSVM 89.53, Diff -0.90 -->
+        <line x1="180" y1="113" x2="660" y2="113" stroke="#F2F4F7"/>
+        <text x="166" y="117" font-size="12.5" fill="#16202E" text-anchor="end">BalanceScale <tspan fill="#5B6676" font-size="11">(K=3)</tspan></text>
+        <line x1="416.4" y1="113" x2="583.4" y2="113" stroke="#CBD2DC" stroke-width="2"/>
+        <circle cx="416.4" cy="113" r="4.5" fill="#fff" stroke="#C2410C" stroke-width="2"/>
+        <circle cx="446.4" cy="113" r="4.5" fill="#5B6676"/>
+        <circle cx="576.2" cy="113" r="5.5" fill="#1D4ED8"/>
+        <rect x="578.9" y="108.5" width="9" height="9" fill="#C2410C"/>
+        <text x="678" y="117" font-size="12.5" fill="#16202E">89.53 <tspan fill="#C2410C">(-0.90)</tspan></text>
+
+        <!-- 2 Banknote (K=2): CART 89.27, OCT 88.50, OCT-H 98.89, MOCTSVM 98.91, Diff +0.02 -->
+        <line x1="180" y1="144" x2="660" y2="144" stroke="#F2F4F7"/>
+        <text x="166" y="148" font-size="12.5" fill="#16202E" text-anchor="end">Banknote <tspan fill="#5B6676" font-size="11">(K=2)</tspan></text>
+        <line x1="568.0" y1="144" x2="651.3" y2="144" stroke="#CBD2DC" stroke-width="2"/>
+        <circle cx="574.2" cy="144" r="4.5" fill="#fff" stroke="#C2410C" stroke-width="2"/>
+        <circle cx="568.0" cy="144" r="4.5" fill="#5B6676"/>
+        <rect x="646.6" y="139.5" width="9" height="9" fill="#C2410C"/>
+        <circle cx="651.3" cy="144" r="5.5" fill="#1D4ED8"/>
+        <text x="678" y="148" font-size="12.5" font-weight="600" fill="#1D4ED8">98.91 <tspan font-weight="400" fill="#5B6676">(+0.02)</tspan></text>
+
+        <!-- 3 BreastCancer (K=2): CART 92.69, OCT 94.16, OCT-H 95.10, MOCTSVM 96.27, Diff +1.17 -->
+        <line x1="180" y1="175" x2="660" y2="175" stroke="#F2F4F7"/>
+        <text x="166" y="179" font-size="12.5" fill="#16202E" text-anchor="end">BreastCancer <tspan fill="#5B6676" font-size="11">(K=2)</tspan></text>
+        <line x1="601.5" y1="175" x2="630.2" y2="175" stroke="#CBD2DC" stroke-width="2"/>
+        <circle cx="601.5" cy="175" r="4.5" fill="#fff" stroke="#C2410C" stroke-width="2"/>
+        <circle cx="613.3" cy="175" r="4.5" fill="#5B6676"/>
+        <rect x="616.3" y="170.5" width="9" height="9" fill="#C2410C"/>
+        <circle cx="630.2" cy="175" r="5.5" fill="#1D4ED8"/>
+        <text x="678" y="179" font-size="12.5" font-weight="600" fill="#1D4ED8">96.27 <tspan font-weight="400" fill="#5B6676">(+1.17)</tspan></text>
+
+        <!-- 4 Dermatology (K=6): CART 75.69, OCT 77.82, OCT-H 91.41, MOCTSVM 95.39, Diff +3.98 -->
+        <line x1="180" y1="206" x2="660" y2="206" stroke="#F2F4F7"/>
+        <text x="166" y="210" font-size="12.5" font-weight="600" fill="#16202E" text-anchor="end">Dermatology <tspan font-weight="400" fill="#5B6676" font-size="11">(K=6)</tspan></text>
+        <line x1="465.5" y1="206" x2="623.1" y2="206" stroke="#CBD2DC" stroke-width="2"/>
+        <circle cx="465.5" cy="206" r="4.5" fill="#fff" stroke="#C2410C" stroke-width="2"/>
+        <circle cx="482.6" cy="206" r="4.5" fill="#5B6676"/>
+        <rect x="586.8" y="201.5" width="9" height="9" fill="#C2410C"/>
+        <circle cx="623.1" cy="206" r="5.5" fill="#1D4ED8"/>
+        <text x="678" y="210" font-size="12.5" font-weight="700" fill="#1D4ED8">95.39 (+3.98)</text>
+
+        <!-- 5 Heart (K=5): CART 64.37, OCT 65.14, OCT-H 64.30, MOCTSVM 66.41, Diff +1.26 -->
+        <line x1="180" y1="237" x2="660" y2="237" stroke="#F2F4F7"/>
+        <text x="166" y="241" font-size="12.5" fill="#16202E" text-anchor="end">Heart <tspan fill="#5B6676" font-size="11">(K=5)</tspan></text>
+        <line x1="374.4" y1="237" x2="391.3" y2="237" stroke="#CBD2DC" stroke-width="2"/>
+        <rect x="369.9" y="232.5" width="9" height="9" fill="#C2410C"/>
+        <circle cx="375.0" cy="237" r="4.5" fill="#fff" stroke="#C2410C" stroke-width="2"/>
+        <circle cx="381.1" cy="237" r="4.5" fill="#5B6676"/>
+        <circle cx="391.3" cy="237" r="5.5" fill="#1D4ED8"/>
+        <text x="678" y="241" font-size="12.5" font-weight="600" fill="#1D4ED8">66.41 <tspan font-weight="400" fill="#5B6676">(+1.26)</tspan></text>
+
+        <!-- 6 Iris (K=3): CART 94.26, OCT 95.37, OCT-H 95.64, MOCTSVM 95.72, Diff +0.08 -->
+        <line x1="180" y1="268" x2="660" y2="268" stroke="#F2F4F7"/>
+        <text x="166" y="272" font-size="12.5" fill="#16202E" text-anchor="end">Iris <tspan fill="#5B6676" font-size="11">(K=3)</tspan></text>
+        <line x1="614.1" y1="268" x2="625.8" y2="268" stroke="#CBD2DC" stroke-width="2"/>
+        <circle cx="614.1" cy="268" r="4.5" fill="#fff" stroke="#C2410C" stroke-width="2"/>
+        <circle cx="623.0" cy="268" r="4.5" fill="#5B6676"/>
+        <rect x="620.6" y="263.5" width="9" height="9" fill="#C2410C"/>
+        <circle cx="625.8" cy="268" r="5.5" fill="#1D4ED8"/>
+        <text x="678" y="272" font-size="12.5" font-weight="600" fill="#1D4ED8">95.72 <tspan font-weight="400" fill="#5B6676">(+0.08)</tspan></text>
+
+        <!-- 7 Parkinson (K=2): CART 72.29, OCT 73.53, OCT-H 74.92, MOCTSVM 80.83, Diff +5.91 -->
+        <line x1="180" y1="299" x2="660" y2="299" stroke="#F2F4F7"/>
+        <text x="166" y="303" font-size="12.5" font-weight="600" fill="#16202E" text-anchor="end">Parkinson <tspan font-weight="400" fill="#5B6676" font-size="11">(K=2)</tspan></text>
+        <line x1="438.3" y1="299" x2="506.6" y2="299" stroke="#CBD2DC" stroke-width="2"/>
+        <circle cx="438.3" cy="299" r="4.5" fill="#fff" stroke="#C2410C" stroke-width="2"/>
+        <circle cx="448.2" cy="299" r="4.5" fill="#5B6676"/>
+        <rect x="454.9" y="294.5" width="9" height="9" fill="#C2410C"/>
+        <circle cx="506.6" cy="299" r="5.5" fill="#1D4ED8"/>
+        <text x="678" y="303" font-size="12.5" font-weight="700" fill="#1D4ED8">80.83 (+5.91)</text>
+
+        <!-- 8 Seeds (K=3): CART 86.36, OCT 88.52, OCT-H 91.12, MOCTSVM 92.98, Diff +1.85 -->
+        <line x1="180" y1="330" x2="660" y2="330" stroke="#F2F4F7"/>
+        <text x="166" y="334" font-size="12.5" fill="#16202E" text-anchor="end">Seeds <tspan fill="#5B6676" font-size="11">(K=3)</tspan></text>
+        <line x1="550.9" y1="330" x2="603.8" y2="330" stroke="#CBD2DC" stroke-width="2"/>
+        <circle cx="550.9" cy="330" r="4.5" fill="#fff" stroke="#C2410C" stroke-width="2"/>
+        <circle cx="568.2" cy="330" r="4.5" fill="#5B6676"/>
+        <rect x="584.5" y="325.5" width="9" height="9" fill="#C2410C"/>
+        <circle cx="603.8" cy="330" r="5.5" fill="#1D4ED8"/>
+        <text x="678" y="334" font-size="12.5" font-weight="600" fill="#1D4ED8">92.98 <tspan font-weight="400" fill="#5B6676">(+1.85)</tspan></text>
+
+        <!-- 9 Teaching (K=3): CART 41.91, OCT 48.35, OCT-H 48.09, MOCTSVM 48.62, Diff +0.26 -->
+        <line x1="180" y1="361" x2="660" y2="361" stroke="#F2F4F7"/>
+        <text x="166" y="365" font-size="12.5" fill="#16202E" text-anchor="end">Teaching <tspan fill="#5B6676" font-size="11">(K=3)</tspan></text>
+        <line x1="195.3" y1="361" x2="249.0" y2="361" stroke="#CBD2DC" stroke-width="2"/>
+        <circle cx="195.3" cy="361" r="4.5" fill="#fff" stroke="#C2410C" stroke-width="2"/>
+        <rect x="240.2" y="356.5" width="9" height="9" fill="#C2410C"/>
+        <circle cx="246.8" cy="361" r="4.5" fill="#5B6676"/>
+        <circle cx="249.0" cy="361" r="5.5" fill="#1D4ED8"/>
+        <text x="678" y="365" font-size="12.5" font-weight="600" fill="#1D4ED8">48.62 <tspan font-weight="400" fill="#5B6676">(+0.26)</tspan></text>
+
+        <!-- 10 Thyroid (K=3): CART 89.77, OCT 92.43, OCT-H 92.46, MOCTSVM 94.57, Diff +2.11 -->
+        <line x1="180" y1="392" x2="660" y2="392" stroke="#F2F4F7"/>
+        <text x="166" y="396" font-size="12.5" fill="#16202E" text-anchor="end">Thyroid <tspan fill="#5B6676" font-size="11">(K=3)</tspan></text>
+        <line x1="578.2" y1="392" x2="616.6" y2="392" stroke="#CBD2DC" stroke-width="2"/>
+        <circle cx="578.2" cy="392" r="4.5" fill="#fff" stroke="#C2410C" stroke-width="2"/>
+        <circle cx="599.4" cy="392" r="4.5" fill="#5B6676"/>
+        <rect x="595.2" y="387.5" width="9" height="9" fill="#C2410C"/>
+        <circle cx="616.6" cy="392" r="5.5" fill="#1D4ED8"/>
+        <text x="678" y="396" font-size="12.5" font-weight="600" fill="#1D4ED8">94.57 <tspan font-weight="400" fill="#5B6676">(+2.11)</tspan></text>
+
+        <!-- 11 Wine (K=3): CART 84.52, OCT 92.22, OCT-H 89.35, MOCTSVM 94.13, Diff +1.90 -->
+        <line x1="180" y1="423" x2="660" y2="423" stroke="#F2F4F7"/>
+        <text x="166" y="427" font-size="12.5" fill="#16202E" text-anchor="end">Wine <tspan fill="#5B6676" font-size="11">(K=3)</tspan></text>
+        <line x1="536.2" y1="423" x2="613.0" y2="423" stroke="#CBD2DC" stroke-width="2"/>
+        <circle cx="536.2" cy="423" r="4.5" fill="#fff" stroke="#C2410C" stroke-width="2"/>
+        <rect x="570.3" y="418.5" width="9" height="9" fill="#C2410C"/>
+        <circle cx="597.8" cy="423" r="4.5" fill="#5B6676"/>
+        <circle cx="613.0" cy="423" r="5.5" fill="#1D4ED8"/>
+        <text x="678" y="427" font-size="12.5" font-weight="600" fill="#1D4ED8">94.13 <tspan font-weight="400" fill="#5B6676">(+1.90)</tspan></text>
+
+        <!-- 12 Zoo (K=7): CART 74.96, OCT 87.75, OCT-H 89.11, MOCTSVM 92.31, Diff +3.20 -->
+        <line x1="180" y1="454" x2="660" y2="454" stroke="#F2F4F7"/>
+        <text x="166" y="458" font-size="12.5" font-weight="600" fill="#16202E" text-anchor="end">Zoo <tspan font-weight="400" fill="#5B6676" font-size="11">(K=7)</tspan></text>
+        <line x1="459.7" y1="454" x2="598.5" y2="454" stroke="#CBD2DC" stroke-width="2"/>
+        <circle cx="459.7" cy="454" r="4.5" fill="#fff" stroke="#C2410C" stroke-width="2"/>
+        <circle cx="562.0" cy="454" r="4.5" fill="#5B6676"/>
+        <rect x="568.4" y="449.5" width="9" height="9" fill="#C2410C"/>
+        <circle cx="598.5" cy="454" r="5.5" fill="#1D4ED8"/>
+        <text x="678" y="458" font-size="12.5" font-weight="700" fill="#1D4ED8">92.31 (+3.20)</text>
+      </svg>
+      <figcaption>図2　UCI 13 データにおける 4 手法の平均テスト精度（論文 Table 3 の数値から解説者が作図）。右端の Diff は論文 Table 3 に記載された、MOCTSVM と最良既存手法との差である。</figcaption>
+    </figure>
+
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead>
+          <tr>
+            <th>データセット \((n, p, K)\)</th>
+            <th>CART</th>
+            <th>OCT</th>
+            <th>OCT-H</th>
+            <th class="B">MOCTSVM</th>
+            <th>Diff</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td>Australian (690, 14, 2)</td><td>85.54 ± 0.81</td><td>85.22 ± 1.27</td><td class="A best">85.65 ± 1.02</td><td>85.27 ± 1.11</td><td>−0.38 ± 0.63</td></tr>
+          <tr><td>BalanceScale (625, 4, 3)</td><td>69.55 ± 1.76</td><td>73.30 ± 1.20</td><td class="A best">90.43 ± 1.07</td><td>89.53 ± 1.28</td><td>−0.90 ± 1.69</td></tr>
+          <tr><td>Banknote (1372, 5, 2)</td><td>89.27 ± 0.95</td><td>88.50 ± 1.17</td><td>98.89 ± 0.33</td><td class="B best">98.91 ± 0.46</td><td>0.02 ± 0.43</td></tr>
+          <tr><td>BreastCancer (683, 9, 2)</td><td>92.69 ± 1.01</td><td>94.16 ± 0.54</td><td>95.10 ± 1.26</td><td class="B best">96.27 ± 0.64</td><td>1.17 ± 1.39</td></tr>
+          <tr><td>Dermatology (358, 34, 6)</td><td>75.69 ± 3.60</td><td>77.82 ± 4.34</td><td>91.41 ± 2.83</td><td class="B best">95.39 ± 1.47</td><td class="B">3.98 ± 2.74</td></tr>
+          <tr><td>Heart (294, 13, 5)</td><td>64.37 ± 1.48</td><td>65.14 ± 1.57</td><td>64.30 ± 1.79</td><td class="B best">66.41 ± 1.54</td><td>1.26 ± 1.38</td></tr>
+          <tr><td>Iris (150, 4, 3)</td><td>94.26 ± 1.90</td><td>95.37 ± 0.97</td><td>95.64 ± 1.46</td><td class="B best">95.72 ± 1.79</td><td>0.08 ± 1.70</td></tr>
+          <tr><td>Parkinson (240, 40, 2)</td><td>72.29 ± 4.05</td><td>73.53 ± 2.26</td><td>74.92 ± 3.01</td><td class="B best">80.83 ± 1.89</td><td class="B">5.91 ± 3.06</td></tr>
+          <tr><td>Seeds (210, 7, 3)</td><td>86.36 ± 4.02</td><td>88.52 ± 2.69</td><td>91.12 ± 2.99</td><td class="B best">92.98 ± 1.82</td><td>1.85 ± 2.23</td></tr>
+          <tr><td>Teaching (150, 5, 3)</td><td>41.91 ± 5.64</td><td>48.35 ± 3.80</td><td>48.09 ± 2.92</td><td class="B best">48.62 ± 3.37</td><td>0.26 ± 4.60</td></tr>
+          <tr><td>Thyroid (215, 5, 3)</td><td>89.77 ± 2.37</td><td>92.43 ± 2.12</td><td>92.46 ± 2.49</td><td class="B best">94.57 ± 2.08</td><td class="B">2.11 ± 3.10</td></tr>
+          <tr><td>Wine (178, 13, 3)</td><td>84.52 ± 2.66</td><td>92.22 ± 3.41</td><td>89.35 ± 3.71</td><td class="B best">94.13 ± 1.78</td><td>1.90 ± 3.37</td></tr>
+          <tr><td>Zoo (101, 16, 7)</td><td>74.96 ± 5.79</td><td>87.75 ± 1.99</td><td>89.11 ± 2.58</td><td class="B best">92.31 ± 2.15</td><td class="B">3.20 ± 2.95</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <p>全 13 データ中 11 データで MOCTSVM が最も高い平均テスト精度を得た。Australian（85.27% 対 OCT-H 85.65%）と BalanceScale（89.53% 対 OCT-H 90.43%）では OCT-H がわずかに上回ったが、差はそれぞれ 0.38 ポイント、0.90 ポイントにとどまる。一方、多クラスや高次元特徴量のデータでは差が大きく、Parkinson（\(p=40\)）では最良既存法の OCT-H より 5.91 ポイント高く、6 クラスの Dermatology（\(p=34\)）では OCT-H より 3.98 ポイント・CART より 19.70 ポイント高い 95.39% に達した。7 クラスの Zoo でも 92.31% で OCT-H を 3.20 ポイント、CART を 17.35 ポイント上回った。さらに標準偏差も CART や OCT と比べて全体的に小さく、データ分割の選び方に対するぶれが少ない結果となった。</p>
+    <p class="src">論文 5 節の本文では「12 個のデータセット（twelve datasets）」と記されているが、Table 3 には 13 個のデータセットが掲載されている。また本文は Parkinson の差を「6% 以上」、Wine の差を「OCT-H より 5%、CART より 10% 高い」と丸めて述べているが、このページでは Table 3 の記載値をそのまま示した（解説者の注）。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">最適決定木の中での位置づけ</div>
+    <h2>二値分類に限られていた SVM 分岐の最適決定木を多クラスへ広げ、非線形分岐や特徴選択への拡張を今後の課題に挙げた</h2>
+    <p>本論文は同じ著者らが提案した二値分類向けの <a href="../octsvm/">OCTSVM</a> を多クラス分類へ拡張した研究である。二値版の OCTSVM では分岐ノードと葉ノードを区別せず全ノードの SVM 超平面で直接クラスを判定していたのに対し、MOCTSVM では分岐ノードの仮想 2 クラスによる SVM 分岐と葉ノードの多クラス多数決（<a href="../oct/">OCT-H</a> 型の制約）を切り分けることで、任意のクラス数 \(K\) に対応した。</p>
+    <p>混合整数最適化の系統にある多変量最適分類木の中で見ると、1-ノルム SVM マージンを組み込んで LP ベースのデータ選択で大規模化を図る <a href="../oct-multivariate-scalable/">Zhu ら（2020）</a>や、ロジスティック損失の区分線形近似と \(\ell_1\) 正則化で二値分類を純粋な MILP に収める <a href="../olct/">OLCT（2023）</a>に対し、MOCTSVM はユークリッドノルムによる最小マージン最大化（MISOCP）と仮想 2 クラスの導入によって多クラス分類を 1 つの木で表した点に特徴がある。</p>
+    <p>今後の課題として論文 6 節は 2 点を挙げている。第 1 に、SVM のカーネルや特定の非線形分離器を用いた非線形分岐への拡張である。第 2 に、より予測力と解釈性の高い分類器を得るための特徴選択の組み込みである。</p>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <p class="src">このページの数値と数式は arXiv プレプリント（arXiv:2111.08674v1、2021 年 11 月 16 日提出）の原稿にもとづく。</p>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@misc{blanco2021multiclass,
+  title         = {Multiclass Optimal Classification Trees with SVM-splits},
+  author        = {Blanco, V{\'i}ctor and Jap{\'o}n, Alberto and Puerto, Justo},
+  year          = {2021},
+  eprint        = {2111.08674},
+  archivePrefix = {arXiv},
+  primaryClass  = {math.OC},
+  url           = {https://arxiv.org/abs/2111.08674}
+}</pre>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+
+// ---------- interactive MOCTSVM 4-class schematic lab ----------
+(function () {
+  var NS = 'http://www.w3.org/2000/svg';
+  var svg = document.getElementById('lab-svg');
+  if (!svg) return;
+
+  var step = 0;
+  var pruned = false;
+
+  // 16 schematic 2D points (4 classes x 4 points), inspired by Section 3's 4-class example
+  var PTS = [
+    // Class 1 (blue, top-left -> root neg -> left child neg -> leaf 4)
+    { x: 56, y: 74, c: 0, rSide: 0, cSide: 0 }, { x: 84, y: 66, c: 0, rSide: 0, cSide: 0 },
+    { x: 64, y: 102, c: 0, rSide: 0, cSide: 0 }, { x: 96, y: 94, c: 0, rSide: 0, cSide: 0 },
+    // Class 2 (teal, bottom-left -> root neg -> left child pos -> leaf 5)
+    { x: 74, y: 186, c: 1, rSide: 0, cSide: 1 }, { x: 102, y: 174, c: 1, rSide: 0, cSide: 1 },
+    { x: 88, y: 214, c: 1, rSide: 0, cSide: 1 }, { x: 122, y: 204, c: 1, rSide: 0, cSide: 1 },
+    // Class 3 (orange, top-right -> root pos -> right child neg -> leaf 6)
+    { x: 196, y: 68, c: 2, rSide: 1, cSide: 0 }, { x: 226, y: 62, c: 2, rSide: 1, cSide: 0 },
+    { x: 212, y: 94, c: 2, rSide: 1, cSide: 0 }, { x: 244, y: 86, c: 2, rSide: 1, cSide: 0 },
+    // Class 4 (slate, bottom-right -> root pos -> right child pos -> leaf 7)
+    { x: 206, y: 186, c: 3, rSide: 1, cSide: 1 }, { x: 236, y: 178, c: 3, rSide: 1, cSide: 1 },
+    { x: 222, y: 214, c: 3, rSide: 1, cSide: 1 }, { x: 254, y: 204, c: 3, rSide: 1, cSide: 1 }
+  ];
+  var COLS = ['#1D4ED8', '#0F766E', '#C2410C', '#475569'];
+
+  function el(tag, attrs, parent) {
+    var e = document.createElementNS(NS, tag);
+    for (var k in attrs) e.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(e);
+    return e;
+  }
+  function txt(parent, x, y, str, attrs) {
+    var e = el('text', Object.assign({ x: x, y: y }, attrs || {}), parent);
+    e.textContent = str;
+    return e;
+  }
+
+  function render() {
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+
+    // Left panel: 2D feature space
+    el('rect', { x: 14, y: 28, width: 266, height: 220, rx: 8, fill: '#FFFFFF', stroke: '#D9DEE6' }, svg);
+    txt(svg, 16, 19, '特徴空間の分割（模式図）', { 'font-size': 12.5, 'font-weight': 700, fill: '#16202E' });
+
+    // Margin bands & hyperplanes
+    if (step >= 1) {
+      // Root split H1 (slightly oblique vertical line around x=150)
+      el('polygon', { points: '128,34 162,34 176,242 142,242', fill: '#E7EEFC' }, svg);
+      el('line', { x1: 145, y1: 34, x2: 159, y2: 242, stroke: '#1D4ED8', 'stroke-width': 2.6 }, svg);
+      txt(svg, 152, 48, 'H₁', { 'font-size': 12, 'font-weight': 700, fill: '#1D4ED8', 'text-anchor': 'middle' });
+    }
+    if (step >= 2) {
+      // Left child split H2 (separates class 1 & 2 on left side)
+      el('polygon', { points: '20,126 151,116 153,144 20,154', fill: '#E7EEFC', opacity: 0.75 }, svg);
+      el('line', { x1: 20, y1: 140, x2: 152, y2: 130, stroke: '#1D4ED8', 'stroke-width': 2.1 }, svg);
+      txt(svg, 34, 134, 'H₂', { 'font-size': 11.5, 'font-weight': 700, fill: '#1D4ED8' });
+
+      if (!pruned) {
+        // Right child split H3 (separates class 3 & 4 on right side)
+        el('polygon', { points: '152,126 274,114 274,142 154,154', fill: '#E7EEFC', opacity: 0.75 }, svg);
+        el('line', { x1: 153, y1: 140, x2: 274, y2: 128, stroke: '#1D4ED8', 'stroke-width': 2.1 }, svg);
+        txt(svg, 258, 122, 'H₃', { 'font-size': 11.5, 'font-weight': 700, fill: '#1D4ED8', 'text-anchor': 'end' });
+      } else {
+        // Pruned H3 pushed outside data so all node-3 points stay on negative side (d3=0, e_i3=0)
+        el('line', { x1: 162, y1: 236, x2: 272, y2: 236, stroke: '#94A3B8', 'stroke-width': 1.8, 'stroke-dasharray': '5 3' }, svg);
+        txt(svg, 217, 230, 'H₃（剪定：全点を片側へ）', { 'font-size': 10.5, 'font-weight': 600, fill: '#5B6676', 'text-anchor': 'middle' });
+      }
+    }
+
+    // Leaf labels in step 3
+    if (step === 3) {
+      txt(svg, 32, 52, '葉4: 青', { 'font-size': 11, 'font-weight': 700, fill: '#1D4ED8' });
+      txt(svg, 32, 236, '葉5: 緑', { 'font-size': 11, 'font-weight': 700, fill: '#0F766E' });
+      if (!pruned) {
+        txt(svg, 266, 52, '葉6: 橙', { 'font-size': 11, 'font-weight': 700, fill: '#C2410C', 'text-anchor': 'end' });
+        txt(svg, 266, 236, '葉7: 灰', { 'font-size': 11, 'font-weight': 700, fill: '#475569', 'text-anchor': 'end' });
+      } else {
+        txt(svg, 266, 52, '葉6: 橙（8点中4点誤り）', { 'font-size': 10.5, 'font-weight': 700, fill: '#C2410C', 'text-anchor': 'end' });
+      }
+    }
+
+    // Draw points
+    PTS.forEach(function (pt) {
+      var fill, stroke;
+      if (step === 0 || step === 3) {
+        fill = COLS[pt.c];
+        stroke = '#FFFFFF';
+      } else if (step === 1) {
+        fill = pt.rSide === 1 ? '#16202E' : '#FFFFFF';
+        stroke = '#16202E';
+      } else {
+        // step === 2
+        if (pt.rSide === 1 && pruned) {
+          fill = '#FFFFFF';
+          stroke = '#16202E';
+        } else {
+          fill = pt.cSide === 1 ? '#16202E' : '#FFFFFF';
+          stroke = '#16202E';
+        }
+      }
+      el('circle', { cx: pt.x, cy: pt.y, r: 5.5, fill: fill, stroke: stroke, 'stroke-width': 1.8 }, svg);
+    });
+
+    // Right panel: Tree diagram
+    txt(svg, 304, 19, '対応する深さ 2 の分類木（ノード番号）', { 'font-size': 12.5, 'font-weight': 700, fill: '#16202E' });
+    el('rect', { x: 304, y: 28, width: 242, height: 220, rx: 8, fill: '#FFFFFF', stroke: '#D9DEE6' }, svg);
+
+    // Edges
+    var eCol1 = step >= 1 ? '#1D4ED8' : '#CBD2DC';
+    var eCol2 = step >= 2 ? '#1D4ED8' : '#CBD2DC';
+    var eCol3 = (step >= 2 && !pruned) ? '#1D4ED8' : '#CBD2DC';
+
+    el('line', { x1: 425, y1: 68, x2: 365, y2: 132, stroke: eCol1, 'stroke-width': step >= 1 ? 2.2 : 1.4 }, svg);
+    el('line', { x1: 425, y1: 68, x2: 485, y2: 132, stroke: eCol1, 'stroke-width': step >= 1 ? 2.2 : 1.4 }, svg);
+    el('line', { x1: 365, y1: 132, x2: 335, y2: 198, stroke: eCol2, 'stroke-width': step >= 2 ? 2.2 : 1.4 }, svg);
+    el('line', { x1: 365, y1: 132, x2: 395, y2: 198, stroke: eCol2, 'stroke-width': step >= 2 ? 2.2 : 1.4 }, svg);
+    el('line', { x1: 485, y1: 132, x2: 455, y2: 198, stroke: eCol3, 'stroke-width': step >= 2 ? 2.0 : 1.4, 'stroke-dasharray': (step >= 2 && pruned) ? '4 3' : '' }, svg);
+    el('line', { x1: 485, y1: 132, x2: 515, y2: 198, stroke: eCol3, 'stroke-width': step >= 2 ? 2.0 : 1.4, 'stroke-dasharray': (step >= 2 && pruned) ? '4 3' : '' }, svg);
+
+    // Branch nodes 1, 2, 3
+    var bNodes = [
+      { id: '1', x: 425, y: 68, active: step >= 1, pr: false },
+      { id: '2', x: 365, y: 132, active: step >= 2, pr: false },
+      { id: '3', x: 485, y: 132, active: step >= 2 && !pruned, pr: step >= 2 && pruned }
+    ];
+    bNodes.forEach(function (n) {
+      el('circle', {
+        cx: n.x, cy: n.y, r: 17,
+        fill: n.active ? '#E7EEFC' : (n.pr ? '#F2F4F7' : '#FFFFFF'),
+        stroke: n.active ? '#1D4ED8' : (n.pr ? '#94A3B8' : '#CBD2DC'),
+        'stroke-width': n.active ? 2.2 : 1.6,
+        'stroke-dasharray': n.pr ? '4 2' : ''
+      }, svg);
+      txt(svg, n.x, n.y + 5, 't=' + n.id, {
+        'font-size': 12, 'font-weight': 700,
+        fill: n.active ? '#1D4ED8' : '#5B6676', 'text-anchor': 'middle'
+      });
+    });
+
+    // Leaf nodes 4, 5, 6, 7
+    var lNodes = [
+      { id: '4', x: 335, y: 198, lbl: '青', col: COLS[0], empty: false },
+      { id: '5', x: 395, y: 198, lbl: '緑', col: COLS[1], empty: false },
+      { id: '6', x: 455, y: 198, lbl: '橙', col: COLS[2], empty: false },
+      { id: '7', x: 515, y: 198, lbl: pruned ? '空' : '灰', col: pruned ? '#94A3B8' : COLS[3], empty: pruned }
+    ];
+    lNodes.forEach(function (n) {
+      var showCls = step === 3;
+      el('rect', {
+        x: n.x - 18, y: n.y - 14, width: 36, height: 28, rx: 6,
+        fill: showCls ? (n.empty ? '#F2F4F7' : '#FFFFFF') : '#FAFBFD',
+        stroke: showCls ? n.col : '#CBD2DC',
+        'stroke-width': showCls ? 2 : 1.4,
+        'stroke-dasharray': (showCls && n.empty) ? '3 2' : ''
+      }, svg);
+      txt(svg, n.x, n.y + 4, showCls ? n.lbl : '葉' + n.id, {
+        'font-size': 11.5, 'font-weight': showCls ? 700 : 500,
+        fill: showCls ? n.col : '#5B6676', 'text-anchor': 'middle'
+      });
+    });
+
+    // Bottom caption inside SVG
+    var cap = step === 0 ? '4 色の元のラベルを持つ 16 点（模式図）'
+      : step === 1 ? '根 t=1：元の色を隠し、●/○ の仮想 2 クラスを H₁ で分離'
+      : step === 2 ? (pruned ? '子ノード t=2 は H₂ で分岐、t=3 は剪定（全点を負側へ寄せる）' : '子ノード t=2, 3：それぞれ仮想 2 クラスを H₂, H₃ で分離')
+      : (pruned ? '葉 6 に橙 4 点と灰 4 点が合流（葉 7 は空、L₆ = 4）' : '各葉で元のラベルを復元（すべて純粋で L₄=L₅=L₆=L₇=0）');
+    txt(svg, 280, 268, cap, { 'font-size': 11.5, fill: '#5B6676', 'text-anchor': 'middle' });
+
+    // Update stat cards & explanation note
+    var splits = step === 0 ? '0 / 3' : step === 1 ? '1 / 3' : (pruned ? '2 / 3' : '3 / 3');
+    var splitsSub = step === 0 ? 'まだ分岐を適用していない状態'
+      : step === 1 ? 'd₁ = 1（根ノードのみ SVM 分岐）'
+      : (pruned ? 'd₁ = d₂ = 1、d₃ = 0（複雑さ項が減少）' : 'd₁ = d₂ = d₃ = 1（全 3 分岐ノードを使用）');
+    var n3 = step < 2 ? '未確定' : (pruned ? 'v₃ = 1, d₃ = 0' : 'v₃ = 1, d₃ = 1');
+    var n3Sub = step < 2 ? '段階 3 以降で子ノードの分岐または剪定を決める'
+      : (pruned ? '全点を負の半空間に置き (C6c)–(C6d) で誤差 0 のまま剪定' : '両側に標本が分かれるため (C6d) により d₃ = 1 が強制される');
+    var err = step < 3 ? '未評価' : (pruned ? '4 / 16' : '0 / 16');
+    var errSub = step < 3 ? '分岐ノードでは元のラベルを使わない'
+      : (pruned ? 't=3 の剪定により橙と灰が葉 6 に合流し L₆ = 4' : '4 クラスが 4 つの葉へ完全に分離され誤分類は 0');
+    var lbl = (step === 1 || step === 2) ? '仮想 2 クラス' : '元の 4 クラス';
+    var lblSub = (step === 1 || step === 2) ? '仮想クラス変数 α をモデルが選んで SVM 分岐を構成'
+      : (step === 0 ? '入力データ（4 クラスのラベル）' : '各葉で多数決クラスと誤分類数 L を評価');
+
+    document.getElementById('out-splits').textContent = splits;
+    document.getElementById('out-splits-sub').textContent = splitsSub;
+    document.getElementById('out-node3').textContent = n3;
+    document.getElementById('out-node3-sub').textContent = n3Sub;
+    document.getElementById('out-err').textContent = err;
+    document.getElementById('out-err-sub').textContent = errSub;
+    document.getElementById('out-label').textContent = lbl;
+    document.getElementById('out-label-sub').textContent = lblSub;
+
+    var notes = [
+      '4 クラスが平面上に分布する模式図。通常の二値 SVM はそのまま分岐ノードに置けない。',
+      '根ノードでは元の 4 色を一時的に外し、モデルが選んだ仮想 2 クラス（●と○）を広いマージンの SVM 超平面 H₁ で分ける。',
+      pruned
+        ? '右の子ノード t=3 を剪定するときは、ω₃=0 にせず全標本を負の半空間へ寄せることで、不要な距離誤差 e_{i3}=1 を避けながら d₃=0 にできる。'
+        : '左の子 t=2 と右の子 t=3 でも元の色を隠したまま仮想 2 クラスを選び、それぞれの SVM 超平面 H₂・H₃ で領域を分ける。',
+      pruned
+        ? '葉で元のラベルを戻すと、剪定された t=3 の下の標本はすべて葉 6 に集まり（葉 7 は空）、多数決から外れた 4 点が誤分類 L₆=4 として計上される。'
+        : '葉ノードで元の 4 クラスを復元し、各葉の最頻クラスを q_{kt} で割り当てる。この例では全 4 葉が単一クラスとなり誤分類は 0 になる。'
+    ];
+    document.getElementById('lab-note').textContent = notes[step];
+  }
+
+  document.querySelectorAll('#lab-steps .pbtn').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      step = +btn.getAttribute('data-step');
+      document.querySelectorAll('#lab-steps .pbtn').forEach(function (b) {
+        b.classList.toggle('on', b === btn);
+      });
+      render();
+    });
+  });
+  document.getElementById('chk-prune').addEventListener('change', function (e) {
+    pruned = e.target.checked;
+    if (pruned && step < 2) {
+      step = 2;
+      document.querySelectorAll('#lab-steps .pbtn').forEach(function (b) {
+        b.classList.toggle('on', +b.getAttribute('data-step') === 2);
+      });
+    }
+    render();
+  });
+  render();
+})();
+</script>
+</body>
+</html>

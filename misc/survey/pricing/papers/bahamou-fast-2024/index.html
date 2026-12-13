@@ -1,0 +1,689 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bahamou+：限られた過去価格データからの頑健な価格最適化と価格実験の設計（論文解説）</title>
+<meta name="description" content="Fast Revenue Maximization（arXiv 2407.07316）の非公式の解説。有限個の過去価格と購買率に対する最大最小収益比を1次元最適化へ厳密に還元し、許容格子上の線形計画で情報価値と近似最適方策を計算して価格実験とノイズ付きデータへ応用する枠組みを示す。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE — Japanese-only unofficial explainer
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Section: kicker label -> one-sentence claim (h2) -> short prose -> one figure.
+   Colour : two semantic accents only, used consistently in text, maths, figures and the teaser.
+            --a  (orange) = worst-case adversarial distributions, loose general-class bounds,
+                            and non-adaptive baselines (single-price guarantee / fixed ternary stopping)
+            --b  (blue)   = exact 1D reduction, admissible-grid LP maximin policy, regular-class
+                            tightening, and data-adaptive price experimentation / stopping
+   Lang   : Japanese only (unofficial explainer). data-lang="ja" is fixed for shared teaser-engine.js.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-ja); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.2rem/1.25 var(--font-ja); }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+.points .k .katex { font-size: 1.02em; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-ja); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 24em; }
+h2, .lead, .subtitle, .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.55rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 56rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+
+/* ---------- interactive figure ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: 1fr; gap: 1.4rem; background: var(--paper); }
+@media (min-width: 761px) {
+  .lab { grid-template-columns: minmax(15rem, 19rem) 1fr; gap: 1.6rem; }
+}
+.ctrl { display: flex; flex-direction: column; gap: 1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); color: var(--ink); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl .hint { font-size: 0.82rem; font-weight: 400; color: var(--muted); line-height: 1.5; }
+.seg { display: grid; grid-template-columns: 1fr 1fr; gap: 0.45rem; }
+.seg button {
+  padding: 0.5rem 0.65rem; border-radius: 8px; border: 1.5px solid var(--hair);
+  background: #fff; color: var(--ink); font: 600 0.86rem/1.2 var(--font-ja); cursor: pointer;
+}
+.seg button.active-b { border-color: var(--b); background: var(--b-soft); color: var(--b); }
+.seg button.active-a { border-color: var(--a); background: var(--a-soft); color: var(--a); }
+.lab-right { display: flex; flex-direction: column; gap: 0.85rem; }
+.lab-cards { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0.7rem; align-content: start; }
+.lcard { border: 1px solid var(--hair); border-radius: 10px; padding: 0.7rem 0.85rem; display: flex; flex-direction: column; gap: 0.25rem; background: #fff; }
+.lcard.ok { border-color: var(--b); background: var(--b-soft); }
+.lcard.bad { border-color: var(--a); background: var(--a-soft); }
+.lcard .lt { font-size: 0.8rem; font-weight: 600; color: var(--muted); }
+.lcard .lv { font: 650 1.05rem/1.3 var(--font-mono); color: var(--ink); }
+.lcard.ok .lv { color: var(--b); }
+.lcard.bad .lv { color: var(--a); }
+.lcard .ls { font-size: 0.82rem; color: var(--muted); line-height: 1.45; }
+.lab-plot { width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 10px; background: #fff; display: block; }
+.lab-plot text { font-family: var(--font-ja); }
+.lab .note { font-size: 0.88rem; color: var(--muted); grid-column: 1 / -1; line-height: 1.6; }
+
+/* ---------- tables ---------- */
+.tblwrap { max-width: var(--wide); overflow-x: auto; }
+table.tbl { border-collapse: collapse; font-size: 0.91rem; max-width: var(--wide); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.48rem 0.68rem; text-align: left; border-bottom: 1px solid var(--hair); vertical-align: top; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); white-space: nowrap; }
+table.tbl th.A, table.tbl td.A { color: var(--a); font-weight: 600; }
+table.tbl th.B, table.tbl td.B { color: var(--b); font-weight: 600; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; font-family: var(--font-ja); }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .lab { padding: 1rem; }
+  .lab-cards { grid-template-columns: 1fr; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではなく、論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← データ駆動の価格最適化 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">arXiv 2407.07316 · 2024</div>
+  <h1>Fast Revenue Maximization</h1>
+  <p class="subtitle">限られた過去価格データからの頑健な価格最適化と価格実験の設計</p>
+
+  <ul class="authors">
+    <li><b>Achraf Bahamou</b><span>Columbia University, IEOR department</span></li>
+    <li><b>Omar Besbes</b><span>Columbia University, Graduate School of Business</span></li>
+    <li><b>Omar Mouchtaki</b><span>NYU Stern School of Business</span></li>
+  </ul>
+
+  <p class="lead">実務の価格設定では頻繁な価格変更が難しいため、限られた過去価格と購買率だけから価格を決めなければならないが、同じ観測と整合する需要分布は無限にあり、<span class="A">最悪の需要分布を評価する問題</span>は無限次元のままでは扱いにくい。論文は一般分布と正則分布の双方で、自然の最悪分布探索を候補最適価格上の <span class="B">1 次元最適化へ厳密に還元</span>し、許容格子上の線形計画で情報価値と近似最適な確率的価格方策を求める枠組みを構築した。さらにこの情報価値を用いて、局所的な勾配実験の評価、最適な第 2 価格の選択、三分探索の早期停止、ノイズのある購買率データへの対応までを一貫して示している。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://arxiv.org/abs/2407.07316">arXiv</a>
+    <a class="btn" href="https://arxiv.org/pdf/2407.07316">PDF</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。有限個の過去価格データに整合する無限の需要分布、従来基準の限界と固定停止則の回数、上下包絡線と1次元還元および許容格子線形計画の仕組み、論文本文の実験結果の比較、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（場面1〜3は解説者による模式図、場面4は論文5節本文の数値）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">無限次元から 1 次元への厳密還元</span><span class="d">任意の \(N\) 点の価格・購買率データに対し、自然の最悪分布探索が候補最適価格 \(p^* \in \mathcal{S}(\mathcal{I}_{\mathbf{p},\mathbf{q}})\) の 1 次元探索に帰着する（Theorem 1）。許容格子 LP の誤差は \(O(1/M)\)（Theorem 2）。</span></li>
+    <li><span class="k">三分探索の照会数を 1/2〜1/5 に削減</span><span class="d">99% の最悪収益比保証に必要な価格照会数は、固定停止則の 44 回に対し、データ適応的停止則では単峰性仮定で平均約 1/2、正則性仮定で平均約 1/5（最短 5 回）まで減った（5.3 節）。</span></li>
+    <li><span class="k">価格あたり 25〜100 標本で 10% 以内</span><span class="d">購買率を有限標本から推定するノイズ付き環境でも、形状制約つき射影と LP を組み合わせれば、価格あたり 25〜100 標本で真の購買率使用時の 10% 以内に近づく（6 節）。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>限られた過去価格の購買率から収益を保証するには、観測と整合する全需要分布に対する最悪収益比を測る必要がある</h2>
+    <p>単一の不可分財を 1 人の買い手に売る独占価格設定を考える（1 節・2 節）。買い手の支払意思額 \(v\) は有界区間 \([\underline{v}, \overline{v}]\)（\(0 \le \underline{v} &lt; \overline{v} &lt; \infty\)）上に台をもつ未知の分布 \(F\) に従う。実務では顧客の公平感やブランド価値、チャネル間の運用コストの制約から多数の価格を試せず、売り手は過去に提示した有限個（\(N\) 個）の価格とそこでの購買率（残余累積分布関数の左極限 \(q_i = \overline{F}(p_i-)\)）だけを観測している。</p>
+    <p>端点 \((p_0, q_0) = (\underline{v}, 1)\)、\((p_{N+1}, q_{N+1}) = (\overline{v}, 0)\) を含めた情報集合を \(\mathcal{I}_{\mathbf{p},\mathbf{q}} = \{(p_i, q_i);\, i = 0, \dots, N+1\}\) とおく。売り手は分布クラス \(\mathcal{C}\)（一般分布全体 \(\mathcal{G}\)、または仮想価値 \(\phi_F(v) = v - \overline{F}(v)/f(v)\) が非減少な正則分布 \(\mathcal{F}\)）に属し、かつ全観測点と整合する分布集合 \(\mathcal{C}(\mathcal{I}_{\mathbf{p},\mathbf{q}}) = \{F \in \mathcal{C} \mid \overline{F}(p_i-) = q_i\ \forall i\}\) のもとで、確率的価格メカニズム \(\Psi \in \mathcal{P}\) の最悪収益比を最大にする（2 節）。</p>
+    <div class="eq">\[ \mathfrak{R}\bigl(\mathcal{P}, \mathcal{C}(\mathcal{I}_{\mathbf{p},\mathbf{q}})\bigr) = \sup_{\Psi \in \mathcal{P}} \inf_{F \in \mathcal{C}(\mathcal{I}_{\mathbf{p},\mathbf{q}})} \frac{\int_{\underline{v}}^{\overline{v}} p\,\overline{F}(p-)\,d\Psi(p)}{\operatorname{opt}(F)}, \qquad \operatorname{opt}(F) = \sup_{p \in [\underline{v}, \overline{v}]} p\,\overline{F}(p-) \]</div>
+    <p>ここで内側の下限 \(\inf_{F \in \mathcal{C}(\mathcal{I}_{\mathbf{p},\mathbf{q}})}\) を「自然の問題（Nature's problem）」と呼び、外側の最大最小値 \(\mathfrak{R}\) を情報集合 \(\mathcal{I}_{\mathbf{p},\mathbf{q}}\) の<strong>内在的価値（intrinsic value of information）</strong>と位置づける（1.1 節・4.1 節）。この値が高ければ過去データだけで最適に近い収益を保証でき、低ければどの価格方策を用いても追加の価格実験が欠かせないことが分かる。しかし <span class="A">\(\mathcal{C}(\mathcal{I}_{\mathbf{p},\mathbf{q}})\) も \(\mathcal{P}\) も無限次元のノンパラメトリック空間</span>であるため、\(N = 1\) を扱った先行研究（Allouah et al., 2023）を超えて任意の \(N \ge 1\) で厳密に評価・最適化するには新たな構造解析が要る。</p>
+  </section>
+
+  <section id="reduction">
+    <div class="kicker">理論還元</div>
+    <h2>観測データと整合する最悪分布の探索は無限次元の分布空間から候補最適価格に関する 1 次元最適化へ厳密に還元できる</h2>
+    <p>論文の最初の成果は自然の問題を 1 次元最適化へ厳密に還元する 3 段階の構成である（3 節）。まず \(\Gamma(v) = \frac{1}{1+v}\)、\(\Gamma^{-1}(q) = \frac{1}{q} - 1\) を導入し、隣接する 2 観測点 \((s, q)\) と \((s', q')\) に対する極値関数を一般クラス \(\mathcal{G}\) と正則クラス \(\mathcal{F}\) のそれぞれで定義する（式 (3.1)–(3.2)）。</p>
+    <div class="eq">\[\begin{aligned}
+\overline{G}_{\mathcal{G}}\bigl(v \mid (s,q),(s',q')\bigr) &= \mathbf{1}\{v \in [\underline{v}, s)\} + \mathbf{1}\{v \in [s, \overline{v})\}\,q', \\
+\overline{G}_{\mathcal{F}}\bigl(v \mid (s,q),(s',q')\bigr) &= \Gamma\!\left(\Gamma^{-1}(q) + \frac{\Gamma^{-1}(q') - \Gamma^{-1}(q)}{s' - s}(v - s)\right)
+\end{aligned}\]</div>
+    <p>正則分布では \(\Gamma^{-1}(\overline{F}(v))\) が凸関数になる性質から単一交差性（Lemma 1）が成り立ち、区間 \([s, s')\) の内側では \(\overline{F}(v) \ge \overline{G}_{\mathcal{C}}(v)\)、外側では \(\overline{F}(v) \le \overline{G}_{\mathcal{C}}(v)\) が必ず成立する。これを全価格区間で束ねることで、\(\mathcal{C}(\mathcal{I}_{\mathbf{p},\mathbf{q}})\) のすべての分布を上下から挟む<strong>下側包絡線</strong> \(\overline{L}_{\mathcal{C}}(v \mid \mathcal{I}_{\mathbf{p},\mathbf{q}})\) と<strong>上側包絡線</strong> \(\overline{U}_{\mathcal{C}}(v \mid \mathcal{I}_{\mathbf{p},\mathbf{q}})\) が閉じた形で得られる（3.1 節、式 (3.3)）。</p>
+    <p>次に、ある価格 \(p^*\) が最適価格となり購買率 \(q^*\) をとる分布の中で期待収益 \(\mathbb{E}_\Psi[\mathrm{Rev}(p \mid F)]\) を最小にする分布は、観測集合に \((p^*, q^*)\) を追加した下側包絡線 \(L_{\mathcal{C}}(\cdot \mid \mathcal{I}_{\mathbf{p},\mathbf{q}} \cup (p^*, q^*))\) に一致する（Proposition 1）。さらに最悪収益比の分母 \(\operatorname{opt}(F) = p^* q^*\) を最も大きくしつつ分子を最も小さくするには \(q^*\) を上側包絡線 \(\overline{U}_{\mathcal{C}}(p^*- \mid \mathcal{I}_{\mathbf{p},\mathbf{q}})\) に取ればよいため、候補最適価格の集合 \(\mathcal{S}(\mathcal{I}_{\mathbf{p},\mathbf{q}})\) 上の 1 パラメータ分布族 \(\overline{F}_{\mathcal{C}}(v \mid p^*, \mathcal{I}_{\mathbf{p},\mathbf{q}}) = \overline{L}_{\mathcal{C}}(v \mid \mathcal{I}_{\mathbf{p},\mathbf{q}} \cup (p^*, \overline{U}_{\mathcal{C}}(p^*- \mid \mathcal{I}_{\mathbf{p},\mathbf{q}})))\) だけを調べれば十分である（Theorem 1、式 (3.5)）。</p>
+    <div class="eq">\[ \inf_{F \in \mathcal{C}(\mathcal{I}_{\mathbf{p},\mathbf{q}})} \mathrm{Ratio}(\Psi, F) = \inf_{p^* \in \mathcal{S}(\mathcal{I}_{\mathbf{p},\mathbf{q}})} \mathrm{Ratio}\bigl(\Psi, F_{\mathcal{C}}(\cdot \mid p^*, \mathcal{I}_{\mathbf{p},\mathbf{q}})\bigr) \]</div>
+    <p>また Proposition 2 により、価格 \(p^*\) が \(\mathcal{S}(\mathcal{I}_{\mathbf{p},\mathbf{q}})\) に属するための必要十分条件は、拡張集合 \(\mathcal{I}_{\mathbf{p},\mathbf{q}} \cup (p^*, \overline{U}_{\mathcal{C}}(p^*-))\) がクラス \(\mathcal{C}\) で実行可能であることと \(p^* \cdot \overline{U}_{\mathcal{C}}(p^*-) \ge \max_i p_i q_i\) の 2 条件で表される。その結果、\(\mathcal{S}(\mathcal{I}_{\mathbf{p},\mathbf{q}})\) は正則クラス \(\mathcal{F}\) では最大観測収益価格の周りの単一区間、一般クラス \(\mathcal{G}\) では有限個の区間の和として陽に求められる（3.3 節、付録 A.3）。なお同じ還元手法は収益比だけでなく絶対 regret にもそのまま拡張できる（Theorem A-1）。</p>
+
+    <figure>
+      <svg class="fig" viewBox="0 0 880 270" role="img" aria-label="無限次元の分布空間と方策空間の最大最小問題を、1次元還元と許容格子上の有限線形計画を経て近似最適価格方策へ落とす流れを示す模式図。">
+        <defs>
+          <marker id="arr-b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,1 L10,5 L0,9 z" fill="#1D4ED8"/></marker>
+          <marker id="arr-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,1 L10,5 L0,9 z" fill="#C2410C"/></marker>
+        </defs>
+        <!-- Step 1 -->
+        <rect x="16" y="34" width="194" height="176" rx="10" fill="#FCEBDF" stroke="#C2410C" stroke-width="1.6"/>
+        <text x="113" y="62" text-anchor="middle" font-size="14" font-weight="650" fill="#C2410C">元の最大最小問題</text>
+        <text x="113" y="92" text-anchor="middle" font-size="13" fill="#16202E">sup<tspan dy="3" font-size="9.5">Ψ∈P</tspan><tspan dy="-3"> inf</tspan><tspan dy="3" font-size="9.5">F∈C(I)</tspan><tspan dy="-3"> Ratio</tspan></text>
+        <text x="113" y="126" text-anchor="middle" font-size="12" fill="#C2410C">分布 F も方策 Ψ も</text>
+        <text x="113" y="146" text-anchor="middle" font-size="12" fill="#C2410C">無限次元空間</text>
+        <text x="113" y="178" text-anchor="middle" font-size="11.5" fill="#5B6676">観測：N 点の (pᵢ, qᵢ)</text>
+        <text x="113" y="196" text-anchor="middle" font-size="11.5" fill="#5B6676">クラス C ∈ {G, F}</text>
+
+        <path d="M212,122 L242,122" stroke="#1D4ED8" stroke-width="2.2" fill="none" marker-end="url(#arr-b)"/>
+
+        <!-- Step 2 -->
+        <rect x="246" y="34" width="198" height="176" rx="10" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.6"/>
+        <text x="345" y="62" text-anchor="middle" font-size="14" font-weight="650" fill="#1D4ED8">① 1 次元還元（Thm 1）</text>
+        <text x="345" y="92" text-anchor="middle" font-size="13" fill="#16202E">inf<tspan dy="3" font-size="9.5">p*∈S(I)</tspan><tspan dy="-3"> Ratio(Ψ, F</tspan><tspan dy="3" font-size="9.5">C</tspan><tspan dy="-3">(·|p*))</tspan></text>
+        <text x="345" y="126" text-anchor="middle" font-size="12" fill="#16202E">上下包絡線 Ū<tspan dy="3" font-size="9">C</tspan><tspan dy="-3">, L̄</tspan><tspan dy="3" font-size="9">C</tspan><tspan dy="-3"> で</tspan></text>
+        <text x="345" y="146" text-anchor="middle" font-size="12" fill="#16202E">最悪分布族を 1 変数化</text>
+        <text x="345" y="178" text-anchor="middle" font-size="11.5" fill="#1D4ED8">候補最適価格集合 S(I) は</text>
+        <text x="345" y="196" text-anchor="middle" font-size="11.5" fill="#1D4ED8">Prop. 2 で陽に計算可能</text>
+
+        <path d="M446,122 L476,122" stroke="#1D4ED8" stroke-width="2.2" fill="none" marker-end="url(#arr-b)"/>
+
+        <!-- Step 3 -->
+        <rect x="480" y="34" width="196" height="176" rx="10" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.6"/>
+        <text x="578" y="62" text-anchor="middle" font-size="14" font-weight="650" fill="#1D4ED8">② 許容格子 LP（Thm 2）</text>
+        <text x="578" y="92" text-anchor="middle" font-size="13" fill="#16202E">格子 A = {a₀, …, a<tspan dy="3" font-size="9.5">M</tspan><tspan dy="-3">}</tspan></text>
+        <text x="578" y="124" text-anchor="middle" font-size="12" fill="#16202E">観測価格 {pᵢ} と切替点 {cᵢ}</text>
+        <text x="578" y="144" text-anchor="middle" font-size="12" fill="#16202E">を含めてセル単調性を回復</text>
+        <text x="578" y="178" text-anchor="middle" font-size="11.5" fill="#1D4ED8">M 個の線形制約に置換</text>
+        <text x="578" y="196" text-anchor="middle" font-size="11.5" fill="#1D4ED8">離散化誤差は O(1/M)</text>
+
+        <path d="M678,122 L708,122" stroke="#1D4ED8" stroke-width="2.2" fill="none" marker-end="url(#arr-b)"/>
+
+        <!-- Step 4 -->
+        <rect x="712" y="34" width="152" height="176" rx="10" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="2"/>
+        <text x="788" y="62" text-anchor="middle" font-size="14" font-weight="650" fill="#1D4ED8">③ 出力と応用</text>
+        <text x="788" y="94" text-anchor="middle" font-size="12.5" font-weight="650" fill="#16202E">確率的方策 Ψ*<tspan dy="3" font-size="9">A</tspan></text>
+        <text x="788" y="118" text-anchor="middle" font-size="12.5" font-weight="650" fill="#1D4ED8">保証下界 L(C(I), A)</text>
+        <text x="788" y="150" text-anchor="middle" font-size="11.5" fill="#5B6676">・局所勾配の価値評価</text>
+        <text x="788" y="170" text-anchor="middle" font-size="11.5" fill="#5B6676">・最適な第 2 価格選択</text>
+        <text x="788" y="190" text-anchor="middle" font-size="11.5" fill="#5B6676">・三分探索の早期停止</text>
+
+        <text x="864" y="252" text-anchor="end" font-size="12" fill="#5B6676">模式図（論文 3 節・4 節・5 節の構成を整理）</text>
+      </svg>
+      <figcaption>図1　無限次元の最大最小問題から有限線形計画と価格実験応用へ至る流れ（模式図）。Theorem 1 の 1 次元還元と Definition 2 の許容格子を組み合わせることで、任意の過去価格数 \(N\) に対して誤差 \(O(1/M)\) の保証つき方策が計算できる。</figcaption>
+    </figure>
+
+    <div class="lab" id="lab" aria-label="論文3.1節の4点観測例に対する上下包絡線と候補最適価格p*の最悪分布の対話図">
+      <div class="ctrl">
+        <div>
+          <span style="display:block;font-size:0.92rem;font-weight:600;margin-bottom:0.4rem;">分布クラス \(\mathcal{C}\)</span>
+          <div class="seg">
+            <button type="button" id="btn-reg" class="active-b">正則分布 \(\mathcal{F}\)</button>
+            <button type="button" id="btn-gen">一般分布 \(\mathcal{G}\)</button>
+          </div>
+          <span class="hint" style="display:block;margin-top:0.35rem;">正則性（仮想価値非減少）を課すと包絡線が大きく締まり、候補最適価格の範囲も狭まる。</span>
+        </div>
+        <label>
+          <span class="row"><span>候補最適価格 \(p^*\)</span><output id="o-pstar">0.56</output></span>
+          <input type="range" id="s-pstar" min="0.05" max="0.95" step="0.01" value="0.56">
+          <span class="hint">観測例（3.1 節）：\((0.47, 0.25), (0.70, 0.055), (0.89, 0.017), (0.98, 0.006)\)、台 \([0, 1]\)。最大観測収益は \(0.47 \times 0.25 = 0.1175\)。</span>
+        </label>
+        <p class="hint" id="lab-status"></p>
+      </div>
+      <div class="lab-right">
+        <div class="lab-cards">
+          <div class="lcard ok" id="c-feas">
+            <span class="lt">候補最適価格の判定（Prop. 2）</span>
+            <span class="lv" id="v-feas">—</span>
+            <span class="ls" id="s-feas">—</span>
+          </div>
+          <div class="lcard bad">
+            <span class="lt">最悪分布下での \(p_1 = 0.47\) の収益比</span>
+            <span class="lv" id="v-ratio">—</span>
+            <span class="ls" id="s-ratio">—</span>
+          </div>
+        </div>
+        <svg class="lab-plot" id="lab-svg" viewBox="0 0 560 250" role="img" aria-label="論文3.1節の4点観測例に対する上下包絡線と選択した候補最適価格p*の最悪分布のccdfを表示する図"></svg>
+      </div>
+      <p class="note">対話図（論文 3.1 節の例と式 (3.1)–(3.3)・(3.5)・Proposition 2 の厳密式から直接計算）。薄色の帯が \(\mathcal{C}(\mathcal{I}_{\mathbf{p},\mathbf{q}})\) の上下包絡線 \([\overline{L}_{\mathcal{C}}, \overline{U}_{\mathcal{C}}]\)、実線が選んだ \(p^*\) に対する自然の最悪分布 \(\overline{F}_{\mathcal{C}}(v \mid p^*, \mathcal{I}_{\mathbf{p},\mathbf{q}})\) を示す。正則クラス \(\mathcal{F}\) では区間 \([0.47, 0.70]\) 上の切替点 \(c_1 \approx 0.639\) で上側包絡線の採用枝が切り替わる点も確認できる。</p>
+    </div>
+  </section>
+
+  <section id="method">
+    <div class="kicker">計算手法</div>
+    <h2>許容格子上の有限線形計画を解けば、任意の過去価格データに対する近似最適な確率的価格方策と O(1/M) の誤差保証を得られる</h2>
+    <p>Theorem 1 の 1 次元還元をエピグラフ形式（\(\lambda\)-regret：\(R_\lambda(\Psi, F) = \lambda \cdot \operatorname{opt}(F) - \mathrm{Rev}(\Psi, F) \le 0\)）に書き換えると、最大最小問題は候補最適価格 \(p^* \in \mathcal{S}(\mathcal{I}_{\mathbf{p},\mathbf{q}})\) で添字づけられた連続無限個の線形制約をもつ線形計画になる（4.1 節、式 (4.2)）。さらに \(\mathcal{S}(\mathcal{I}_{\mathbf{p},\mathbf{q}})\) の外の価格は全分布に対して支配されるため、方策の台は \(\mathcal{S}(\mathcal{I}_{\mathbf{p},\mathbf{q}})\) に限ってよい（Proposition B-4）。</p>
+    <p>ここで方策を格子 \(\mathbb{A} = \{a_0, \dots, a_M\}\) 上の離散分布 \(\psi_j\) に制限し、無限個の \(p^*\) 制約を各セル \([a_i, a_{i+1})\) の端点制約へ置き換えることを考える。一般クラス \(\mathcal{G}\)（および \(N = 1\) の正則クラス）では、観測価格区間 \([p_k, p_{k+1})\) 内で \(\operatorname{opt}(F_{\mathcal{C}}(\cdot \mid p^*))\) と \(\mathrm{Rev}(a_j \mid F_{\mathcal{C}}(\cdot \mid p^*))\) が \(p^*\) について単調になるため、端点だけを押さえれば区間全体が保証される（4.2 節）。ところが <span class="A">\(N &gt; 1\) の正則クラス \(\mathcal{F}\) では、上側包絡線 \(\overline{U}_{\mathcal{F}}(v) = \min\{\overline{G}_{\mathcal{F}, i-1}(v), \overline{G}_{\mathcal{F}, i+1}(v)\}\) の最小値を取る枝が区間途中で切り替わる</span>ため、素朴な格子分割ではセル内単調性が崩れ、有効な下界保証にならない。</p>
+    <p>論文はこの障害を、観測価格 \(\{p_i\} \cap \mathcal{S}(\mathcal{I}_{\mathbf{p},\mathbf{q}})\) に加えて、2 つの候補枝が交わる<strong>切替点（switching cutoffs）</strong> \(c_i\)（\(\overline{G}_{\mathcal{F}, i-1}(c_i) = \overline{G}_{\mathcal{F}, i+1}(c_i)\) の解）をすべて格子点に含める<strong>許容格子（admissible grid）</strong>（Definition 2）によって解消した（4.3 節）。許容格子の各セル内では採用枝が固定されて単調性が回復する（Lemma B-10）ため、セル両端の最大オラクル収益 \(\widehat{\operatorname{opt}}^{\mathcal{C}}_i\) と最小方策収益 \(\widehat{\mathrm{Rev}}^{\mathcal{C}}_{ij}\) を使った有限 LP（式 (4.6)）が必ず安全な下界を与える。</p>
+    <div class="eq">\[\begin{aligned}
+\underline{\mathcal{L}}\bigl(\mathcal{C}(\mathcal{I}_{\mathbf{p},\mathbf{q}}), \mathbb{A}\bigr) = \sup_{\boldsymbol{\psi},\, \lambda}\ \lambda \qquad \text{s.t.}\quad &\lambda \cdot \widehat{\operatorname{opt}}^{\mathcal{C}}_i - \sum_{j=0}^{M} \psi_j \cdot \widehat{\mathrm{Rev}}^{\mathcal{C}}_{ij} \le 0 \quad (i = 0, \dots, M-1), \\
+&\sum_{j=0}^{M} \psi_j = 1,\quad \psi_j \ge 0,\quad 0 \le \lambda \le 1
+\end{aligned}\]</div>
+    <p>Theorem 2 は格子幅 \(\Delta(\mathbb{A}) = \max_k (a_{k+1} - a_k)\) に対して、LP の最適値と真の最大最小比の間に \(\underline{\mathcal{L}} \le \inf_{F \in \mathcal{C}(\mathcal{I})} \mathrm{Ratio}(\Psi_{\mathbb{A}}^*, F) \le \mathfrak{R}(\mathcal{P}, \mathcal{C}(\mathcal{I})) \le \underline{\mathcal{L}} + C \cdot \Delta(\mathbb{A})\) が成り立つことを証明した。一様格子なら誤差は <span class="B">\(O(1/M)\)</span> で縮小し、\(N = 1\) における Allouah et al.（2023）の \(O(1/\sqrt{M})\) を改善している（1.1 節・4.3 節）。</p>
+
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead>
+          <tr><th>結果</th><th>対象と前提</th><th>主な内容</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Lemma 1</td><td>\(\mathcal{C} \in \{\mathcal{G}, \mathcal{F}\}\)、任意の 2 点 \((s,q),(s',q')\)</td><td>極値関数 \(\overline{G}_{\mathcal{C}}\) との単一交差性を示し、全観測点を結ぶ上下包絡線 \(\overline{U}_{\mathcal{C}}, \overline{L}_{\mathcal{C}}\) を構成（3.1 節）。</td></tr>
+          <tr><td>Proposition 1</td><td>実行可能な最適価格・購買率対 \((p^*, q^*)\)</td><td>固定した \((p^*, q^*)\) のもとで期待収益を最小化する分布が拡張データの下側包絡線 \(L_{\mathcal{C}}\) になることを示す（3.2 節）。</td></tr>
+          <tr><td class="B">Theorem 1</td><td>任意の \(N \ge 1\)、\(\mathcal{C} \in \{\mathcal{G}, \mathcal{F}\}\)</td><td>自然の無限次元問題を 1 パラメータ族 \(F_{\mathcal{C}}(\cdot \mid p^*, \mathcal{I})\) 上の 1 次元探索へ厳密還元（3.3 節）。絶対 regret 版は Theorem A-1。</td></tr>
+          <tr><td>Proposition 2 / A-3</td><td>候補最適価格 \(p^*\)・情報集合の実行可能性</td><td>\(p^* \in \mathcal{S}(\mathcal{I})\) の必要十分条件を与え、\(\mathcal{S}(\mathcal{I})\) の陽な区間表現と \(\mathcal{F}\) の実行可能条件（\(\Gamma^{-1}(q_i)\) の離散凸性）を示す（3.3 節・付録 A.3）。</td></tr>
+          <tr><td class="B">Theorem 2</td><td>許容格子 \(\mathbb{A}\)（格子幅 \(\Delta(\mathbb{A})\)）</td><td>有限 LP（式 (4.6)）が真の最大最小比の保証下界と近似最適方策 \(\Psi_{\mathbb{A}}^*\) を与え、誤差が \(C \cdot \Delta(\mathbb{A}) = O(1/M)\) であることを証明（4.3 節）。</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表1　論文 3 節・4 節および付録の主な理論結果の整理（番号は arXiv:2407.07316v3 による）。</p>
+  </section>
+
+  <section id="applications">
+    <div class="kicker">価格実験への応用</div>
+    <h2>提案した情報価値の指標は局所勾配実験の費用対効果、最適な第 2 価格の選択、三分探索の早期停止にそのまま使える</h2>
+    <p>5 節では許容格子 LP で計算できる情報価値 \(\underline{\mathcal{L}}\) を 3 つの価格実験問題に適用し、実務的な指針を引き出している（表 2）。</p>
+    <ul class="def">
+      <li><strong>局所実験：収益曲線の勾配とその符号の価値（5.1 節）</strong>。大幅な価格変更ができず、初期価格 \(p_1 = 10\)（台 \([0, 100]\)、正則分布 \(\mathcal{F}\)、\(M = 1000\)）に加えて 1% 刻みの近傍価格 \(p_\epsilon = 1.01\,p_1\) を観測し、収益勾配 \(g_\epsilon = (p_\epsilon q_\epsilon - p_1 q_1)/(p_\epsilon - p_1)\) を得る状況を考える。初期購買率 \(q_1 = 0.5\) では、単一価格のみの最悪収益比が約 60% であるのに対し、\(|g_\epsilon| \le 0.1\) と分かれば 80% 超へ上がる。さらに勾配の数値まで精度よく測れなくても、<strong>負の符号だけ</strong>が分かれば \(p^* \le p_1\) へ候補集合が絞られ、最悪比は 60% から 83% まで上がる。一方 \(q_1 = 0.25\) では単一価格時点の支配的最悪例がすでに \(p^* \le p_1\) 側にあるため、負の符号だけではほとんど改善しない（約 70%）が、数値として \(g_\epsilon = -0.1\) を測れれば 80% 超へ伸びる。このように、安価な符号推定で十分な場面と精密な勾配推定に費用をかけるべき場面を切り分けられる。</li>
+      <li><strong>大域実験：最適な第 2 価格の選択（5.2 節）</strong>。1 点 \((p_1, q_1)\) の観測後に任意の 1 価格 \(p_2\) を追加実験できるとき、自然が最悪の \(q_2\) を選ぶ前提で将来の最大最小比を最大にする \(\sup_{p_2} \inf_{q_2} \mathfrak{R}(\mathcal{P}, \mathcal{C}(\{(p_1,q_1),(p_2,q_2)\}))\) を解く（\([0, 100]\)、\(p_1 = 10\)、候補 \(p_2\) 200 点、\(M = 2500\)、正則分布 \(\mathcal{F}\)）。1 点だけでは \(q_1 \in [0.01, 0.99]\) で最低 30% の保証にとどまるが、最適な \(p_2\) を 1 回追加するだけで最低保証が 50% 超へ上がり、全 \(q_1\) にわたり概ね 10〜20%（本文 5.2 節では約 20%）の改善を得る。また \(q_1\) が約 0.3 より低ければ値下げ側（\(p_2 &lt; p_1\)）、約 0.3 より高ければ値上げ側（\(p_2 &gt; p_1\)）で実験すべきだという方向指針も得られた。</li>
+      <li><strong>動的価格の早期停止：三分探索への適応的停止則（5.3 節）</strong>。確定的な購買率観測のもとで正則需要（単峰収益）の最適価格を探す三分探索（Algorithm 1）に対し、探索手順を変えずに停止条件だけを「\(\underline{\mathcal{L}}(\mathcal{C}(\mathcal{I}^t), \mathbb{A}) \ge 1 - \epsilon\) になったら停止して LP 解を返す」（Algorithm 2）へ置き換える。台 \([0.01, 1]\)、目標比 99%（\(\epsilon = 0.01\)）で線形需要と指数需要のランダム事例を比較すると、<span class="A">従来の非適応的な固定停止則は一律 44 回の価格照会</span>を要する一方、提案停止則は単峰性だけの仮定でも平均照会数を約半分へ、正則性 \(\mathcal{F}\) を仮定すると平均約 1/5（一部事例では最短 5 回）まで減らした。</li>
+    </ul>
+
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead>
+          <tr><th>応用（節）</th><th>設定（すべて正則分布 \(\mathcal{F}\)）</th><th>従来・基準</th><th class="B">提案枠組みによる結果（本文記載値）</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>5.1 局所勾配実験</td><td>\([0, 100]\)、\(p_1 = 10\)、\(\epsilon = 1\%\)、\(M = 1000\)</td><td>単一価格のみ：<br>\(q_1 = 0.5\) で約 60%<br>\(q_1 = 0.25\) で約 70%</td><td class="B">\(q_1 = 0.5\)：負符号のみで 83%、\(|g_\epsilon| \le 0.1\) で 80% 超<br>\(q_1 = 0.25\)：負符号のみはほぼ不変、\(g_\epsilon = -0.1\) で 80% 超</td></tr>
+          <tr><td>5.2 第 2 価格選択</td><td>\([0, 100]\)、\(p_1 = 10\)、\(q_1 \in [0.01, 0.99]\)、\(p_2\) 200 点、\(M = 2500\)</td><td>単一価格のみ：<br>最低 30% 以上を保証</td><td class="B">最適な第 2 価格 \(p_2\) の追加で最低 50% 超を保証（全体で約 10〜20% 改善）。\(q_1 \approx 0.3\) を境に値下げ／値上げ方向が反転</td></tr>
+          <tr><td>5.3 三分探索の停止則</td><td>\([0.01, 1]\)、目標 99%（\(\epsilon = 0.01\)）、線形需要・指数需要</td><td>固定停止則：<br>一律 44 回の価格照会</td><td class="B">データ適応的停止則で平均照会数を単峰性仮定で約 1/2、正則性仮定で約 1/5（最短 5 回）に削減</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表2　5 節の価格実験に関する 3 つの応用の設定と、論文本文（1.1 節・5.1–5.3 節）に明記された定量結果。</p>
+  </section>
+
+  <section id="noisy">
+    <div class="kicker">ノイズ付きデータへの拡張</div>
+    <h2>購買率に標本ノイズがある場合でも、形状制約つき射影と LP を組み合わせれば価格あたり 25〜100 標本で理想に近い性能を得る</h2>
+    <p>3〜5 節の理論は各価格で真の購買率 \(q_i\) が分かっている前提だが、実務では各価格 \(p_i\)（\(K\) 価格）で \(T\) 回の二値購買結果から経験購買率 \(\hat{q}_i = \frac{1}{T}\sum_{j=1}^T \mathbf{1}\{v_{ij} \ge p_i\}\) を推定する（6 節）。標本ノイズがあると \(\hat{q}_i\) は単調性や正則性（\(\Gamma^{-1}(q)\) の離散凸性）を破り、\(\mathcal{C}(\mathcal{I}_{\mathbf{p}, \hat{\mathbf{q}}})\) が空集合になりうる。</p>
+    <p>そこで論文は経験購買率をまず実行可能集合へ射影し、その射影済み購買率 \(\mathbf{q}^\pi\) に 4 節の離散化 LP を適用する 2 段階手順を提案する。一般クラス \(\mathcal{G}\) では単調錐 \(\{q_0 \ge q_1 \ge \dots \ge q_{K+1}\}\) への等張回帰（isotonic regression）で射影し、正則クラス \(\mathcal{F}\) では \(\hat{z}_i = \Gamma^{-1}(\max(\epsilon, \hat{q}_i))\)（実装では \(\epsilon = 10^{-4}\)）へ変換したうえで、非減少かつ離散凸な制約下の重み付き最小二乗問題を解いて \(q^\pi_i = \Gamma(z^\pi_i)\) に戻す（6 節）。Proposition A-3 により、射影後の分布集合 \(\mathcal{C}(\mathcal{I}_{\mathbf{p},\mathbf{q}^\pi})\) は必ず非空となる。</p>
+    <div class="eq">\[\begin{aligned}
+\mathbf{z}^\pi \in \arg\min_{\mathbf{z} \in \mathbb{R}^{K+2}} \sum_{i=0}^{K+1} w_i (z_i - \hat{z}_i)^2 \quad \text{s.t.}\quad &z_0 \le z_1 \le \dots \le z_{K+1}, \\
+&\frac{z_i - z_{i-1}}{p_i - p_{i-1}} \le \frac{z_{i+1} - z_i}{p_{i+1} - p_i}\quad (i \le K-1)
+\end{aligned}\]</div>
+    <p>得られた方策 \(\hat{\Psi}(\mathbf{q}^\pi)\) の真の頑健性を、真の購買率集合に対する最悪比 \(\widehat{\rho}(T, K) = \inf_{F \in \mathcal{C}(\mathcal{I}_{\mathbf{p},\mathbf{q}})} \mathrm{Ratio}(\hat{\Psi}(\mathbf{q}^\pi), F)\)（Theorem 1 で計算可能）で評価し、真の購買率を知る理想値 \(\rho^\star(K)\) と比べた（\(K \in \{3, 5, 9\}\)、\(T \in \{25, 50, 100, 250, 500, 750, 1000\}\)、1000 試行、\(M = 100\)、付録 D）。その結果、理想性能の 10% 以内に到達するのに必要な 1 価格あたり標本数は、\(K = 9\) で正則クラス約 100 標本・一般クラス約 50 標本、\(K = 3\) では両クラスとも約 25 標本にとどまった（表 3）。価格点数 \(K\) が少なく射影次元が小さいほど、また形状制約が緩く射影がノイズに敏感でないほど収束が速いことも示されている。</p>
+
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead>
+          <tr><th>価格数 \(K\)</th><th>観測価格と真の購買率（付録 D）</th><th>正則クラス \(\mathcal{F}\) で理想比の 10% 以内に要する \(T\)</th><th>一般クラス \(\mathcal{G}\) で理想比の 10% 以内に要する \(T\)</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>\(K = 3\)</td><td>\((20, 0.599),\ (60, 0.057),\ (100, 0.002)\)</td><td class="B">約 25 標本／価格</td><td class="B">約 25 標本／価格</td></tr>
+          <tr><td>\(K = 5\)</td><td>上記に \((40, 0.231),\ (80, 0.012)\) を追加</td><td>（本文に単独数値の記載なし；論文 Figure 6 に推移を図示）</td><td>（本文に単独数値の記載なし；論文 Figure 6 に推移を図示）</td></tr>
+          <tr><td>\(K = 9\)</td><td>20〜100 の 10 刻み 9 点（\(q \in [0.002, 0.599]\)）</td><td class="B">約 100 標本／価格</td><td class="B">約 50 標本／価格</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表3　6 節・付録 D のノイズ付き購買率実験（重み \(w_i = 1\)、\(\epsilon = 10^{-4}\)、\(M = 100\)、各 \((K, T)\) で 1000 試行）の設定と、論文 6 節本文に明記された収束の目安。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">価格最適化の研究の中での位置づけ</div>
+    <h2>過去の価格と購買率のデータがもつ情報価値を厳密に定量化し、頑健な価格決定と効率的な価格実験をつなぐ枠組みを示した</h2>
+    <ul class="def">
+      <li><strong>系統</strong>：「頑健な価格最適化」の中でも、需要分布の形状をパラメトリックに仮定せず、限られた過去価格での購買率（分位点情報）から最悪収益比を厳密に評価・最適化する分布頑健価格付けの研究にあたる。</li>
+      <li><strong>主な前提と限界</strong>：対象は単一不可分財・単一買い手の独占価格設定であり、評価額の有界台 \([\underline{v}, \overline{v}]\) と分布クラス（一般 \(\mathcal{G}\) または正則 \(\mathcal{F}\)）を前提とする。3〜5 節の厳密理論は各過去価格で購買率が誤差なく観測される設定であり、6 節のノイズ付き設定の性能検証は数値実験にとどまる（標本ノイズ下の理論的な有限標本保証は本論文の範囲外）。また 5.3 節の早期停止は確定フィードバック下の単峰収益を対象としている。</li>
+      <li><strong>論文が挙げる今後の方向性（7 節）</strong>：情報価値の定量化をもとに、探索と活用のトレードオフをより良く扱う動的価格アルゴリズムの設計など、効率的な価格実験手法へ展開すること。</li>
+    </ul>
+    <p>（解説者の注）文献リストでは平均・分散などのモーメント情報から分布頑健な価格を導いた Chen, Hu &amp; Perakis（2022）や、過去データ（オフラインデータ）の価値をサイズ・位置・分散の 3 統計量から線形需要の動的価格で解析した Bu, Simchi-Levi &amp; Xu（2022）と対比される位置にある。また単一観測点（\(N = 1\)）を扱った Allouah, Bahamou &amp; Besbes（2023）の直接の一般化であり、共著者の Omar Besbes は「動的価格・バンディット」系統の古典（Besbes &amp; Zeevi, 2009）の著者でもある。</p>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@misc{bahamou2024fast,
+  title         = {Fast Revenue Maximization},
+  author        = {Bahamou, Achraf and Besbes, Omar and Mouchtaki, Omar},
+  year          = {2024},
+  eprint        = {2407.07316},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.GT}
+}</pre>
+    </div>
+    <p class="src">本文の要約・定理番号・数値は arXiv:2407.07316v3（初版 2024 年 7 月 10 日投稿、最終改訂 2026 年 5 月 15 日）の LaTeX 原稿および PDF にもとづく。本論文の arXiv ライセンスは標準の非独占的許諾（再利用許諾なし）であるため、論文内の図は転載せず、式にもとづく対話図・模式図・表で解説した。査読誌への採録情報は確認していないためプレプリント（<code>@misc</code>）として記載した。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、論文を読んでまとめた非公式の解説です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+
+// ---------- interactive envelope & worst-case distribution lab (Section 3.1, Eqs. 3.1-3.3, 3.5, Prop. 2) ----------
+(function () {
+  var btnReg = document.getElementById('btn-reg');
+  var btnGen = document.getElementById('btn-gen');
+  var sP = document.getElementById('s-pstar');
+  var oP = document.getElementById('o-pstar');
+  var labStatus = document.getElementById('lab-status');
+  var cFeas = document.getElementById('c-feas');
+  var vFeas = document.getElementById('v-feas'), sFeas = document.getElementById('s-feas');
+  var vRatio = document.getElementById('v-ratio'), sRatio = document.getElementById('s-ratio');
+  var svg = document.getElementById('lab-svg');
+  if (!btnReg || !sP || !svg) return;
+
+  var NS = 'http://www.w3.org/2000/svg';
+  // Exact 4-point example printed in Section 3.1 (line 420 of main.tex) on [0, 1]
+  var BASE = [[0.0, 1.0], [0.47, 0.25], [0.70, 0.055], [0.89, 0.017], [0.98, 0.006], [1.0, 0.0]];
+  var BEST_OBS = 0.47 * 0.25; // 0.1175 at p1 = 0.47
+  var mode = 'F';
+
+  function Ginv(q) { return 1 / q - 1; }
+  function Gam(x) { return 1 / (1 + x); }
+
+  function G_seg(v, pA, qA, pB, qB, cls) {
+    if (cls === 'G') {
+      return v < pA ? 1.0 : qB;
+    }
+    if (qB <= 0) return v <= pA ? qA : 0.0;
+    var slope = (Ginv(qB) - Ginv(qA)) / (pB - pA);
+    var val = Ginv(qA) + slope * (v - pA);
+    return val <= 0 ? 1.0 : Gam(val);
+  }
+
+  function evalLower(v, pts, cls) {
+    if (v >= 1.0) return 0.0;
+    for (var i = 0; i < pts.length - 1; i++) {
+      if (v >= pts[i][0] && v < pts[i + 1][0]) {
+        return G_seg(v, pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1], cls);
+      }
+    }
+    return 0.0;
+  }
+
+  function evalUpper(v, pts, cls) {
+    var N = pts.length - 2;
+    if (v >= 1.0) return 0.0;
+    if (cls === 'G') {
+      for (var i = 0; i < pts.length - 1; i++) {
+        if (v >= pts[i][0] && v < pts[i + 1][0]) return pts[i][1];
+      }
+      return 0.0;
+    }
+    if (v < pts[1][0]) {
+      return Math.min(1.0, G_seg(v, pts[1][0], pts[1][1], pts[2][0], pts[2][1], 'F'));
+    }
+    for (var k = 1; k <= N - 2; k++) {
+      if (v >= pts[k][0] && v < pts[k + 1][0]) {
+        var gPrev = G_seg(v, pts[k - 1][0], pts[k - 1][1], pts[k][0], pts[k][1], 'F');
+        var gNext = G_seg(v, pts[k + 1][0], pts[k + 1][1], pts[k + 2][0], pts[k + 2][1], 'F');
+        return Math.min(gPrev, gNext);
+      }
+    }
+    for (var m = N - 1; m <= N; m++) {
+      if (v >= pts[m][0] && v < pts[m + 1][0]) {
+        return G_seg(v, pts[m - 1][0], pts[m - 1][1], pts[m][0], pts[m][1], 'F');
+      }
+    }
+    return 0.0;
+  }
+
+  // Exact switching cutoff c1 on [0.47, 0.70] for regular class F
+  var m0 = (Ginv(0.25) - Ginv(1.0)) / (0.47 - 0.0);
+  var m2 = (Ginv(0.017) - Ginv(0.055)) / (0.89 - 0.70);
+  var C1_CUTOFF = (Ginv(0.055) - m2 * 0.70 - Ginv(1.0)) / (m0 - m2);
+
+  function mk(tag, attrs, parent) {
+    var e = document.createElementNS(NS, tag);
+    for (var k in attrs) e.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(e);
+    return e;
+  }
+
+  function update() {
+    var pStar = parseFloat(sP.value);
+    oP.textContent = pStar.toFixed(2);
+    var isF = mode === 'F';
+    btnReg.className = isF ? 'active-b' : '';
+    btnGen.className = isF ? '' : 'active-a';
+
+    var uStar = evalUpper(pStar - 1e-9, BASE, mode);
+    var optStar = pStar * uStar;
+    var feasible = optStar >= BEST_OBS - 1e-9;
+
+    // Build augmented set I U {(p*, U_C(p*-))}
+    var aug = BASE.slice();
+    var dup = false;
+    for (var i = 0; i < aug.length; i++) {
+      if (Math.abs(aug[i][0] - pStar) < 1e-6) { dup = true; break; }
+    }
+    if (!dup) {
+      aug.push([pStar, uStar]);
+      aug.sort(function (a, b) { return a[0] - b[0]; });
+    }
+
+    // Worst-case revenue of best historical price p1 = 0.47 under F_C(.|p*, I)
+    // Note: F_C passes through (0.47, 0.25), so Rev(0.47 | F_C) = 0.47 * 0.25 = 0.1175
+    var ratioP1 = optStar > 0 ? Math.min(1.0, BEST_OBS / optStar) : 1.0;
+
+    cFeas.className = 'lcard ' + (feasible ? 'ok' : 'bad');
+    vFeas.textContent = feasible ? 'S(I) に含まれる' : 'S(I) の外';
+    sFeas.textContent = 'p* · Ū(p*−) = ' + optStar.toFixed(4) + (feasible ? ' ≥ ' : ' < ') + '0.1175（最大観測収益）';
+
+    vRatio.textContent = feasible ? (ratioP1 * 100).toFixed(1) + '%' : '対象外';
+    sRatio.textContent = feasible
+      ? '固定価格 p₁ = 0.47 の収益 0.1175 を最適収益 ' + optStar.toFixed(4) + ' で割った比。'
+      : 'この p* はどの整合分布でも最適価格になり得ないため、自然の探索対象外。';
+
+    labStatus.textContent = isF
+      ? '正則クラス F の候補最適価格集合は S(I) ≈ [0.118, 0.640]。区間 [0.47, 0.70] の切替点 c₁ ≈ ' + C1_CUTOFF.toFixed(3) + ' で上側包絡線の枝が切り替わる。'
+      : '一般クラス G の候補最適価格集合は S(I) = [0.1175, 0.700]。形状制約がないため帯が広く、最悪比の下振れも大きい。';
+
+    // Draw SVG
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+    var X0 = 58, X1 = 532, Y0 = 204, Y1 = 24;
+    function sx(v) { return X0 + v * (X1 - X0); }
+    function sy(q) { return Y0 - q * (Y0 - Y1); }
+
+    // Grid
+    [0, 0.25, 0.5, 0.75, 1.0].forEach(function (q) {
+      mk('line', { x1: X0, y1: sy(q), x2: X1, y2: sy(q), stroke: '#EEF0F3', 'stroke-width': 1 }, svg);
+      var t = mk('text', { x: X0 - 8, y: sy(q) + 4, 'text-anchor': 'end', 'font-size': 11, fill: '#5B6676' }, svg);
+      t.textContent = q.toFixed(2);
+    });
+    [0, 0.2, 0.4, 0.6, 0.8, 1.0].forEach(function (v) {
+      mk('line', { x1: sx(v), y1: Y0, x2: sx(v), y2: Y1, stroke: '#EEF0F3', 'stroke-width': 1 }, svg);
+      var t = mk('text', { x: sx(v), y: Y0 + 17, 'text-anchor': 'middle', 'font-size': 11, fill: '#5B6676' }, svg);
+      t.textContent = v.toFixed(1);
+    });
+
+    // Axes
+    mk('line', { x1: X0, y1: Y0, x2: X1, y2: Y0, stroke: '#16202E', 'stroke-width': 1.4 }, svg);
+    mk('line', { x1: X0, y1: Y0, x2: X0, y2: Y1, stroke: '#16202E', 'stroke-width': 1.4 }, svg);
+    var xl = mk('text', { x: (X0 + X1) / 2, y: 240, 'text-anchor': 'middle', 'font-size': 12, fill: '#5B6676' }, svg);
+    xl.textContent = '価格 v';
+    var yl = mk('text', { x: 16, y: (Y0 + Y1) / 2, 'text-anchor': 'middle', 'font-size': 12, fill: '#5B6676', transform: 'rotate(-90 16 ' + ((Y0 + Y1) / 2) + ')' }, svg);
+    yl.textContent = '購買率 F̄(v)';
+
+    // Sample grid including exact breakpoints for crisp steps/corners
+    var xs = [];
+    for (var s = 0; s <= 200; s++) xs.push(s / 200);
+    BASE.forEach(function (pt) {
+      if (pt[0] > 0) xs.push(pt[0] - 1e-4);
+      xs.push(pt[0]);
+      if (pt[0] < 1) xs.push(pt[0] + 1e-4);
+    });
+    if (pStar > 0.001 && pStar < 0.999) {
+      xs.push(pStar - 1e-4, pStar, pStar + 1e-4);
+    }
+    if (isF) xs.push(C1_CUTOFF);
+    xs.sort(function (a, b) { return a - b; });
+
+    // Envelope polygon [L_C, U_C]
+    var upPts = xs.map(function (v) { return sx(v).toFixed(1) + ',' + sy(evalUpper(v, BASE, mode)).toFixed(1); });
+    var loPts = xs.slice().reverse().map(function (v) { return sx(v).toFixed(1) + ',' + sy(evalLower(v, BASE, mode)).toFixed(1); });
+    mk('polygon', {
+      points: upPts.concat(loPts).join(' '),
+      fill: isF ? '#E7EEFC' : '#FCEBDF',
+      stroke: isF ? '#93C5FD' : '#FDBA74',
+      'stroke-width': 1
+    }, svg);
+
+    // Switching cutoff marker c1 for Regular class F
+    if (isF) {
+      var uCut = evalUpper(C1_CUTOFF, BASE, 'F');
+      mk('line', { x1: sx(C1_CUTOFF), y1: Y0, x2: sx(C1_CUTOFF), y2: sy(uCut), stroke: '#1D4ED8', 'stroke-width': 1.2, 'stroke-dasharray': '4 3' }, svg);
+      var tc = mk('text', { x: sx(C1_CUTOFF) + 5, y: sy(uCut) - 8, 'font-size': 11, 'font-weight': 650, fill: '#1D4ED8' }, svg);
+      tc.textContent = '切替点 c₁ ≈ 0.639';
+    }
+
+    // Worst-case distribution F_C(.|p*, I)
+    var wcPath = xs.map(function (v, idx) {
+      var qv = evalLower(v, aug, mode);
+      return (idx === 0 ? 'M' : 'L') + sx(v).toFixed(1) + ',' + sy(qv).toFixed(1);
+    }).join(' ');
+    mk('path', {
+      d: wcPath, fill: 'none',
+      stroke: feasible ? (isF ? '#1D4ED8' : '#C2410C') : '#94A3B8',
+      'stroke-width': 2.5
+    }, svg);
+
+    // Vertical marker at p*
+    mk('line', {
+      x1: sx(pStar), y1: Y0, x2: sx(pStar), y2: sy(uStar),
+      stroke: feasible ? '#16202E' : '#94A3B8', 'stroke-width': 1.4, 'stroke-dasharray': '3 3'
+    }, svg);
+    mk('circle', {
+      cx: sx(pStar), cy: sy(uStar), r: 5.5,
+      fill: feasible ? (isF ? '#1D4ED8' : '#C2410C') : '#94A3B8', stroke: '#fff', 'stroke-width': 1.8
+    }, svg);
+
+    // Observed points
+    BASE.slice(1, 5).forEach(function (pt) {
+      mk('circle', { cx: sx(pt[0]), cy: sy(pt[1]), r: 4.2, fill: '#16202E', stroke: '#fff', 'stroke-width': 1.4 }, svg);
+    });
+
+    // Legend
+    var lx = 330, ly = 38;
+    mk('rect', { x: lx, y: ly - 10, width: 12, height: 10, fill: isF ? '#E7EEFC' : '#FCEBDF', stroke: isF ? '#93C5FD' : '#FDBA74' }, svg);
+    var l1 = mk('text', { x: lx + 18, y: ly - 1, 'font-size': 11.5, fill: '#16202E' }, svg);
+    l1.textContent = '上下包絡線 [L̄, Ū]';
+    mk('line', { x1: lx, y1: ly + 13, x2: lx + 12, y2: ly + 13, stroke: isF ? '#1D4ED8' : '#C2410C', 'stroke-width': 2.5 }, svg);
+    var l2 = mk('text', { x: lx + 18, y: ly + 17, 'font-size': 11.5, fill: '#16202E' }, svg);
+    l2.textContent = '最悪分布 F̄(· | p*, I)';
+    mk('circle', { cx: lx + 6, cy: ly + 31, r: 3.8, fill: '#16202E' }, svg);
+    var l3 = mk('text', { x: lx + 18, y: ly + 35, 'font-size': 11.5, fill: '#16202E' }, svg);
+    l3.textContent = '観測点 (pᵢ, qᵢ)';
+  }
+
+  btnReg.addEventListener('click', function () { mode = 'F'; update(); });
+  btnGen.addEventListener('click', function () { mode = 'G'; update(); });
+  sP.addEventListener('input', update);
+  update();
+})();
+</script>
+</body>
+</html>
