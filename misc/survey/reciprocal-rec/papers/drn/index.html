@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DRN（2018）：ニュースの推薦を深層強化学習で行い、将来のクリックと利用者の再訪を報酬に入れる（論文解説）</title>
+<meta name="description" content="DRN: A Deep Reinforcement Learning Framework for News Recommendation（WWW 2018）の非公式の解説。ニュースの推薦を Deep Q-Network で行い、その時点と将来のクリックに加えて、生存時間モデルで測る利用者の活動度を報酬に入れ、Dueling Bandit Gradient Descent で探索する方法と、商用のニュースアプリでの評価を紹介する。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = baselines: supervised CTR models (LR, FM, W&D), contextual bandits (LinUCB, HLinUCB), epsilon-greedy
+            --b (blue)   = DRN: the dueling double DQN with future reward, user activeness, and DBGD exploration
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+html[data-lang="en"] .lead { line-height: 1.45; letter-spacing: -0.005em; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-en); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+html[data-lang="ja"] .tb { font-family: var(--font-ja); }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.5rem/1.15 var(--font-en); letter-spacing: -0.02em; }
+html[data-lang="ja"] .points .k { font-family: var(--font-ja); font-size: 1.3rem; letter-spacing: 0; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+html[data-lang="ja"] .kicker { letter-spacing: 0.08em; }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 30ch; }
+html[data-lang="en"] h2 { line-height: 1.2; letter-spacing: -0.018em; }
+html[data-lang="ja"] h2 { max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.75rem; }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- interactive figure (optional; markup in the example page) ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: minmax(14rem, 18rem) 1fr; gap: 1.6rem; background: var(--paper); }
+.ctrl { display: flex; flex-direction: column; gap: 1.1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl .mix { height: 10px; border-radius: 999px; overflow: hidden; display: flex; background: var(--a); }
+.ctrl .mix i { display: block; background: var(--b); height: 100%; }
+.ctrl .legend { display: flex; justify-content: space-between; font-size: 0.82rem; color: var(--muted); }
+.grid { display: grid; grid-template-columns: auto 1fr 1fr; gap: 0.5rem 0.75rem; align-items: stretch; font-size: 0.92rem; }
+.grid .h { font-weight: 600; color: var(--muted); font-size: 0.82rem; align-self: end; }
+.cell { border: 1px solid var(--hair); border-radius: 10px; padding: 0.65rem 0.75rem; display: flex; flex-direction: column; gap: 0.4rem; }
+.cell .bar { height: 8px; background: var(--panel); border-radius: 999px; overflow: hidden; display: flex; }
+.cell .bar i { display: block; height: 100%; }
+.cell .bar i.fa { background: var(--a); } .cell .bar i.fb { background: var(--b); }
+.cell .nums { display: flex; justify-content: space-between; font: 500 0.85rem var(--font-mono); gap: 0.5rem; }
+.cell.bad { border-color: var(--a); background: var(--a-soft); }
+.rowlab { display: flex; flex-direction: column; justify-content: center; font-weight: 600; font-size: 0.88rem; line-height: 1.35; }
+.rowlab small { font-weight: 400; color: var(--muted); }
+.note { font-size: 0.88rem; color: var(--muted); grid-column: 1 / -1; line-height: 1.6; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+.points .k .katex { font-size: 1.1em; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  .lab { grid-template-columns: 1fr; padding: 1rem; }
+  .cell .nums { flex-direction: column; gap: 0; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.4rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { max-width: var(--prose); overflow-x: auto; }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← 双方向市場の推薦 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">The Web Conference (WWW) · 2018</div>
+  <h1>DRN: A Deep Reinforcement Learning Framework for News Recommendation</h1>
+  <p class="subtitle">ニュースの推薦のための深層強化学習の枠組み</p>
+
+  <ul class="authors">
+    <li><b>Guanjie Zheng</b><span>Pennsylvania State University</span></li>
+    <li><b>Fuzheng Zhang</b><span>Microsoft Research Asia</span></li>
+    <li><b>Zihan Zheng</b><span>Microsoft Research Asia</span></li>
+    <li><b>Yang Xiang</b><span>Microsoft Research Asia</span></li>
+    <li><b>Nicholas Jing Yuan</b><span>Microsoft Research Asia</span></li>
+    <li><b>Xing Xie</b><span>Microsoft Research Asia</span></li>
+    <li><b>Zhenhui Li</b><span>Pennsylvania State University</span></li>
+  </ul>
+
+  <p class="lead">ニュースは次々に入れ替わり、利用者の関心も変わる。それまでの推薦は<span class="A">その時点のクリックだけを予測して並べる</span>ことが多く、将来のクリックも、利用者がどれだけ頻繁に戻ってくるかも見ていなかった。Zheng らは<span class="B">ニュースの推薦を Deep Q-Network で行い、将来のクリックと、生存時間モデルで測る利用者の活動度を報酬に入れた</span>。探索には、ネットワークの重みを少しずらした候補と比べる Dueling Bandit Gradient Descent を使う。商用のニュースアプリでの 1 か月のオンライン実験で、比べた手法の中でクリック率が最も高く、推薦の多様性も最も高かった。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://doi.org/10.1145/3178876.3185994">ACM DL</a>
+    <a class="btn" href="https://jhc.sjtu.edu.cn/~gjzheng/paper/www2018_reinforceRec/www2018_reinforceRec.pdf">PDF（著者のサイト）</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。利用者の要求に推薦リストを返しクリックと再訪を受け取る流れと将来の報酬を含む Q 関数、再訪のたびに上がり時間とともに下がる活動度の曲線、重みをずらした探索用のネットワークと交互に混ぜたリストで比べる探索、オンライン実験のクリック率の比較、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">オンラインのクリック率 0.0113</span><span class="d">商用のニュースアプリでの 1 か月のオンライン実験で、比べた手法の中で最も高かった。Wide &amp; Deep は 0.0052、LinUCB は 0.0075（論文 Table 5）。</span></li>
+    <li><span class="k">報酬 = クリック ＋ 0.05 × 活動度</span><span class="d">利用者が戻ってくるたびに上がり、時間とともに下がる活動度を生存時間モデルで測り、クリックの報酬に足す（式 6）。将来の報酬の割引率は 0.4。</span></li>
+    <li><span class="k">探索で多様性も上がる</span><span class="d">重みをずらしたネットワークの推薦と混ぜて比べる探索（DBGD）で、リストの中の記事どうしの似ている度合い（ILS）が最も低い 0.1216 になった（論文 Table 6）。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>ニュースの推薦は、目先のクリックしか見ず、クリック以外の反応を使わず、似た記事ばかり出していた</h2>
+    <p>ニュースの推薦は、記事の入れ替わりが速く、利用者の関心も時間とともに移る（論文 Figure 1 は、ある利用者がクリックした記事のカテゴリが 10 週間で変わる様子を示す）。論文は従来の方法の問題を 3 つ挙げる。</p>
+    <ul class="def">
+      <li><strong>目先の報酬だけ</strong>：クリック率のような、その時点の報酬だけを最適化し、推薦が将来に与える影響を見ない。文脈つきバンディットも将来の報酬を明示的にはモデル化しない。</li>
+      <li><strong>クリック以外の反応を使わない</strong>：クリックしたかどうかのラベルだけを使い、利用者がどれだけ早く戻ってくるかという満足の手がかりを使わない。</li>
+      <li><strong>似た記事ばかり</strong>：似た記事を推薦し続けて、利用者を飽きさせやすい。</li>
+    </ul>
+    <p>マルコフ決定過程で推薦を扱う先行研究もあるが、利用者の記録を離散的な状態で表すので大きなデータに広げられず、状態の遷移のデータがまばらで学習が難しいと論文は述べる。</p>
+  </section>
+
+  <section id="model">
+    <div class="kicker">問題設定</div>
+    <h2>利用者の要求ごとに記事のリストを返し、クリックと再訪を受け取って、Q ネットワークを少しずつ更新する</h2>
+    <p>利用者 \(u\) がある時刻にニュースを要求すると、エージェントは候補の記事の集合から上位 \(k\) 件のリスト \(L\) を返す（論文の言葉では PUSH）。利用者のクリックがフィードバックになる。事前にオフラインで学習した DQN を、オンラインで 2 種類の更新によって改善していく。</p>
+    <ul class="def">
+      <li><strong>特徴量</strong>：記事の特徴 417 次元、利用者の特徴 413 × 5 = 2,065 次元、利用者と記事の組の特徴 25 次元、文脈の特徴 32 次元（論文 4.2 節）。</li>
+      <li><strong>Q ネットワーク</strong>：dueling の構造で、状態だけに依存する価値 \(V(s)\) と、状態と行動の両方に依存するアドバンテージ \(A(s,a)\) に分ける（Figure 4）。\(V(s)\) には利用者と文脈の特徴を入れる。層の数などの大きさは本文に書かれていない。</li>
+      <li><strong>小さな更新</strong>：推薦のたびに、いまのネットワークと探索用のネットワークのどちらがよかったかを比べて重みを動かす（後述の DBGD）。</li>
+      <li><strong>大きな更新</strong>：一定時間 \(T_R\) ごとに、記憶しておいたクリックと活動度の記録から標本を取り、経験再生（過去の記録を混ぜて学び直すこと）で Q ネットワークを更新する。</li>
+    </ul>
+  </section>
+
+  <section id="method">
+    <div class="kicker">手法</div>
+    <h2>将来の報酬を含む Q 関数を学び、報酬に利用者の活動度を足し、重みをずらしたネットワークと比べて探索する</h2>
+    <p><strong>将来の報酬。</strong>行動の価値を、その時点の報酬と割引した将来の報酬の和 \(Q(s,a) = r_{\text{immediate}} + \gamma\, r_{\text{future}}\) とする（式 1）。学習の目標値は Double DQN（行動を選ぶネットワークと評価するネットワークを分けて過大評価を抑える方法）の形にする（式 2）。</p>
+    <div class="eq">\[ y_{s,a,t} = r_{a,t+1} + \gamma\, Q\big(s_{a,t+1},\ \arg\max_{a'} Q(s_{a,t+1}, a'; \mathbf W_t);\ \mathbf W'_t\big) \]</div>
+    <p><strong>利用者の活動度。</strong>生存時間分析（ある出来事が起きるまでの時間を扱う統計の方法）で、利用者が次に戻ってくるまでの時間をモデル化する。ハザード関数 \(\lambda(t)\)（その時点まで戻っていない利用者がすぐに戻る率）から、生存関数 \(S(t) = e^{-\int_0^t \lambda(x)\,dx}\) を作る（式 3〜5）。</p>
+    <ul class="def">
+      <li>ハザードは一定 \(\lambda_0 = 1.2 \times 10^{-5}\)（毎秒）とする。活動度は初期値 \(S_0 = 0.5\) から時間とともに下がり、利用者が戻ってくるたびに \(S_a = 0.32\) だけ上がる。上限は 1 で切る。</li>
+      <li>\(S_a\) は、1 日 1 回（\(T_0 = 24\) 時間ごと）戻ってくる利用者の活動度が元の \(S_0\) に戻るように決める。\(0.5 \times e^{-1.2\times10^{-5} \times 86400} + 0.32 \approx 0.50\) になる（解説者の計算）。</li>
+      <li>報酬は \(r_{\text{total}} = r_{\text{click}} + \beta\, r_{\text{active}}\)、\(\beta = 0.05\) とする（式 6）。</li>
+    </ul>
+    <p><strong>探索（Dueling Bandit Gradient Descent）。</strong>\(\epsilon\)-greedy のように無作為な記事を混ぜると、関係のない記事が出て利用者の体験を損なう。論文はいまのネットワーク \(Q\) の重み \(\mathbf W\) を少しずらした探索用のネットワーク \(\tilde Q\) を作る（式 7）。</p>
+    <div class="eq">\[ \Delta \mathbf W = \alpha \cdot \mathrm{rand}(-1, 1) \cdot \mathbf W, \qquad \tilde{\mathbf W} = \mathbf W + \Delta \mathbf W \]</div>
+    <p>2 つのネットワークのリストを確率的に交互に混ぜて（probabilistic interleave）利用者に見せる。各位置でどちらのリストから取るかを無作為に決め、そのリストの上位ほど選ばれやすくする。\(\tilde Q\) の記事のほうがよいフィードバックを得たら、いまのネットワークを \(\tilde Q\) の側に動かす（式 8、\(\mathbf W' = \mathbf W + \eta \tilde{\mathbf W}\)）。そうでなければ変えない。</p>
+    <div class="tblwrap">
+    <table class="tbl">
+      <thead><tr><th>パラメータ</th><th>値</th></tr></thead>
+      <tbody>
+        <tr><td>将来の報酬の割引率 \(\gamma\)（式 1）</td><td>0.4</td></tr>
+        <tr><td>活動度の係数 \(\beta\)（式 6）</td><td>0.05</td></tr>
+        <tr><td>探索の係数 \(\alpha\)（式 7）</td><td>0.1</td></tr>
+        <tr><td>更新の係数 \(\eta\)（式 8）</td><td>0.05</td></tr>
+        <tr><td>大きな更新の間隔 \(T_R\)（経験再生）</td><td>60 分</td></tr>
+        <tr><td>小さな更新の間隔 \(T_D\)（DBGD）</td><td>30 分</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="src">表1　パラメータの設定（論文 Table 3）。</p>
+  </section>
+
+  <section id="results">
+    <div class="kicker">実験の結果</div>
+    <h2>オフラインでは将来の報酬を入れると精度が上がり、オンラインでは活動度と DBGD の探索をあわせた DRN がクリック率でも多様性でも最もよかった</h2>
+    <p>データは商用のニュース推薦アプリのものである（アプリの名前は本文にない）。オフラインの段階は 6 か月（利用者 541,337、記事 1,355,344）、オンラインの段階は 1 か月（利用者 64,610、記事 157,088）である（論文 Table 2）。比べた手法は、ロジスティック回帰（LR）、Factorization Machines（FM）、Wide &amp; Deep（W&amp;D）、文脈つきバンディットの LinUCB と HLinUCB、そして提案法の部品を順に足した DN（将来の報酬なしの深層ネットワーク）、DDQN（将来の報酬あり）、DDQN+U（活動度を追加）、DDQN+U+EG（\(\epsilon\)-greedy で探索）、DDQN+U+DBGD（提案の DRN）である。</p>
+    <p><strong>オフライン。</strong>時間の順に分け、最後の 2 週間をテストにした。クリックとクリックなしは約 1:11 に間引き、上位 5 件で評価した。</p>
+    <div class="tblwrap">
+    <table class="tbl">
+      <thead><tr><th>手法</th><th>CTR</th><th>nDCG</th></tr></thead>
+      <tbody>
+        <tr><td class="A">LR</td><td>0.1262</td><td>0.3659</td></tr>
+        <tr><td class="A">FM</td><td>0.1489</td><td>0.4338</td></tr>
+        <tr><td class="A">W&amp;D</td><td>0.1554</td><td>0.4534</td></tr>
+        <tr><td class="A">LinUCB</td><td>0.1447</td><td>0.4173</td></tr>
+        <tr><td class="A">HLinUCB</td><td>0.1194</td><td>0.3491</td></tr>
+        <tr><td>DN</td><td>0.1587</td><td>0.4671</td></tr>
+        <tr><td>DDQN</td><td>0.1662</td><td>0.4877</td></tr>
+        <tr><td>DDQN+U</td><td>0.1662</td><td>0.4878</td></tr>
+        <tr><td>DDQN+U+EG</td><td>0.1609</td><td>0.4723</td></tr>
+        <tr><td class="B">DDQN+U+DBGD</td><td class="B">0.1663</td><td>0.4854</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="src">表2　オフラインの評価（論文 Table 4、上位 5 件）。CTR は DRN が、nDCG は DDQN+U が最も高い。</p>
+    <p>将来の報酬を入れると（DN → DDQN）精度が上がった。活動度と探索を足しても、オフラインでは精度は必ずしも上がらない。論文は、固定されたログでは、推薦を変えたときに利用者の活動度がどう変わるかを観測できないからだと説明する。</p>
+    <p><strong>オンライン。</strong>利用者を手法ごとに均等に分け、各手法が要求ごとに上位 20 件を推薦した。</p>
+    <div class="tblwrap">
+    <table class="tbl">
+      <thead><tr><th>手法</th><th>CTR</th><th>Precision@5</th><th>nDCG</th><th>ILS（低いほど多様）</th></tr></thead>
+      <tbody>
+        <tr><td class="A">LR</td><td>0.0059</td><td>0.0082</td><td>0.0326</td><td>0.1833</td></tr>
+        <tr><td class="A">FM</td><td>0.0072</td><td>0.0078</td><td>0.0353</td><td>0.2014</td></tr>
+        <tr><td class="A">W&amp;D</td><td>0.0052</td><td>0.0067</td><td>0.0258</td><td>0.1647</td></tr>
+        <tr><td class="A">LinUCB</td><td>0.0075</td><td>0.0091</td><td>0.0383</td><td>0.2636</td></tr>
+        <tr><td class="A">HLinUCB</td><td>0.0085</td><td>0.0128</td><td>0.0449</td><td>0.1323</td></tr>
+        <tr><td>DN</td><td>0.0100</td><td>0.0135</td><td>0.0474</td><td>0.1546</td></tr>
+        <tr><td>DDQN</td><td>0.0111</td><td>0.0139</td><td>0.0477</td><td>0.1935</td></tr>
+        <tr><td>DDQN+U</td><td>0.0089</td><td>0.0110</td><td>0.0425</td><td>0.1713</td></tr>
+        <tr><td>DDQN+U+EG</td><td>0.0083</td><td>0.0100</td><td>0.03391</td><td>0.1907</td></tr>
+        <tr><td class="B">DDQN+U+DBGD</td><td class="B">0.0113</td><td class="B">0.0149</td><td class="B">0.0492</td><td class="B">0.1216</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="src">表3　オンラインの評価（CTR・Precision@5・nDCG は論文 Table 5、ILS は Table 6）。DDQN+U+EG の nDCG は論文の表記 0.03391 のまま写した。</p>
+    <p>オンラインでは DDQN+U のクリック率が DDQN より低い（0.0089 と 0.0111）が、DBGD の探索を足した DRN は全指標で最もよかった。<span class="A">\(\epsilon\)-greedy</span> の探索を足すとかえって下がった（0.0083）。ILS（リストの中の記事どうしの類似度の平均）は DRN が最も低く、推薦が最も多様だった。論文は活動度が「活動度と多様性の向上に役立つことを後で示す」と書くが、解説者が読めた範囲では、オンラインで活動度そのものを手法ごとに比べた結果は見つからなかった。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">双方向市場の推薦の研究の中での位置づけ</div>
+    <h2>利用者の再訪を報酬に入れた深層強化学習の推薦を、実サービスで運用して評価した初期の研究</h2>
+    <ul class="def">
+      <li><strong>目的</strong>：割引した将来のクリックと、利用者の活動度の重みつきの和。活動度は過去の再訪の間隔をまとめた生存時間モデルの値で、上限 1 で切る。</li>
+      <li><strong>解き方</strong>：dueling の構造の Double DQN を経験再生で更新し、重みをずらしたネットワークとの比較（DBGD）で探索する。</li>
+      <li><strong>限界</strong>：活動度の係数や生存時間モデルの定数は手で決めている。オフラインのログでは活動度と探索の効果を測れない。オンラインで活動度そのものを比べた結果は本文に見当たらない。論文は活動度の測り方の改良を今後の課題に挙げる。</li>
+      <li><strong>このリストの中で</strong>：<a href="../wu-2017/">Wu ら（2017）</a>を引用し、Wu らが直近の 1 回の再訪の間隔しか使わないのに対して、過去の複数の再訪の間隔を活動度にまとめると述べる。Wu らの方法は経験再生の更新に合わないとして、比較の相手からは外している。推薦を MDP で扱う Shani らの研究（An MDP-Based Recommender System）も引用している。再訪の時間をハザードモデルで予測する Kapoor ら（2014）と、生涯価値を強化学習で最適化する <a href="../theocharous-2015/">Theocharous ら（2015）</a>は引用していない。</li>
+      <li><strong>双方向市場では</strong>：解説者の推測だが、求人やデートでは記事と違って推薦される相手にも反応があり、相手が応じなければ利用者は戻ってこなくなりうる。活動度を推薦を受ける側だけについて測る設計では、相手の側の活動度や負担は報酬に入らない。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@inproceedings{zheng2018drn,
+  title     = {{DRN}: A Deep Reinforcement Learning Framework for News Recommendation},
+  author    = {Zheng, Guanjie and Zhang, Fuzheng and Zheng, Zihan and Xiang, Yang and Yuan, Nicholas Jing and Xie, Xing and Li, Zhenhui},
+  booktitle = {Proceedings of the 2018 World Wide Web Conference (WWW 2018)},
+  year      = {2018},
+  doi       = {10.1145/3178876.3185994}
+}</pre>
+    </div>
+    <p class="src">ページの数式と数値は、第一著者のサイトにある論文の PDF（WWW 2018 の版、CC BY 4.0）による。PDF は直接取得できず、要約するツールを通して複数回に分けて読み、表の値は項目ごとに照合し直した。式は解説者が本文から再構成したものである。出版版のページ番号は確認できていないので BibTeX に入れていない。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

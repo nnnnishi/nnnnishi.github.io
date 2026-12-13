@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RLUR（2023）：短尺動画の推薦で利用者の継続を強化学習で直接高める（論文解説）</title>
+<meta name="description" content="Reinforcing User Retention in a Billion Scale Short Video Recommender System（WWW 2023 Companion）の非公式の解説。次にアプリを開くまでの時間を報酬にした強化学習で、推薦の順位づけの重みを利用者ごとに決め、継続率と日次の利用者数を高める方法を紹介する。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = the existing ways of tuning the ranking weights (CEM, TD3) and rewards that
+              look only at the immediate feedback
+            --b (blue)   = RLUR: reinforcement learning whose reward is the returning time between sessions
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+html[data-lang="en"] .lead { line-height: 1.45; letter-spacing: -0.005em; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-en); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+html[data-lang="ja"] .tb { font-family: var(--font-ja); }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.5rem/1.15 var(--font-en); letter-spacing: -0.02em; }
+html[data-lang="ja"] .points .k { font-family: var(--font-ja); font-size: 1.3rem; letter-spacing: 0; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+html[data-lang="ja"] .kicker { letter-spacing: 0.08em; }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 30ch; }
+html[data-lang="en"] h2 { line-height: 1.2; letter-spacing: -0.018em; }
+html[data-lang="ja"] h2 { max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.75rem; }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- interactive figure (optional; markup in the example page) ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: minmax(14rem, 18rem) 1fr; gap: 1.6rem; background: var(--paper); }
+.ctrl { display: flex; flex-direction: column; gap: 1.1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl .mix { height: 10px; border-radius: 999px; overflow: hidden; display: flex; background: var(--a); }
+.ctrl .mix i { display: block; background: var(--b); height: 100%; }
+.ctrl .legend { display: flex; justify-content: space-between; font-size: 0.82rem; color: var(--muted); }
+.grid { display: grid; grid-template-columns: auto 1fr 1fr; gap: 0.5rem 0.75rem; align-items: stretch; font-size: 0.92rem; }
+.grid .h { font-weight: 600; color: var(--muted); font-size: 0.82rem; align-self: end; }
+.cell { border: 1px solid var(--hair); border-radius: 10px; padding: 0.65rem 0.75rem; display: flex; flex-direction: column; gap: 0.4rem; }
+.cell .bar { height: 8px; background: var(--panel); border-radius: 999px; overflow: hidden; display: flex; }
+.cell .bar i { display: block; height: 100%; }
+.cell .bar i.fa { background: var(--a); } .cell .bar i.fb { background: var(--b); }
+.cell .nums { display: flex; justify-content: space-between; font: 500 0.85rem var(--font-mono); gap: 0.5rem; }
+.cell.bad { border-color: var(--a); background: var(--a-soft); }
+.rowlab { display: flex; flex-direction: column; justify-content: center; font-weight: 600; font-size: 0.88rem; line-height: 1.35; }
+.rowlab small { font-weight: 400; color: var(--muted); }
+.note { font-size: 0.88rem; color: var(--muted); grid-column: 1 / -1; line-height: 1.6; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+.points .k .katex { font-size: 1.1em; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  .lab { grid-template-columns: 1fr; padding: 1rem; }
+  .cell .nums { flex-direction: column; gap: 0; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.4rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { max-width: var(--prose); overflow-x: auto; }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← 双方向市場の推薦 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">The Web Conference (WWW) Companion · 2023</div>
+  <h1>Reinforcing User Retention in a Billion Scale Short Video Recommender System</h1>
+  <p class="subtitle">10 億人規模の短尺動画の推薦で利用者の継続を強化学習で高める</p>
+
+  <ul class="authors">
+    <li><b>Qingpeng Cai</b><span>Kuaishou Technology</span></li>
+    <li><b>Shuchang Liu</b><span>Kuaishou Technology</span></li>
+    <li><b>Xueliang Wang</b><span>Kuaishou Technology</span></li>
+    <li><b>Tianyou Zuo</b><span>Kuaishou Technology</span></li>
+    <li><b>Wentao Xie</b><span>Kuaishou Technology</span></li>
+    <li><b>Bin Yang</b><span>Kuaishou Technology</span></li>
+    <li><b>Dong Zheng</b><span>Kuaishou Technology</span></li>
+    <li><b>Peng Jiang</b><span>Kuaishou Technology</span></li>
+    <li><b>Kun Gai</b><span>Unaffiliated</span></li>
+  </ul>
+
+  <p class="lead">短尺動画のアプリにとって大事なのは、利用者が明日もアプリを開くこと（継続、リテンション）である。ところが継続は何本もの動画を見たあとにまとめて表れる反応で、1 本ずつの動画や 1 回の推薦リストに振り分けられない。<span class="A">動画ごとの反応を予測して並べる方法</span>ではこれを直接は最適化できない。Cai らは、アプリを閉じてから次に開くまでの時間を報酬にした<span class="B">強化学習 RLUR</span> で順位づけの重みを決め、Kuaishou のアプリに全面導入した。オンライン実験では日次の利用者数が 0.2%、翌日の継続率が 0.053% 上がった。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://arxiv.org/abs/2302.01724">arXiv</a>
+    <a class="btn" href="https://doi.org/10.1145/3543873.3584640">DOI</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。継続の報酬がセッションの終わりにしか届かないこと、行動が 8 つの予測スコアを混ぜる重みであること、継続の報酬の 3 つの難しさとその対策、KuaiRand のシミュレータでの比較、オンライン実験の結果の5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">報酬は「次に戻るまでの時間」</span><span class="d">セッション（アプリを開いてから閉じるまで）の最後の推薦にだけ、次のセッションまでの時間が報酬として届く。その割引和を最小にする。</span></li>
+    <li><span class="k">継続の報酬の 3 つの難しさに対策</span><span class="d">外の要因によるばらつき（不確実性）、よく使う利用者に偏ること（バイアス）、報酬が数時間から数日遅れて届くこと（遅れ）に、それぞれ別の工夫を入れる。</span></li>
+    <li><span class="k">DAU +0.2%、翌日の継続率 +0.053%</span><span class="d">Kuaishou のオンライン実験で、CEM で重みを探す既存の方法と比べた差（論文 5 節。100 日目以降に収束した値）。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>継続は何度もの推薦のあとに表れる反応で、1 本ずつの動画に振り分けられない</h2>
+    <p>短尺動画のアプリでは、利用者は上下にスクロールしながら動画を次々に見る。推薦の究極の目的は継続（翌日もまた来る割合）を上げることで、それが日次の利用者数（DAU）を決める、と論文は述べる。いまの推薦は、利用者と動画の組ごとに目先の反応を予測する点ごとのモデルか、リスト全体の反応を予測するリストごとのモデルで動画を選ぶ。どちらも予測するのは目先の反応かその組み合わせで、継続そのものではない。</p>
+    <p>強化学習（行動を繰り返し選び、長い目で見た報酬の合計を最大にする方策を学ぶ方法）なら長期の報酬を扱える。それまでの推薦の強化学習は目先の反応の累積を最大にするものが多く、継続を直接の目的にした短尺動画の推薦は自分たちが初めての部類だと著者らは書く。ただし継続には、強化学習をそのまま当てはめにくい 3 つの性質がある（3 節）。</p>
+  </section>
+
+  <section id="model">
+    <div class="kicker">問題設定</div>
+    <h2>アプリへの要求ごとに 8 つの予測スコアを混ぜる重みを選び、次にアプリを開くまでの時間を減らす</h2>
+    <p>推薦システムを行動を選ぶ側（エージェント）、利用者を環境とし、終わりのない（無限ホライズンの）マルコフ決定過程として書く。利用者がアプリを開くとセッション \(i\) が始まり、動画の一覧を求めるたびに 1 ステップ進む。</p>
+    <ul class="def">
+      <li><strong>状態</strong> \(s_{i_t}\)：利用者の属性（年齢・性別・地域）、行動の履歴（反応の統計と、直近 3 回の要求で見た動画とその反応）、要求の文脈、候補の動画の特徴。</li>
+      <li><strong>行動</strong> \(a_{i_t}\)：視聴時間、短い視聴、長い視聴、いいね、フォロー、転送、コメント、プロフィールへの移動を予測する 8 つのモデルのスコア \(x_j\) に掛ける重みで、\([0,4]^8\) の連続値のベクトル。動画 \(j\) の順位づけのスコアは \(f(a_{i_t}, x_j) = \sum_k a_{i_t k} x_{jk}\) で、上位 6 本を見せる。</li>
+      <li><strong>目先の反応</strong> \(I(s_{i_t}, a_{i_t})\)：6 本の視聴時間（秒）と反応（いいね・フォロー・コメント・共有）の数の和。</li>
+      <li><strong>継続の報酬</strong>：セッションの最後の要求から次のセッションの最初の要求までの時間 \(T(s_i)\)。セッションの最後の要求にだけ与え、それ以外は 0。</li>
+    </ul>
+    <p>目的は、戻るまでの時間の割引和 \(\sum_{i=1}^{\infty} \gamma^{i-1} T(s_i)\)（\(0&lt;\gamma&lt;1\)）を最小にすることである。戻るまでの時間が短いほどアプリを開く頻度が高く、それは継続に直接つながる、というのが論文の立場である。</p>
+  </section>
+
+  <section id="method">
+    <div class="kicker">手法</div>
+    <h2>継続の価値を学ぶ批評家に、ばらつき・偏り・遅れへの 3 つの対策を加える</h2>
+    <p>土台は、行動を出す actor と、その行動の価値を見積もる critic を組み合わせる DDPG 型の actor-critic である。継続の critic \(Q_T\) は次の誤差を小さくして学ぶ（式 1）。</p>
+    <div class="eq">\[ L(w_T) = \sum_{(s_{i_t}, a_{i_t}) \in D} \Big( Q_T(s_{i_t}, a_{i_t}) - \big( r(s_{i_t}, a_{i_t}) + \gamma_{i_t}\, Q_T(s_{i_t+1}, \pi(s_{i_t+1})) \big) \Big)^2 \]</div>
+    <p>割引率 \(\gamma_{i_t}\) は、セッションの途中の要求では 1、最後の要求では \(\gamma\) にする。途中の要求でも 1 未満で割り引くと、割引が要求の数だけ重なり、先のセッションの戻る時間がほとんど効かなくなるからである。</p>
+    <ul class="def">
+      <li><strong>遅れて届く報酬</strong>：戻る時間と目先の反応は正の相関があるので、目先の反応をヒューリスティックな報酬として使う。探索のために Random Network Distillation（RND、固定したランダムなネットワークの出力をもう 1 つのネットワークに真似させ、真似しにくい珍しい状態ほど大きな内発的報酬を与える）を加える。目先の反応と内発的報酬は、継続とは別の critic \(Q_I\) で学ぶ。</li>
+      <li><strong>不確実性</strong>：戻る時間は社会の出来事など推薦の外の要因でもぶれる。セッションごとに戻る時間が分布の 60 パーセンタイル \(T_\beta\) より短いかを予測する分類モデル \(T'\) を学び、マルコフの不等式から予測の戻る時間を \((1-T'(x))\,T_\beta\) とする。実際の戻る時間をこれで割り、\(\mathrm{clip}\{0, \cdot, \alpha\}\)（\(\alpha=3\)）で切ったものを報酬にする。</li>
+      <li><strong>バイアス</strong>：よく使う利用者はもともと戻る時間が短く、習慣も違う。よく使う利用者とそうでない利用者で別々の方策を学ぶ。各方策は \(\lambda_T Q_T - \lambda_I Q_I\) を最小にする（式 2、重みはどちらも 1.0）。</li>
+      <li><strong>学習の不安定さ</strong>：報酬が数時間から数日遅れるので、いまの方策とデータを集めた方策のずれが大きくなる。行動を真似させる正則化はうまく安定しないか学習を遅くするので、actor の損失に \(\exp(\max\{\lambda(\log p(a|s) - \log p_b(a|s)), 0\})\) を掛ける「柔らかい正則化」を提案する（\(\lambda=1.5\)）。データを集めた方策からずれた標本ほど重みが小さくなる。</li>
+    </ul>
+    <p>推論では、actor が出したガウス分布の平均と分散から重みを抜き出し、8 つのスコアを混ぜて上位 6 本を見せる。論文の定式化は決定的な方策 \(\pi(s|\theta)\) と書くが、オンラインの実装はガウス分布から抜き出す確率的な方策である。</p>
+  </section>
+
+  <section id="results">
+    <div class="kicker">実験の結果</div>
+    <h2>KuaiRand のシミュレータでも、Kuaishou のオンライン実験でも、戻るまでの時間が短くなった</h2>
+    <p><strong>オフライン</strong>：公開データ KuaiRand（推薦する動画を一部ランダムに出したログ）から、目先の反応を予測する部分、セッションを抜けるかを予測する部分、1〜10 日後に戻る確率を予測する部分からなるシミュレータを作った。比べたのは、順位づけの重みを探すのによく使われるブラックボックス最適化 <span class="A">CEM</span>（クロスエントロピー法）、強化学習の <span class="A">TD3</span>、3.1 節の継続の critic だけを使う RLUR（naive）、提案の <span class="B">RLUR</span> である。収束後の最後の 50 エピソードの平均を示す。</p>
+    <div class="tblwrap">
+    <table class="tbl">
+      <thead><tr><th>方法</th><th>戻るまでの日数 ↓</th><th>翌日の継続率 ↑</th></tr></thead>
+      <tbody>
+        <tr><td class="A">CEM</td><td>2.036</td><td>0.587</td></tr>
+        <tr><td class="A">TD3</td><td>2.009</td><td>0.592</td></tr>
+        <tr><td>RLUR（naive、\(\gamma=0\)）</td><td>2.001</td><td>0.596</td></tr>
+        <tr><td>RLUR（naive、\(\gamma=0.9\)）</td><td>1.961</td><td>0.601</td></tr>
+        <tr><td class="B">RLUR</td><td class="B">1.892</td><td class="B">0.618</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="src">表1　KuaiRand のシミュレータでの結果（論文 Table 1）。</p>
+    <p>\(\gamma=0.9\) の naive が \(\gamma=0\) より良いことから、1 回のセッションではなく複数のセッションにわたる戻る時間を最小にするほうが理にかなうと論文は述べる。naive から RLUR への改善は 3 つの対策の効果とされる。</p>
+    <p><strong>オンライン</strong>：Kuaishou で利用者を 2 つのバケットにランダムに分け、RLUR と CEM を比べた（TD3 は学習が不安定なので比べていない）。割引率は 0.95。RLUR の CEM に対する差は、アプリを開く頻度が 0 日目から 80 日目にかけて少しずつ、80 日目から 100 日目に急に伸び、100 日目以降は 0.450% に収束した。DAU は 0.2%、翌日の継続率は 0.053%、7 日後の継続率は 0.063% に収束した。短尺動画のサービスでは継続率の 0.01%、DAU の 0.1% の改善が統計的に有意だという。日ごとの推移は論文 Figure 2 にあり、DAU と継続率はまだ伸び続けていると書かれている。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">双方向市場の推薦の研究の中での位置づけ</div>
+    <h2>目先の反応の累積ではなく、次に戻ってくるまでの時間そのものを強化学習の報酬にした実運用の例</h2>
+    <ul class="def">
+      <li><strong>目的</strong>：セッションのあいだの戻るまでの時間の割引和。継続をセッションの単位で扱い、セッションの途中では割り引かない。</li>
+      <li><strong>解き方</strong>：行動を「予測スコアを混ぜる重み」にとどめ、既存の予測モデルの上で強化学習を回す。報酬の正規化、利用者の層ごとの方策、柔らかい正則化で、継続の報酬のばらつき・偏り・遅れに対処する。</li>
+      <li><strong>限界</strong>：6 ページの短い論文で、式 1 が戻る時間の割引和を推定することの証明は紙幅の都合で省かれている。オンライン実験の結果は CEM との差の推移の図と収束した値だけで、信頼区間は示されていない。オフラインの比較も自社で作ったシミュレータの上である。</li>
+      <li><strong>関連</strong>：同じ文献リストの Wu ら（2017）の「Returning is Believing」、Zou ら（2019）の FeedRec、Wang ら（2022）の長期の利用者体験の代理指標を、継続が利用者の満足を表すことの根拠として引く。Zou ら（2019）は目先の反応の累積を最大にする先行研究の 1 つとしても挙がっている。同じ Kuaishou のグループの <a href="../tsca/">Cai ら（2023）の TSCAC</a> も、推薦の強化学習の先行研究として引用されている。</li>
+      <li><strong>双方向市場では</strong>：双方向市場でも、利用者が戻ってこなくなればそれ以降のマッチングの機会が失われる。戻るまでの時間を報酬にする考え方はそのまま使えそうだが、推薦された相手の側の継続も目的に入れる必要があり、片側の継続だけを報酬にすると人気の相手に推薦が集まるおそれがある（いずれも解説者の推測で、論文は扱っていない）。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@inproceedings{cai2023reinforcing,
+  title     = {Reinforcing User Retention in a Billion Scale Short Video Recommender System},
+  author    = {Cai, Qingpeng and Liu, Shuchang and Wang, Xueliang and Zuo, Tianyou and Xie, Wentao and Yang, Bin and Zheng, Dong and Jiang, Peng and Gai, Kun},
+  booktitle = {Companion Proceedings of the ACM Web Conference 2023},
+  year      = {2023},
+  doi       = {10.1145/3543873.3584640}
+}</pre>
+    </div>
+    <p class="src">ページの数式と数値は arXiv 版（2302.01724v3）による。v3 の ACM の書式の欄は DOI が仮の値のままで、DOI と書名は文献リストの値を使った（出版社のページでは確認できていない）。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>
+

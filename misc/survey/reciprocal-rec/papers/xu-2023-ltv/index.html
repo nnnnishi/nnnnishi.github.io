@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Xu ら（2023）：オークションで決まる推薦を、長期の成果の見積もりで少しだけ動かす（論文解説）</title>
+<meta name="description" content="Optimizing Long-term Value for Auction-Based Recommender Systems via On-Policy Reinforcement Learning（RecSys 2023）の非公式の解説。入札額と予測コンバージョン率で決まるオークションのスコアに、SARSA で学んだ長期のコンバージョンの見積もりを混ぜる一段階の方策改善を紹介する。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = the base auction policy: greedy in bid x expected conversion rate (immediate value)
+            --b (blue)   = the modified policy that adds the SARSA estimate of long-run conversions Q
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+html[data-lang="en"] .lead { line-height: 1.45; letter-spacing: -0.005em; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-en); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+html[data-lang="ja"] .tb { font-family: var(--font-ja); }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.5rem/1.15 var(--font-en); letter-spacing: -0.02em; }
+html[data-lang="ja"] .points .k { font-family: var(--font-ja); font-size: 1.3rem; letter-spacing: 0; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+html[data-lang="ja"] .kicker { letter-spacing: 0.08em; }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 30ch; }
+html[data-lang="en"] h2 { line-height: 1.2; letter-spacing: -0.018em; }
+html[data-lang="ja"] h2 { max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.75rem; }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- interactive figure (optional; markup in the example page) ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: minmax(14rem, 18rem) 1fr; gap: 1.6rem; background: var(--paper); }
+.ctrl { display: flex; flex-direction: column; gap: 1.1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl .mix { height: 10px; border-radius: 999px; overflow: hidden; display: flex; background: var(--a); }
+.ctrl .mix i { display: block; background: var(--b); height: 100%; }
+.ctrl .legend { display: flex; justify-content: space-between; font-size: 0.82rem; color: var(--muted); }
+.grid { display: grid; grid-template-columns: auto 1fr 1fr; gap: 0.5rem 0.75rem; align-items: stretch; font-size: 0.92rem; }
+.grid .h { font-weight: 600; color: var(--muted); font-size: 0.82rem; align-self: end; }
+.cell { border: 1px solid var(--hair); border-radius: 10px; padding: 0.65rem 0.75rem; display: flex; flex-direction: column; gap: 0.4rem; }
+.cell .bar { height: 8px; background: var(--panel); border-radius: 999px; overflow: hidden; display: flex; }
+.cell .bar i { display: block; height: 100%; }
+.cell .bar i.fa { background: var(--a); } .cell .bar i.fb { background: var(--b); }
+.cell .nums { display: flex; justify-content: space-between; font: 500 0.85rem var(--font-mono); gap: 0.5rem; }
+.cell.bad { border-color: var(--a); background: var(--a-soft); }
+.rowlab { display: flex; flex-direction: column; justify-content: center; font-weight: 600; font-size: 0.88rem; line-height: 1.35; }
+.rowlab small { font-weight: 400; color: var(--muted); }
+.note { font-size: 0.88rem; color: var(--muted); grid-column: 1 / -1; line-height: 1.6; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+.points .k .katex { font-size: 1.1em; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  .lab { grid-template-columns: 1fr; padding: 1rem; }
+  .cell .nums { flex-direction: column; gap: 0; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.4rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { max-width: var(--prose); overflow-x: auto; }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← 双方向市場の推薦 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">ACM RecSys · 2023</div>
+  <h1>Optimizing Long-term Value for Auction-Based Recommender Systems via On-Policy Reinforcement Learning</h1>
+  <p class="subtitle">オークションで決まる推薦の長期の価値を、方策オンの強化学習で高める</p>
+
+  <ul class="authors">
+    <li><b>Ruiyang Xu</b><span>Meta AI</span></li>
+    <li><b>Jalaj Bhandari</b><span>Meta AI</span></li>
+    <li><b>Dmytro Korenkevych</b><span>Meta AI</span></li>
+    <li><b>Fan Liu</b><span>Meta AI</span></li>
+    <li><b>Yuchen He</b><span>Meta AI</span></li>
+    <li><b>Alex Nikulkov</b><span>Meta AI</span></li>
+    <li><b>Zheqing Zhu</b><span>Meta AI</span></li>
+  </ul>
+
+  <p class="lead">広告のようにオークションで表示を決める推薦では、<span class="A">入札額と予測コンバージョン率の積が最も高い候補</span>を出す。この値はその場の価値しか見ておらず、表示がその後の利用者の行動に与える影響を考えない。Xu らは、いまの方策のもとでの長期のコンバージョン数 \(Q\) を SARSA（データを集めた方策そのものの価値を学ぶ方法）で見積もり、<span class="B">オークションのスコアに \(Q\) を少しだけ混ぜる</span>。こうして作った方策がもとの方策より悪くならないことを動的計画法の議論で示し、1 日に約 20 億人が使う推薦システムでの 6 週間の A/B テストで、コンバージョンの数と率がおおむね 4〜10% 上がったと報告した。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://arxiv.org/abs/2305.13747">arXiv</a>
+    <a class="btn" href="https://doi.org/10.1145/3604915.3608854">DOI</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。入札額と予測コンバージョン率の積で勝者が決まるオークション、候補ごとの長期のコンバージョンの見積もり、2 つを混ぜたスコアで勝者が変わる様子、ログから SARSA で長期の価値を学ぶ仕組み、A/B テストの結果の5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">スコアに長期の価値を混ぜる</span><span class="d">\((1-\alpha)\,f(s,a) + \alpha\,\hat Q(s,a)\) が最大の候補を出す。\(f\) は入札額 × 予測コンバージョン率、\(\hat Q\) はいまの方策のもとでの長期のコンバージョン数の見積もり。\(\alpha = 0.96\)。</span></li>
+    <li><span class="k">もとの方策より悪くならない</span><span class="d">\(Q\) が正確なら、混ぜた方策の価値はすべての利用者の状態でもとの方策以上になる（命題 1）。最適な方策を探さず、一段階の方策改善にとどめる。</span></li>
+    <li><span class="k">コンバージョン +4〜10%</span><span class="d">約 20 億人の利用者から 2%（4,000 万人）ずつを処置群と対照群にした 6 週間の A/B テストで、週ごとのコンバージョンの数と率の差（論文 Figure 3）。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>オークションで決まる推薦は、その場の価値だけで表示を選んでしまう</h2>
+    <p>Meta や Google のような広告のプラットフォームは、広告枠を入札額で割り当てるオークションで推薦を決める。2 位の入札額を払う第二価格オークション（VCG オークションの特別な場合）では、本当の価値どおりに入札するのが最善になる。実際のシステムは入札額に「予測コンバージョン率」を掛けて候補を比べる。コンバージョンは広告ごとに決めた最終的な行動（購入や登録など）である。入札額も予測コンバージョン率も、その枠に表示したときの目先の価値しか表さず、表示が利用者のその後の行動に与える影響は入っていない。</p>
+    <p>強化学習（長い目で見た報酬の合計を最大にする方策を学ぶ方法）を使えば長期の成果を扱える。しかしオークションの仕組みは広告主の価値を最適化し続ける必要があり、収益の柱なので、ゼロから強化学習で作り直すことはできない。また、ログから最適な方策を探す方策オフの強化学習は、ログがすべての行動を十分に含んでいないと分布のずれで失敗しやすい。そこで論文は、いまのオークションの方策から少しだけ長期の成果の方向へ動かす方法をとる。長期のエンゲージメントの代理として「コンバージョン」を使うが、方法は代理の指標の選び方には依存しないとしている。</p>
+  </section>
+
+  <section id="model">
+    <div class="kicker">問題設定</div>
+    <h2>利用者ごとの状態から推薦を選び、長期のコンバージョンの割引和を最大にする</h2>
+    <p>1 期を 24 時間とする。利用者 \(u\) の状態 \(s\) は、推薦システムとのやりとりの履歴をまとめたベクトル \(z\)、属性 \(x\)、推薦システムの外での関心を表す特徴 \(i\) の組 \((z, x, i)\) である。利用者どうしの影響（ネットワーク効果）はないと仮定し、全体の方策を利用者ごとの方策 \(\pi(\cdot|s)\) に分ける。報酬 \(r(a, y)\) は、推薦した広告の最終的な行動が起きたら 1、それ以外は 0。方策 \(\pi\) の価値は次のとおり（式 2、3）。</p>
+    <div class="eq">\[ V_\pi(s) = \mathbb{E}_\pi\Big[\sum_{t=0}^{\infty} \gamma^t r(a_t, y_t) \,\Big|\, s_0 = s\Big], \qquad Q_\pi(s,a) = \mathbb{E}_\pi\Big[\sum_{t=0}^{\infty} \gamma^t r(a_t, y_t) \,\Big|\, s_0 = s, a_0 = a\Big] \]</div>
+    <p>いまの方策 \(\pi_{\text{base}}\) は、入札額と予測コンバージョン率の積 \(f(s,a) = \mathrm{Bid}(s,a) \times \mathrm{eCVR}(s,a)\) が最大の候補を出す貪欲な方策として近似する（式 6）。\(f\) は短期の反応をよく予測するように作られており、長期のコンバージョンのためには学習されていない。</p>
+  </section>
+
+  <section id="method">
+    <div class="kicker">手法</div>
+    <h2>いまの方策の Q を SARSA で見積もり、オークションのスコアに少しだけ混ぜる</h2>
+    <p>方策反復（いまの方策の \(Q\) を求め、\(Q\) が最大の行動を選ぶ方策に置き換える操作）を 1 回だけ行えば、もとの方策より悪くない方策が得られる。ただし事業上の制約で、いまの方策から大きく離れることはできない。そこで \(Q\) を \(f\) に混ぜる（式 7）。</p>
+    <div class="eq">\[ \pi_{\text{mod}}(s) = \arg\max_{a \in \bar A}\ \big[(1-\alpha)\, f(s,a) + \alpha\, \hat Q_{\pi_{\text{base}}}(s,a)\big] \]</div>
+    <p>\(\alpha = 0\) ならもとのオークションの方策、\(\alpha = 1\) で候補をすべて許せば 1 回の方策反復と同じになる。</p>
+    <ul class="def">
+      <li><strong>改善の保証</strong>：\(f\) の値が候補ごとに異なり、\(Q\) が正確なら、\(Q_{\pi_{\text{base}}}(s, \pi_{\text{mod}}(s)) \ge V_{\pi_{\text{base}}}(s)\) が成り立つ（補題 1）。ベルマン作用素の単調性から、すべての状態で \(V_{\pi_{\text{mod}}}(s) \ge V_{\pi_{\text{base}}}(s)\) となり、推薦が変わった状態では真に大きくなる（命題 1）。</li>
+      <li><strong>SARSA で Q を学ぶ</strong>：ログはいまの方策で集めたものなので、方策オンの SARSA でいまの方策の \(Q\) を推定できる。次のやりとりまでの日数を \(\tau\) として、目標値は \(r + \gamma^{\tau} Q_{\theta^-}(s', a')\)、次のやりとりがなければ \(r\) とする（Algorithm 1）。目標を計算するネットワーク \(\theta^-\) は 100 ステップごとに更新する。</li>
+      <li><strong>データの作り方</strong>：直近 \(h = 15\) 日分のやりとりを利用者ごとに保持し、新しいやりとりがあれば前のやりとりと組にして遷移を作る。15 日やりとりのない利用者は離脱したとみなし、最後のやりとりを終端にする。\(0.8^{15} \approx 0.03\) なので、これは割引率 \(\gamma \approx 0.8\) に近いと論文は述べる。</li>
+      <li><strong>実装</strong>：\(z\) は系列モデル、\(i\) は社内の大規模データで事前学習したグラフのモデルから作る。広告の表現は文章と画像の埋め込みと内容のカテゴリ。\(Q\) は全結合のニューラルネットで、12 時間ごとに学習し直し、約 3 億件の遷移を保持する。</li>
+    </ul>
+  </section>
+
+  <section id="results">
+    <div class="kicker">実験の結果</div>
+    <h2>6 週間の A/B テストで、表示の数をほぼ変えずにコンバージョンが 4〜10% 増えた</h2>
+    <p>第二価格オークションで推薦を決める実運用のシステム（1 日に平均約 20 億人が使う）で、利用者の 2%（4,000 万人）ずつをランダムに処置群と対照群にし、6 週間比べた。\(\alpha\) は、スコアの中で \(\alpha \hat Q\) が占める割合が 8% 以下になるように調整し、およそ \(\alpha = 0.96\) になった。</p>
+    <ul class="def">
+      <li><strong>週ごと</strong>：コンバージョンの数とコンバージョン率の処置群と対照群の差は、平均で 4〜10% の範囲だった（論文 Figure 3。誤差棒は広告主ごとの差の標準偏差）。</li>
+      <li><strong>日ごと</strong>：ほとんどの日でコンバージョンが有意に増え、表示（インプレッション）の数の差はほぼ 0 だった（論文 Figure 4）。表示の総数をそろえたので、コンバージョンの数の変化と率の変化はほぼ同じになる。</li>
+    </ul>
+    <p>結果は図だけで示されており、週ごと・日ごとの具体的な値は本文にない。ページの「4〜10%」は本文 5 節の記述による。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">双方向市場の推薦の研究の中での位置づけ</div>
+    <h2>既存の仕組みを作り直さず、長期の価値の方向へ一段階だけ方策を動かす実務的な強化学習</h2>
+    <ul class="def">
+      <li><strong>目的</strong>：利用者ごとの長期のコンバージョンの割引和。オークションの仕組みと広告主の価値の最適化は残す。</li>
+      <li><strong>解き方</strong>：いまの方策の \(Q\) を方策オンの SARSA で推定し、スコアに混ぜる一段階の方策改善。方策オフの学習で問題になる分布のずれを避けられる。</li>
+      <li><strong>限界</strong>：改善の保証は \(Q\) が正確な場合の話で、推定の誤差の影響は議論されていない。利用者どうしの影響がないと仮定する。説明は単一の枠の第二価格オークションを仮定しており、複数の枠で使われる一般化第二価格オークションは扱っていない。\(\hat Q\) を 14 日分の累積と書く箇所と \(h = 15\) と書く箇所がある。A/B テストの結果は図だけで、数値の表はない。</li>
+      <li><strong>関連</strong>：同じ文献リストの Zou ら（2019）の FeedRec と Zheng ら（2018）の DRN を、長期のエンゲージメントを最適化する方策オフの強化学習の推薦の例として引き、Ie ら（2019）の SlateQ も近視眼的な推薦に代わる強化学習の例に挙げる。これらと違い、最適な方策を探さず、Q 値の高い行動へ方策を寄せるだけにする点を自分たちの違いとしている。</li>
+      <li><strong>双方向市場では</strong>：広告のオークションは、広告主と利用者の両側がいる市場でもある。広告主の入札で決まる仕組みを残しつつ利用者の側の長期の成果を混ぜる構図は、双方向市場で既存のマッチングの仕組みに長期の成果（たとえば利用者の継続）を足すときにも参考になりそうである。ただし利用者どうしの影響がないという仮定は、推薦が相手の側の機会にも影響する双方向市場では成り立ちにくい（いずれも解説者の推測で、論文は双方向市場を扱っていない）。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@inproceedings{xu2023optimizing,
+  title     = {Optimizing Long-term Value for Auction-Based Recommender Systems via On-Policy Reinforcement Learning},
+  author    = {Xu, Ruiyang and Bhandari, Jalaj and Korenkevych, Dmytro and Liu, Fan and He, Yuchen and Nikulkov, Alex and Zhu, Zheqing},
+  booktitle = {Proceedings of the 17th ACM Conference on Recommender Systems},
+  year      = {2023},
+  doi       = {10.1145/3604915.3608854}
+}</pre>
+    </div>
+    <p class="src">ページの数式と数値は arXiv 版（2305.13747v3）による。arXiv 版には会議名の記載がなく、RecSys 2023 の書名と DOI は文献リストの値を使った（出版社のページでは確認できていない）。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>
+

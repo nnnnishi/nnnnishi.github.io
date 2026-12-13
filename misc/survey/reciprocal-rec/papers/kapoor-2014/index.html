@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kapoor ら（2014）：利用者が戻ってくるまでの時間をハザードモデルで予測する（論文解説）</title>
+<meta name="description" content="A Hazard Based Approach to User Return Time Prediction（KDD 2014）の非公式の解説。解約のない無料のサービスで、利用者が次に戻ってくるまでの日数を Cox 比例ハザードモデルで予測し、打ち切りのデータを扱う方法と音楽サービスのデータでの結果を紹介する。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = baselines that regress or classify the return time directly (average, linear
+              regression, decision tree, SVM, neural network, ...), and the censored gaps they cannot use
+            --b (blue)   = the Cox proportional hazard model: daily return hazard, survival curve and its results
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+html[data-lang="en"] .lead { line-height: 1.45; letter-spacing: -0.005em; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-en); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+html[data-lang="ja"] .tb { font-family: var(--font-ja); }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.5rem/1.15 var(--font-en); letter-spacing: -0.02em; }
+html[data-lang="ja"] .points .k { font-family: var(--font-ja); font-size: 1.3rem; letter-spacing: 0; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+html[data-lang="ja"] .kicker { letter-spacing: 0.08em; }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 30ch; }
+html[data-lang="en"] h2 { line-height: 1.2; letter-spacing: -0.018em; }
+html[data-lang="ja"] h2 { max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.75rem; }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- interactive figure (optional; markup in the example page) ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: minmax(14rem, 18rem) 1fr; gap: 1.6rem; background: var(--paper); }
+.ctrl { display: flex; flex-direction: column; gap: 1.1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl .mix { height: 10px; border-radius: 999px; overflow: hidden; display: flex; background: var(--a); }
+.ctrl .mix i { display: block; background: var(--b); height: 100%; }
+.ctrl .legend { display: flex; justify-content: space-between; font-size: 0.82rem; color: var(--muted); }
+.grid { display: grid; grid-template-columns: auto 1fr 1fr; gap: 0.5rem 0.75rem; align-items: stretch; font-size: 0.92rem; }
+.grid .h { font-weight: 600; color: var(--muted); font-size: 0.82rem; align-self: end; }
+.cell { border: 1px solid var(--hair); border-radius: 10px; padding: 0.65rem 0.75rem; display: flex; flex-direction: column; gap: 0.4rem; }
+.cell .bar { height: 8px; background: var(--panel); border-radius: 999px; overflow: hidden; display: flex; }
+.cell .bar i { display: block; height: 100%; }
+.cell .bar i.fa { background: var(--a); } .cell .bar i.fb { background: var(--b); }
+.cell .nums { display: flex; justify-content: space-between; font: 500 0.85rem var(--font-mono); gap: 0.5rem; }
+.cell.bad { border-color: var(--a); background: var(--a-soft); }
+.rowlab { display: flex; flex-direction: column; justify-content: center; font-weight: 600; font-size: 0.88rem; line-height: 1.35; }
+.rowlab small { font-weight: 400; color: var(--muted); }
+.note { font-size: 0.88rem; color: var(--muted); grid-column: 1 / -1; line-height: 1.6; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+.points .k .katex { font-size: 1.1em; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  .lab { grid-template-columns: 1fr; padding: 1rem; }
+  .cell .nums { flex-direction: column; gap: 0; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.4rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { max-width: var(--prose); overflow-x: auto; }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← 双方向市場の推薦 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">KDD · 2014</div>
+  <h1>A Hazard Based Approach to User Return Time Prediction</h1>
+  <p class="subtitle">ハザードモデルによる利用者の再訪までの時間の予測</p>
+
+  <ul class="authors">
+    <li><b>Komal Kapoor</b><span>University of Minnesota</span></li>
+    <li><b>Mingxuan Sun</b><span>Pandora Media</span></li>
+    <li><b>Jaideep Srivastava</b><span>University of Minnesota</span></li>
+    <li><b>Tao Ye</b><span>Pandora Media</span></li>
+  </ul>
+
+  <p class="lead">広告で収益を得る無料のサービスには解約がないので、利用者がいつ離れたのかがはっきりしない。Kapoor らは利用者が<strong>次に戻ってくるまでの日数</strong>を定着の指標とし、それを生存時間分析の <span class="B">Cox 比例ハザードモデル</span>で予測した。まだ戻っていない利用者（打ち切りのデータ）もそのまま使える。音楽サービスの 2 つのデータで、日数を<span class="A">直接当てる回帰や分類</span>より誤差が小さかった。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://doi.org/10.1145/2623330.2623348">論文（ACM）</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。利用者の訪問と不在の時系列、まだ戻っていない利用者を回帰が扱いにくいこと、ハザードと生存関数から期待される再訪までの日数を出すこと、Last.fm のデータでの誤差の比較、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">WRMSE 10.40 → 8.45 日</span><span class="d">Last.fm のテスト期間で、平均で当てる方法と比べた再訪までの日数の誤差（論文 Table 3）。いちばん良い回帰（決定木）は 9.15。</span></li>
+    <li><span class="k">解約のないサービスの定着を測る</span><span class="d">訪問している状態と不在の状態が交互に来ると考え、不在の長さ（再訪までの時間）を予測の対象にする。</span></li>
+    <li><span class="k">打ち切りと共変量を扱える</span><span class="d">60 日を超えた不在や観測の終わりは打ち切りとして扱い、訪問の頻度や直前の利用の様子を共変量に入れる。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>無料のサービスでは、離脱を「解約」ではなく「戻ってくるまでの時間」で測りたい</h2>
+    <p>広告で収益を得るウェブのサービスは、利用者の購入ではなく利用者の時間を取り合っている。契約制のサービス向けの離脱（チャーン）の予測は、解約という明確な出来事を前提にしている。無料のサービスにはそれがなく、利用の頻度も人によって大きく違うので、そのままでは使いにくい。</p>
+    <p>論文は、利用者が戻ってくるまでの時間を定着の指標として提案する。再訪までの時間を予測できれば、どの利用者が離れつつあるのか、何が早い再訪や遅い再訪につながるのかがわかる。離脱の予測には決定木、ロジスティック回帰、SVM、ニューラルネット、ランダムフォレストなどが使われてきた。生存時間分析を使った研究もあり、顧客の共変量としては最近の利用・頻度・金額がよく使われる。</p>
+  </section>
+
+  <section id="model">
+    <div class="kicker">問題設定</div>
+    <h2>利用者は「訪問中」と「不在」を行き来し、不在の長さを予測する</h2>
+    <ul class="def">
+      <li><strong>状態</strong>：利用者がサービスを使っている間は「訪問中（in）」、それ以外は「不在（out）」とする。実験では日を単位とし、1 日に 1 回でも利用があればその日を訪問とする。</li>
+      <li><strong>予測の対象</strong>：不在の長さ、つまり次に戻ってくるまでの日数 \(T\)。しきい値 \(t_d\)（主な実験では 60 日）で打ち切る。</li>
+      <li><strong>打ち切り</strong>：60 日を超えた不在や、観測の終わりまでに戻らなかった不在は、「少なくともここまでは戻らなかった」という右打ち切りのデータとして状態の変数をつけて使う。</li>
+      <li><strong>もう 1 つの問題</strong>：すでに \(t_s\) 日不在の利用者について、残りの再訪までの時間の期待値を予測する。</li>
+    </ul>
+    <p>論文は、打ち切られた観測を無視すると分析が早い再訪の側に偏ると指摘し、打ち切りをうまく扱えることをハザードモデルの大きな利点に挙げる。</p>
+  </section>
+
+  <section id="method">
+    <div class="kicker">手法</div>
+    <h2>日ごとの再訪の確率（ハザード）を Cox モデルで推定し、生存関数の和で期待日数を出す</h2>
+    <p>生存関数 \(S(t) = P(T &gt; t)\) は \(t\) 日たってもまだ戻っていない確率、ハザード \(\lambda(t) = P(T = t \mid T \ge t)\) は \(t\) 日目までに戻っていない利用者がその日に戻る確率である（離散時間、式 2・3）。累積ハザード \(\Lambda(t) = \sum_{u \le t} \lambda(u)\) を使って \(S(t) = \exp(-\Lambda(t))\) とする（式 5・6）。</p>
+    <p>Cox の比例ハザードモデルは、すべての利用者に共通の基準のハザード \(\lambda_0(t)\) に、共変量 \(X\) で決まる倍率をかける（式 4）。</p>
+    <div class="eq">\[ \lambda(t) = \lambda_0(t)\, \exp\big(\beta_1 X_1(t) + \beta_2 X_2(t) + \cdots\big) \]</div>
+    <p>共変量はハザードの大きさを変えるが、時間に対する形は変えない。係数 \(\beta\) が正の共変量は、ハザードを上げる（早く戻る）方向に働く。\(\beta\) は部分尤度の最大化で求め、基準のハザードは Breslow の方法でノンパラメトリックに推定する（R の survival パッケージを使用）。モデルは時間とともに変わる共変量も扱えるが、実験では固定の共変量だけを使った。</p>
+    <p>再訪までの日数の予測には、中央値ではなく期待値を使う。打ち切った期待値は生存関数の和になる（式 9）。</p>
+    <div class="eq">\[ \mathbb{E}[T] \approx \sum_{t=0}^{t_d} S(t), \qquad t_d = 60 \]</div>
+    <ul class="def">
+      <li><strong>繰り返しの不在</strong>：1 人の利用者から不在の観測がいくつも出る。利用者ごとに観測の数の逆数で重みをつけ、どの利用者も合計の重みが 1 になるようにした。</li>
+      <li><strong>訪問のパターンの共変量</strong>：Active Weeks（利用のあった週）、Density（訪問の密度）、Visit Number（何回目の訪問か）、Previous Gap（直前の不在の長さ）、TWRT（時間で重みをつけた平均の再訪までの時間）。</li>
+      <li><strong>満足・関与の共変量</strong>（直前の訪問中のもの）：Duration（聴いた長さ）、% Distinct Songs、% Distinct Artists、% Skips（飛ばした割合）。自社のデータでは明示的な評価の有無も使った。</li>
+    </ul>
+    <p>Last.fm のデータで推定した係数（論文 Table 1）では、Density（係数 0.237、p 値 \(1.05 \times 10^{-13}\)）、Active Weeks（0.093）、Previous Gap（−0.0052）、Duration（0.0013）が 5% の水準で有意だった。よく訪問する利用者ほど早く戻り、直前の不在が長いほど戻りにくい。Duration の係数は、1 曲多く聴くごとにハザードが \(\exp(0.001315) \approx 1.0013\) 倍になることを表す。</p>
+  </section>
+
+  <section id="results">
+    <div class="kicker">実験の結果</div>
+    <h2>2 つの音楽サービスのデータで、ハザードモデルの再訪の日数の誤差が最も小さかった</h2>
+    <ul class="def">
+      <li><strong>Last.fm</strong>：公開データ。約 1,000 人の 2009 年 5 月までの聴取の全履歴。2008 年 10〜12 月の訪問で交差検証し、さらに 2009 年 1〜3 月の将来の訪問でテストした。</li>
+      <li><strong>自社のデータ</strong>：広告で収益を得る大きな音楽サービスの 73,465 人（2012 年 5〜7 月）。10 分割の交差検証で評価した。同じ利用者の観測は同じ分割に入れる。</li>
+    </ul>
+    <p>回帰の比較相手は、平均、線形回帰、決定木の回帰（RepTree）、線形カーネルの SVM、多層パーセプトロンである。誤差は観測の重みをつけた二乗平均平方根誤差（WRMSE、単位は日）で測る。</p>
+    <div class="tblwrap">
+    <table class="tbl">
+      <thead><tr><th>方法</th><th class="A">Last.fm 交差検証</th><th class="A">Last.fm テスト</th><th class="A">自社（10 分割 CV）</th></tr></thead>
+      <tbody>
+        <tr><td>平均</td><td>10.55</td><td>10.40</td><td>19.41</td></tr>
+        <tr><td>線形回帰</td><td>9.61</td><td>9.37</td><td>18.54</td></tr>
+        <tr><td>決定木の回帰</td><td>9.45</td><td>9.15</td><td>18.14</td></tr>
+        <tr><td>SVM</td><td>10.76</td><td>10.33</td><td>—</td></tr>
+        <tr><td>ニューラルネット</td><td>9.58</td><td>9.36</td><td>18.26</td></tr>
+        <tr><td class="B">ハザードモデル</td><td class="B">8.76</td><td class="B">8.45</td><td class="B">16.58</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="src">表1　再訪までの日数の WRMSE（論文 Table 2・3）。自社のデータでは SVM は 1 日以上かかったので除いた。</p>
+    <p>しきい値 \(t_d\) を 15、30、45 日に変えても、自社のデータでハザードモデルの WRMSE が最も小さかった（45 日で 13.41。次は決定木の 14.61、Table 6）。</p>
+    <p>戻ってくるのが遅い少数の利用者を見分ける分類（Last.fm は 7 日より後、自社のデータは 30 日より後に戻る利用者）でも比べた。論文は、ハザードモデルは分類のモデルとして学習していないが、それでも比較相手より良いと述べる（ハザードモデルの予測をどう分類に直したかは本文に明記されていない）。Last.fm のテストではハザードモデルの再現率が 0.81 と高く（ほかは 0.40 以下）、適合率は 0.37 と低かった。F 値は 0.51 で、ロジスティック回帰の 0.50 とほぼ同じだった（Table 5）。自社のデータでは F 値が 0.29 で、ニューラルネットの 0.25 より高かった（Table 4）。</p>
+    <p>論文によると、この方法は大きな広告収益型の音楽サービスの成長と定着の取り組みに使われ、そこでの最終的なモデルには月の何日目かという共変量も入れた（図 5）。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">双方向市場の推薦の研究の中での位置づけ</div>
+    <h2>推薦そのものではなく、離脱を考えた推薦が目的や評価に使える「再訪までの時間」の予測を扱う</h2>
+    <ul class="def">
+      <li><strong>目的</strong>：利用者が次に戻ってくるまでの時間の予測。解約のないサービスの定着の指標にする。</li>
+      <li><strong>解き方</strong>：Cox 比例ハザードモデルで日ごとの再訪の確率を推定し、生存関数の和で期待日数を出す。打ち切り、利用者ごとの繰り返しの観測、共変量をまとめて扱える。</li>
+      <li><strong>限界</strong>：推薦の方策は扱わず、推薦が再訪をどう変えるかは見ていない。実験の共変量は固定のものだけで、祝日や宣伝などの外部の要因は使っていない。比例ハザードの仮定（共変量はハザードの形を変えない）を置く。分類では適合率が低い。</li>
+      <li><strong>このリストの中で</strong>：長期のエンゲージメント・離脱の系統で、推薦の効果を「戻ってくること」で測る考え方の土台になる。この系統のほかの論文との関係は、この論文の本文からは確認していない。</li>
+      <li><strong>双方向市場では</strong>（解説者の推測）：マッチングのサービスでは両側の利用者が離脱しうる。片側の再訪だけでなく、相手の側の再訪までの時間も予測できれば、相手が戻らない可能性を推薦の評価に入れられるかもしれない。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@inproceedings{kapoor2014hazard,
+  title     = {A Hazard Based Approach to User Return Time Prediction},
+  author    = {Kapoor, Komal and Sun, Mingxuan and Srivastava, Jaideep and Ye, Tao},
+  booktitle = {Proceedings of the 20th ACM SIGKDD International Conference on Knowledge Discovery and Data Mining},
+  pages     = {1719--1728},
+  year      = {2014},
+  doi       = {10.1145/2623330.2623348}
+}</pre>
+    </div>
+    <p class="src">ページの数式と数値は、ミネソタ大学の技術報告 TR 14-015（2014 年 7 月 23 日、KDD 2014 向けに TR 13-033 を改訂した版。大学のリポジトリ UMN Conservancy で公開）による。ACM の出版版は読めておらず、数値が出版版と違う可能性がある。ページ番号は出版版の書誌から取った。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

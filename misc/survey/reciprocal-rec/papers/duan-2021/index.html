@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Duan ら（2021）：長期の目標の代わりに代理指標で A/B テストを判定するときの補正と指針（論文解説）</title>
+<meta name="description" content="Online Experimentation with Surrogate Metrics: Guidelines and a Case Study（WSDM 2021）の非公式の解説。代理指標をそのまま比べると偽陽性が増える理由、予測の誤差を分散に足す補正、代理指標の選び方の指針と、LinkedIn の求人の市場で採用の確定を予測した代理指標 PCH の事例を紹介する。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = direct A/B comparison on the surrogate metric, which ignores its prediction error (false positives)
+            --b (blue)   = the adjusted comparison that adds the prediction error, and the PCH case-study results
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+html[data-lang="en"] .lead { line-height: 1.45; letter-spacing: -0.005em; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-en); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+html[data-lang="ja"] .tb { font-family: var(--font-ja); }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.5rem/1.15 var(--font-en); letter-spacing: -0.02em; }
+html[data-lang="ja"] .points .k { font-family: var(--font-ja); font-size: 1.3rem; letter-spacing: 0; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+html[data-lang="ja"] .kicker { letter-spacing: 0.08em; }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 30ch; }
+html[data-lang="en"] h2 { line-height: 1.2; letter-spacing: -0.018em; }
+html[data-lang="ja"] h2 { max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.75rem; }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- interactive figure (optional; markup in the example page) ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: minmax(14rem, 18rem) 1fr; gap: 1.6rem; background: var(--paper); }
+.ctrl { display: flex; flex-direction: column; gap: 1.1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl .mix { height: 10px; border-radius: 999px; overflow: hidden; display: flex; background: var(--a); }
+.ctrl .mix i { display: block; background: var(--b); height: 100%; }
+.ctrl .legend { display: flex; justify-content: space-between; font-size: 0.82rem; color: var(--muted); }
+.grid { display: grid; grid-template-columns: auto 1fr 1fr; gap: 0.5rem 0.75rem; align-items: stretch; font-size: 0.92rem; }
+.grid .h { font-weight: 600; color: var(--muted); font-size: 0.82rem; align-self: end; }
+.cell { border: 1px solid var(--hair); border-radius: 10px; padding: 0.65rem 0.75rem; display: flex; flex-direction: column; gap: 0.4rem; }
+.cell .bar { height: 8px; background: var(--panel); border-radius: 999px; overflow: hidden; display: flex; }
+.cell .bar i { display: block; height: 100%; }
+.cell .bar i.fa { background: var(--a); } .cell .bar i.fb { background: var(--b); }
+.cell .nums { display: flex; justify-content: space-between; font: 500 0.85rem var(--font-mono); gap: 0.5rem; }
+.cell.bad { border-color: var(--a); background: var(--a-soft); }
+.rowlab { display: flex; flex-direction: column; justify-content: center; font-weight: 600; font-size: 0.88rem; line-height: 1.35; }
+.rowlab small { font-weight: 400; color: var(--muted); }
+.note { font-size: 0.88rem; color: var(--muted); grid-column: 1 / -1; line-height: 1.6; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+.points .k .katex { font-size: 1.1em; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  .lab { grid-template-columns: 1fr; padding: 1rem; }
+  .cell .nums { flex-direction: column; gap: 0; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.4rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { max-width: var(--prose); overflow-x: auto; }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← 双方向市場の推薦 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">WSDM · 2021</div>
+  <h1>Online Experimentation with Surrogate Metrics: Guidelines and a Case Study</h1>
+  <p class="subtitle">代理指標によるオンライン実験：指針と事例</p>
+
+  <ul class="authors">
+    <li><b>Weitao Duan</b><span>LinkedIn</span></li>
+    <li><b>Shan Ba</b><span>LinkedIn</span></li>
+    <li><b>Chunzhe Zhang</b><span>LinkedIn</span></li>
+  </ul>
+
+  <p class="lead">求人サービスの最終目標である採用の確定は、結果がわかるまで数か月かかる。そこで予測モデルの出力を代理指標にして A/B テストを判定することが多いが、<span class="A">代理指標をそのまま比べる</span>と予測の誤差のぶんだけ分散を小さく見積もり、偽陽性が増える。Duan らは、<span class="B">予測の誤差を分散に足す補正</span>と代理指標の選び方の指針を示し、LinkedIn の求人の市場で採用の確定を予測した代理指標 PCH の事例を報告した。203 件の実験で PCH で有意になった 30 件は、補正すると 2 件になり、分散削減の CUPED を合わせると 10 件になった。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://arxiv.org/abs/2106.01421">arXiv</a>
+    <a class="btn" href="https://doi.org/10.1145/3437963.3441737">出版社のページ</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。採用の確定がわかるまで数か月かかる求人の市場のファネル、代理指標をそのまま比べると分散を小さく見積もること、p 値が小さくなり偽陽性が増えること、LinkedIn の 203 件の実験で補正の前後に有意になった実験の数、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">p 値 0.05 は本当は約 0.07</span><span class="d">代理指標の予測の決定係数が 0.85 のとき、代理指標で 0.05 になった p 値は、長期の指標で測れば約 0.07 になる（論文 4.1 節）。</span></li>
+    <li><span class="k">有意な実験 30 → 2 → 10 件</span><span class="d">LinkedIn の 203 件の実験で、PCH で有意だった 30 件は予測の誤差で補正すると 2 件、CUPED で分散を減らすと 10 件になった（論文 5.3.3 節、5.4 節）。</span></li>
+    <li><span class="k">数か月かかる指標を数日で</span><span class="d">採用の確定は数か月後にしかわからないが、それを予測する PCH は数日でわかる。補正した PCH の t 値は採用の確定の t 値とよく合った。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>長期の目標が数か月後にしかわからないとき、実験を何か月も続けるわけにはいかない</h2>
+    <p>LinkedIn では、新しい機能をまず少数の利用者に出し、指標を確かめながら割合を上げていく。ページの表示速度や広告の登録率のように数時間から数日で効果が見える指標なら、この進め方でうまくいく。しかし有料会員の生涯価値（LTV）や、求人の市場で利用者が実際に職を得たかどうかは、結果がわかるまで数か月かかる。</p>
+    <p>実験を何か月も続ければよいという考えに対し、論文は 4 つの理由を挙げる。悪い機能なら会員の体験を長く損なう。実験の速度が落ちる。ほかの実験と干渉する機会が増える。実験の基盤の計算と、製品の管理の負担が増える。そこで、観測しやすい変数から長期の指標を予測する機械学習のモデルを作り、その予測値を代理指標（surrogate metric）として使う。問題は、代理指標がいったん決まると、その予測の誤差がほとんど考慮されず、真の指標と同じように A/B テストで比べられていることである。</p>
+  </section>
+
+  <section id="model">
+    <div class="kicker">問題設定</div>
+    <h2>代理指標で推定した効果は偏らないが、分散を予測の誤差のぶんだけ小さく見積もる</h2>
+    <p>\(2n\) 人のうち \(n\) 人を処置群 \(T\)、残りを対照群 \(C\) に無作為に分ける。利用者 \(i\) の長期の指標を \(Y_i\)、割り当てを \(W_i\) とすると、平均処置効果は \(\mu_Y = \frac{1}{n}\big[\sum_{i\in T} Y_i W_i - \sum_{i\in C} Y_i (1-W_i)\big]\) である（式 4。SUTVA を仮定する）。\(Y_i\) はすぐには観測できないので、観測できる変数 \(\mathbf{X}_i\) から予測した \(S_i = f(\mathbf{X}_i)\) を代理指標にする。</p>
+    <div class="eq">\[ Y_i = S_i + \epsilon_i = f(\mathbf{X}_i) + \epsilon_i, \qquad \mu_S = \frac{1}{n}\Big[\sum_{i\in T} S_i W_i - \sum_{i\in C} S_i (1-W_i)\Big] \]</div>
+    <p>誤差 \(\epsilon_i\) が独立に \(N(0,\sigma^2)\) に従い \(f(\mathbf{X}_i)\) と直交すると仮定すると、次が成り立つ（式 8、9）。</p>
+    <div class="eq">\[ E(\mu_Y) = E(\mu_S), \qquad \mathrm{Var}(\mu_Y) = \mathrm{Var}(\mu_S) + \frac{2}{n}\sigma^2 \]</div>
+    <p>代理指標による効果の推定は偏らないが、分散は真の指標の分散より小さく見える。予測の決定係数を \(R^2_{pred} = \mathrm{Var}(\mu_S)/\mathrm{Var}(\mu_Y)\) と定め、代理指標の p 値を \(p_S\)、長期の指標を観測できたときの p 値を \(p_Y\) とすると、その差は \(\delta_p = p_Y - p_S = 2\Phi(-|R_{pred}/CV_S|) - 2\Phi(-|1/CV_S|)\) になる（式 10。\(CV_S = \sqrt{\mathrm{Var}(\mu_S)}/\mu_S\)、\(\Phi\) は標準正規分布の分布関数）。</p>
+    <ul class="def">
+      <li><strong>数値の例</strong>：\(R^2_{pred} = 0.85\) のとき、代理指標で 0.05 の p 値は、長期の指標では 0.07 になる（論文 4.1 節）。予測力が低いほど差は広がる（論文 Figure 1）。</li>
+      <li><strong>シミュレーション</strong>：長期の指標を 3 つの変数の非線形の関数（式 11）とし、線形モデルの代理指標（\(R^2_{pred} = 0.951\)）を当てはめる。処置群と対照群で変数の分布をずらしつつ、長期の指標の平均は等しくなるようにした。10,000 回のシミュレーションのうち代理指標で有意になったのは 560 回で、有意水準 0.05 で期待される 500 回を大きく超えた。</li>
+    </ul>
+  </section>
+
+  <section id="method">
+    <div class="kicker">補正と指針</div>
+    <h2>予測の誤差を分散に足して検定し、失われた検出力は分散削減で取り戻す</h2>
+    <p>偽陽性を抑えるには、代理指標の予測の誤差の分散 \(\sigma^2\) を A/B テストの比較に入れる（4.3 節）。補正した t 値は次のとおり。</p>
+    <div class="eq">\[ t_Y = \frac{\mu_Y}{\sqrt{\mathrm{Var}(\mu_Y)}} \approx \frac{\mu_S}{\sqrt{\mathrm{Var}(\mu_S) + \frac{2}{n}\sigma^2}} \]</div>
+    <ul class="def">
+      <li><strong>誤差の見積もり</strong>（4.2 節）：予測モデルを直接使えるなら、予測の分散を出力するか、交差検証で見積もる。代理指標の値しか読めないなら、過去の代理指標と、あとで観測された長期の指標を比べるバックテストを繰り返して誤差を集める。</li>
+      <li><strong>検出力の低下</strong>：誤差が大きいほど検定の検出力は下がり、予測が役に立たない極端な場合は標本をいくら増やしても有意にならない。そのため分散削減の手法が重要になる。</li>
+    </ul>
+    <p>代理指標の選び方について、論文は実務の指針（3.2 節）と統計的な条件（3.3 節）を示す。</p>
+    <ul class="def">
+      <li><strong>予測力</strong>：偏りがなく（\(E(\epsilon_i)=0\)）、長期の指標との相関が 1 に近いこと。</li>
+      <li><strong>短期で動かせて測れること</strong>：長期の指標と同じくらい動かしにくい、または観測に時間がかかる指標では意味がない。過去の実験から動かしやすい指標を探せる。</li>
+      <li><strong>処置に合わせること</strong>：たとえばスマートフォンのアプリの機能なら、スマートフォンだけの指標のほうが予測力が高くなりうる。</li>
+      <li><strong>解釈しやすさと管理の手間</strong>：複雑なモデルの指標は、なぜ動いたのかがわからず信頼されにくい。モデルを学習し直したら過去の実験の結果も埋め直す必要があり、実験中のデータでモデルを学習すると実験とモデルが干渉して偏りが入る。</li>
+      <li><strong>統計的な代理指標の条件</strong>：Prentice の条件では、処置が代理指標を動かし、代理指標が長期の指標を動かし、代理指標を条件にすると処置と長期の指標が独立になる（\(P(Y=y\mid S, W) = P(Y=y\mid S)\)、式 7）。実際にはこれを厳密に満たす代理指標はないので、両辺が大きく離れていないことを確かめる。</li>
+    </ul>
+  </section>
+
+  <section id="results">
+    <div class="kicker">事例：LinkedIn の求人の市場</div>
+    <h2>採用の確定を予測する PCH は、補正すると有意な実験が 30 件から 2 件に減り、分散削減で 10 件になった</h2>
+    <p>LinkedIn の求人の市場の目標は 3 つある。求職者が合う求人を見つけやすくすること、求人を出した側に質のよい応募を届けること、そして各求人に十分な、しかし多すぎない応募が集まることである。最終目標の指標は採用の確定（confirmed hires、CH）で、LinkedIn の製品の助けで職を得た会員を数える。CH は新しい職をプロフィールに書いてもらって初めてわかるので、遅れが長い。以前は求人の閲覧数や応募数のようなファネルの入口の指標で判定していたが、これらは 1 つ目の目標にしか合わず、指標どうしが逆の方向に動くこともあった。</p>
+    <p>代理指標の PCH（predicted confirmed hire）は、応募ごとに採用の確定になる確率を予測する（式 12）。入力は職種の区分、応募の質の信号、応募の分布の信号（求職者が応募したあとにその求人が受けた応募の数、求職者がそれまでに出した応募の数など）と応募の月である。雇用者とのやりとりの信号を除けば遅れはなく、PCH の遅れは数日で済む。PCH は応募の量だけでなく、よい組み合わせ、早い応募、1 つの求人に応募が集まりすぎないことを評価する。</p>
+    <ul class="def">
+      <li><strong>予測力</strong>：応募ごとに PCH を等間隔の区間に分け、区間ごとの CH の平均を見ると、両者の関係の当てはめの傾きは 1.0157 だった（論文 Figure 3）。</li>
+      <li><strong>代理指標の条件</strong>：2019 年の第 1 四半期にファネルの入口の改善を狙った実験（数日から 2 週間）を使い、PCH をさかのぼって計算した。CH はおおむね 6 か月で観測できるので、両方がそろう。PCH の区間ごとに、処置群・対照群での CH の平均と全体の平均の比（式 15）を見ると、1 ちょうどではないが近く、条件は緩く満たされた（論文 Figure 4）。</li>
+      <li><strong>補正の効果</strong>：203 件の実験で、PCH と CH の t 値の間には \(R^2 = 0.69\) の強い線形の関係があった。PCH で有意になった実験では PCH の t 値が CH の t 値より極端に大きかった。予測の平均二乗誤差 \(\hat\sigma^2\) を検証データで見積もって分散に足すと（式 16、17）、補正した PCH の分散と t 値は CH のものとよく合い、とくに各群の標本が 100 万を超える実験でよく合った。</li>
+      <li><strong>分散削減</strong>：実験前の会員の行動を共変量に使う CUPED を適用し、そのあとで予測の誤差の補正をした。多くの実験で分散は 30〜50% 減った。有意になった 10 件では、PCH と CH の効果の向きがすべて一致した。</li>
+    </ul>
+    <div class="tblwrap">
+    <table class="tbl">
+      <thead><tr><th>PCH での比較の方法</th><th>有意になった実験の数</th></tr></thead>
+      <tbody>
+        <tr><td class="A">補正なし</td><td class="A">30</td></tr>
+        <tr><td class="B">予測の誤差で補正</td><td class="B">2</td></tr>
+        <tr><td class="B">CUPED のあとで予測の誤差で補正</td><td class="B">10</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="src">表1　203 件の実験のうち PCH で有意（有意水準 0.05）になった実験の数（論文 5.3.3 節、5.4 節の本文）。</p>
+    <p>PCH は LinkedIn の指標の基盤に載り、分散削減と予測の誤差の補正をしたうえで 2 標本の t 検定で比べる。成功の指標が 1 つに決まったことで、求人の市場の実験の判断が揃ったと論文は述べる。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">双方向市場の推薦の研究の中での位置づけ</div>
+    <h2>求人の市場で、長期の成果を予測した代理指標を A/B テストの判定に正しく使う方法を示した実務の論文</h2>
+    <ul class="def">
+      <li><strong>目的</strong>：推薦の方法そのものではなく、推薦などの変更を評価する A/B テストの判定。長期の目標（採用の確定）の代わりに、数日でわかる代理指標で判定するときの偽陽性を抑える。</li>
+      <li><strong>双方向市場との関係</strong>：PCH は応募の量だけでなく、1 つの求人に応募が集まりすぎないことも評価するように作られており、求職者と求人を出す側の両方の目標を 1 つの指標にまとめている。</li>
+      <li><strong>関連研究</strong>：長期の効果を代理指標で推定する研究として Athey ら（2016）の surrogate index を、オンライン実験の文献として Hohnhold ら（2015）などを引用する。分散削減には Deng ら（2013）の CUPED を使う。</li>
+      <li><strong>限界</strong>：予測の誤差は全員で等しく独立だと仮定する。代理指標の条件は緩くしか満たされない。実験の期間によって代理指標の予測力がどう変わるかは今後の課題としている。また式 4 は SUTVA（ほかの利用者の割り当てが自分の結果に影響しない）を仮定する。求人の市場では処置群と対照群の求職者が同じ求人に応募するので、この仮定は崩れうる。この点は Johari ら（2022）が二面市場の実験の偏りとして分析しているが、本論文は触れていない（解説者の注）。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@inproceedings{duan2021online,
+  title     = {Online Experimentation with Surrogate Metrics: Guidelines and a Case Study},
+  author    = {Duan, Weitao and Ba, Shan and Zhang, Chunzhe},
+  booktitle = {Proceedings of the 14th ACM International Conference on Web Search and Data Mining (WSDM '21)},
+  year      = {2021},
+  doi       = {10.1145/3437963.3441737}
+}</pre>
+    </div>
+    <p class="src">ページの数式と数値は arXiv 版（2106.01421v1）による。arXiv 版の本文には会議名の記載がなく、WSDM 2021 と DOI は文献リストの書誌によるもので、出版社のページでは確認できていない（ページ番号も未確認）。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>
+

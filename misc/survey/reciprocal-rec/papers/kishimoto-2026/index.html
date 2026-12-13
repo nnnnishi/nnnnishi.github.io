@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kishimoto ら（2026）：マッチ数でも公平性でもなく、両側の利用者の継続を最大にする推薦（論文解説）</title>
+<meta name="description" content="Beyond Match Maximization and Fairness: Retention-Optimized Two-Sided Matching（ICLR 2026）の非公式の解説。累積マッチ数に対する利用者ごとの継続確率を学習し、推薦を受ける側と推薦される側の継続確率の増分の和が大きくなるように順位を決める MRet を紹介する。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = match maximisation (Max Match) and fairness (FairCo), and the users who leave under them
+            --b (blue)   = MRet: retention gains of both sides and its results
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+html[data-lang="en"] .lead { line-height: 1.45; letter-spacing: -0.005em; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-en); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+html[data-lang="ja"] .tb { font-family: var(--font-ja); }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.5rem/1.15 var(--font-en); letter-spacing: -0.02em; }
+html[data-lang="ja"] .points .k { font-family: var(--font-ja); font-size: 1.3rem; letter-spacing: 0; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+html[data-lang="ja"] .kicker { letter-spacing: 0.08em; }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 30ch; }
+html[data-lang="en"] h2 { line-height: 1.2; letter-spacing: -0.018em; }
+html[data-lang="ja"] h2 { max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.75rem; }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- interactive figure (optional; markup in the example page) ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: minmax(14rem, 18rem) 1fr; gap: 1.6rem; background: var(--paper); }
+.ctrl { display: flex; flex-direction: column; gap: 1.1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl .mix { height: 10px; border-radius: 999px; overflow: hidden; display: flex; background: var(--a); }
+.ctrl .mix i { display: block; background: var(--b); height: 100%; }
+.ctrl .legend { display: flex; justify-content: space-between; font-size: 0.82rem; color: var(--muted); }
+.grid { display: grid; grid-template-columns: auto 1fr 1fr; gap: 0.5rem 0.75rem; align-items: stretch; font-size: 0.92rem; }
+.grid .h { font-weight: 600; color: var(--muted); font-size: 0.82rem; align-self: end; }
+.cell { border: 1px solid var(--hair); border-radius: 10px; padding: 0.65rem 0.75rem; display: flex; flex-direction: column; gap: 0.4rem; }
+.cell .bar { height: 8px; background: var(--panel); border-radius: 999px; overflow: hidden; display: flex; }
+.cell .bar i { display: block; height: 100%; }
+.cell .bar i.fa { background: var(--a); } .cell .bar i.fb { background: var(--b); }
+.cell .nums { display: flex; justify-content: space-between; font: 500 0.85rem var(--font-mono); gap: 0.5rem; }
+.cell.bad { border-color: var(--a); background: var(--a-soft); }
+.rowlab { display: flex; flex-direction: column; justify-content: center; font-weight: 600; font-size: 0.88rem; line-height: 1.35; }
+.rowlab small { font-weight: 400; color: var(--muted); }
+.note { font-size: 0.88rem; color: var(--muted); grid-column: 1 / -1; line-height: 1.6; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+.points .k .katex { font-size: 1.1em; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  .lab { grid-template-columns: 1fr; padding: 1rem; }
+  .cell .nums { flex-direction: column; gap: 0; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.4rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { max-width: var(--prose); overflow-x: auto; }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← 双方向市場の推薦 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">ICLR · 2026</div>
+  <h1>Beyond Match Maximization and Fairness: Retention-Optimized Two-Sided Matching</h1>
+  <p class="subtitle">マッチ数の最大化と公平性を超えて：利用者の継続を最適化する双方向マッチング</p>
+
+  <ul class="authors">
+    <li><b>Ren Kishimoto</b><span>Institute of Science Tokyo</span></li>
+    <li><b>Rikiya Takehi</b><span>Waseda University</span></li>
+    <li><b>Koichi Tanaka</b><span>Keio University</span></li>
+    <li><b>Masahiro Nomura</b><span>Institute of Science Tokyo</span></li>
+    <li><b>Riku Togashi</b><span>CyberAgent</span></li>
+    <li><b>Yoji Tomita</b><span>CyberAgent</span></li>
+    <li><b>Yuta Saito</b><span>Hanjuku-kaso Co., Ltd.</span></li>
+  </ul>
+
+  <p class="lead">オンラインデートや求人のサービスで<span class="A">マッチ数の最大化</span>を目指すと、人気の利用者にマッチが集まり、マッチの少ない利用者がやめていく。公平性の目的で露出をならしても、継続に効くとは限らない。Kishimoto らは、累積マッチ数に対する利用者ごとの継続確率を学習し、推薦を受ける側と推薦される側の<span class="B">継続確率の増分の和</span>が大きくなるように順位を決める MRet を提案した。合成データでは、マッチ数は Max Match の約 7 割にとどまる一方で、継続率は比べたどの方法より高かった。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://arxiv.org/abs/2602.15752">arXiv</a>
+    <a class="btn" href="https://github.com/kishi6/ICLR2026_MRet">コード</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。マッチ数を最大化すると人気の利用者にマッチが集まりマッチの少ない利用者がやめること、継続確率がマッチ数の凹関数であること、推薦を受ける側と推薦される側の継続確率の増分の和で相手を選ぶこと、公平性の方法と MRet のマッチの配り方の違い、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">目的は両側の利用者の継続</span><span class="d">マッチ数でも、公理として決めた公平性でもなく、推薦を受ける利用者と推薦される利用者の継続確率の増分の和を最大にする問題を定める。</span></li>
+    <li><span class="k">得点で並べ替えるだけ</span><span class="d">そのままでは NP 困難な問題を、継続確率がマッチ数の凹関数だという仮定のもとで下界に置き換え、候補ごとの得点の並べ替え（\(O(N\log N)\)）で解く。</span></li>
+    <li><span class="k">マッチ数は約 7 割、継続率は最高</span><span class="d">合成データで、MRet は Max Match の約 70% のマッチ数で、Max Match・Uniform・FairCo より高い継続率になった（論文 4.1 節、Figure 3）。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>マッチ数を最大にすると、マッチの少ない利用者がやめていく</h2>
+    <p>オンラインデートや求人の推薦の多くは、両側の利用者のマッチ数を最大にすることを目指す。そうすると人気の利用者ばかりが推薦に出て、多くの利用者はほとんどマッチしない。論文は日本の大規模なオンラインデートサービスのデータで、2025 年 2 月にログインした利用者について、2 月のマッチ数ごとに翌月（3 月）もログインした割合を示した（論文 Figure 1、付録 B）。マッチの少ない利用者ほど翌月に来なくなりやすく、とくに最初の数件のマッチが継続を大きく左右する。月額課金が中心のサービスでは、利用者の継続（リテンション）がそのまま収益になる。</p>
+    <p>マッチの偏りを抑えるために公平性の目的を使う方法もある。代表は露出の公平性で、利用者が見込みの効用に比例した露出を受けるようにする。しかし著者らは、露出が公平になったからといって利用者がサービスに残るわけではないと指摘する。公平性が継続に効くのは、人気の利用者ほど多くのマッチを必要とし、人気のない利用者は少なくてよいという関係がたまたま成り立つときだけで、満足する水準は人気と関係なく人によって違う。そこで論文は、継続そのものを推薦の目的にする。</p>
+  </section>
+
+  <section id="model">
+    <div class="kicker">問題設定</div>
+    <h2>利用者が 1 人ずつ訪れ、反対側の利用者から K 人の推薦を受ける。目的は両側の継続確率の増分の和</h2>
+    <p>市場の両側の利用者の集合を \(\mathcal{X}\) と \(\mathcal{Y}\)（オンラインデートなら男性と女性）とする。各時点 \(\tau\) に、どちらかの側から利用者が 1 人訪れる（訪れる分布は未知）。システムは反対側の利用者から \(K\) 人の順位 \(\sigma_\tau = [\sigma_{\tau,1}, \dots, \sigma_{\tau,K}]\) を作る（式 1）。訪れた利用者は、すでに自分に「いいね」を送った利用者と、新しい上位 \(K\) 人の推薦を見て、それぞれに「いいね」か見送りを選ぶ。</p>
+    <ul class="def">
+      <li><strong>マッチ確率</strong>：\(r(x,y)\in[0,1]\) は \(x\) と \(y\) が互いに「いいね」を送ってマッチする確率で、与えられている（または前段で推定済み）とする。論文の焦点は継続で、マッチ確率の推定は扱わない。</li>
+      <li><strong>見られやすさ</strong>：順位 \(k\) の重みを \(1 = \alpha_1 \ge \alpha_2 \ge \dots \ge \alpha_K \ge 0\) とし、時点 \(\tau\) の受け手 \(x\) の期待マッチ数を \(m_\tau(x) = \sum_k \alpha_k\, r(x, \sigma_{\tau,k})\) とする（式 2）。\(m_{1:\tau}(x)\) は時点 \(\tau\) の前までの累積マッチ数（式 8）。</li>
+      <li><strong>継続確率</strong>：\(f(x,m)\) は、マッチ数が \(m\) のときに利用者 \(x\) がサービスに残る確率。利用者の属性と履歴を使って回帰で推定する。時点 \(\tau\) の終わりに、利用者は確率 \(f(x,\ m_{1:\tau}(x) + m_\tau(x))\) で残り、残らなければ戻ってこない。</li>
+    </ul>
+    <p>比べる方法は 2 つある。Max Match は \(r(x,y)\) の大きい順に並べる（式 3）。FairCo（Morik ら 2020）は動的な学習によるランキング（dynamic LTR）の方法で、これまでの露出が効用に比べて足りない候補ほど \(r(x,y) + \lambda\, \mathrm{err}_\tau(y)\) の補正項で順位を上げる（式 4〜7）。</p>
+    <p>論文が提案する最適な順位は、受け手 \(x\) の継続確率の増分と、推薦される \(K\) 人それぞれの継続確率の増分の和を最大にする順位である（式 9）。</p>
+    <div class="eq">\[ \sigma^*_\tau = \arg\max_{\sigma_\tau}\; \underbrace{f\Big(x,\, m_{1:\tau}(x) + \sum_{k=1}^{K}\alpha_k\, r(x,\sigma_{\tau,k})\Big) - f\big(x, m_{1:\tau}(x)\big)}_{\text{受け手の増分}} \;+\; \sum_{k=1}^{K}\underbrace{\Big[f\big(\sigma_{\tau,k},\, m_{1:\tau}(\sigma_{\tau,k}) + \alpha_k\, r(\sigma_{\tau,k}, x)\big) - f\big(\sigma_{\tau,k}, m_{1:\tau}(\sigma_{\tau,k})\big)\Big]}_{\text{推薦される利用者の増分}} \]</div>
+    <p>論文の Figure 2 は、上位 1 人を選ぶ小さな例で、受け手だけ・候補だけの増分で選ぶと最良にならないことを示す。下の表は同じ趣旨で解説者が置いた例である。</p>
+    <div class="tblwrap">
+    <table class="tbl">
+      <thead><tr><th>候補</th><th>受け手の増分</th><th>候補の増分</th><th>和</th></tr></thead>
+      <tbody>
+        <tr><td>A（候補の側の増分が大きい）</td><td>10</td><td>40</td><td>50</td></tr>
+        <tr><td>B（受け手の側の増分が大きい）</td><td>45</td><td>5</td><td>50</td></tr>
+        <tr><td class="B">C</td><td>30</td><td>30</td><td class="B">60</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="src">表1　継続確率の増分（ポイント）の例。数値は解説者が置いたもので、論文の値ではない。</p>
+    <p>式 9 をそのまま解くのは NP 困難だと論文は述べる。</p>
+  </section>
+
+  <section id="method">
+    <div class="kicker">手法</div>
+    <h2>継続確率がマッチ数の凹関数なら、候補ごとの得点で並べるだけで式 9 の下界を最大にできる</h2>
+    <p>MRet（Matching for Retention）は次の仮定を置く。</p>
+    <ul class="def">
+      <li><strong>仮定 1（凹性）</strong>：どの利用者についても \(f(x,\cdot)\) はマッチ数 \(m\ge 0\) の凹関数である。マッチが増えるほど継続確率の伸びは鈍る。1 件目のマッチは 10 件目のマッチより継続確率を大きく上げる。著者らは、Figure 1 の実データにもこの形が見えるとする。</li>
+      <li><strong>補題 1（受け手の側）</strong>：\(A=\sum_j \alpha_j\) とおくと、イェンセンの不等式から \(f\big(x,\ m_{1:\tau}(x) + \sum_k \alpha_k\, r(x, \sigma_{\tau,k})\big) \ \ge\ \sum_k \frac{\alpha_k}{A}\, f\big(x,\ m_{1:\tau}(x) + A\, r(x, \sigma_{\tau,k})\big)\)。受け手の増分が候補ごとの和に分かれる。</li>
+      <li><strong>補題 2（推薦される側）</strong>：\(\alpha_{\max}=\max_k\alpha_k\) とおくと、凹性から、順位 \(k\) に置かれた候補の増分は、\(\alpha_{\max}\) で置いたときの増分の \(\alpha_k/\alpha_{\max}\) 倍以上になる。</li>
+    </ul>
+    <p>2 つの補題を使うと、式 9 は \(\max_{\sigma_\tau}\sum_k \alpha_k\,\mathrm{Score}(\sigma_{\tau,k})\) の形の下界になる（式 12、付録 C.3）。候補 \(y\) の得点は次のとおり（式 13）。</p>
+    <div class="eq">\[ \mathrm{Score}(y) = \frac{1}{A}\, f\big(x,\, m_{1:\tau}(x) + A\, r(x,y)\big) + \frac{1}{\alpha_{\max}}\Big[f\big(y,\, m_{1:\tau}(y) + \alpha_{\max}\, r(x,y)\big) - f\big(y, m_{1:\tau}(y)\big)\Big] \]</div>
+    <ul class="def">
+      <li><strong>順位の決め方</strong>：並べ替え不等式により、得点の高い候補を重み \(\alpha_k\) の大きい位置に置くと下界が最大になる。MRet の順位は \(\arg\mathrm{sort}_y\,\mathrm{Score}(y)\) である（式 14）。関数の評価を定数時間とみなせば \(O(N\log N)\) で計算できる。</li>
+      <li><strong>動的に変わる</strong>：累積マッチ数 \(m_{1:\tau}\) は時点ごとに更新されるので、すでに十分マッチした利用者の得点は下がり、マッチが足りない利用者の得点は上がる。</li>
+      <li><strong>継続確率の推定</strong>：\(f\) は、利用者の特徴・マッチ数・継続したかどうかの組のデータから XGBoost の回帰で推定する（\(\hat f\)）。論文は推定のときに凹性を課すとは書いていない。</li>
+    </ul>
+  </section>
+
+  <section id="results">
+    <div class="kicker">実験の結果</div>
+    <h2>合成データでも実データにもとづくシミュレーションでも、MRet の継続率が最も高かった</h2>
+    <p>比べたのは Max Match、無作為に並べる Uniform、FairCo（\(\lambda=100\)）、MRet、真の \(f\) を使う上限としての MRet (best) である。Tomita と Yokoyama（2024）の公平な相互推薦は、動的な設定では二重確率行列の計算に指数時間がかかるため比べられないと論文は述べる。評価は利用者 1 人あたりの累積マッチ数と、最後まで残った利用者の割合（継続率）である。論文は結果を図で示し、数値の表はない。以下では本文に書かれた傾向を紹介する。</p>
+    <div class="tblwrap">
+    <table class="tbl">
+      <thead><tr><th>設定</th><th>合成データ</th><th>実データ</th></tr></thead>
+      <tbody>
+        <tr><td>利用者数 \(|\mathcal{X}|, |\mathcal{Y}|\)</td><td>1,000, 1,000</td><td>1,000, 1,000</td></tr>
+        <tr><td>推薦の長さ \(K\)、重み \(\alpha_k\)</td><td>5, \(1/k\)</td><td>5, \(1/k\)</td></tr>
+        <tr><td>時点の数 \(T\)</td><td>2,000</td><td>3,000</td></tr>
+        <tr><td>\(\hat f\) の学習データ数 \(n\)</td><td>5,000</td><td>5,000</td></tr>
+        <tr><td>訪れる側の割合 \(\rho\)</td><td>0.5</td><td>0.5</td></tr>
+        <tr><td>繰り返し</td><td>10 回の平均</td><td>10 回の平均</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="src">表2　既定の実験設定（論文 4.1 節、付録 E）。合成データの人気の偏りは \(\kappa=0.5\)。</p>
+    <p><strong>合成データ</strong>：利用者の特徴は 10 次元の標準正規分布から引く。マッチ確率は特徴のコサイン類似度と人気の積を混ぜた \(r = (1-\kappa)\, r_{\text{base}} + \kappa\, \mathrm{pop}_x\, \mathrm{pop}_y\) とし、\(\kappa\) で人気の偏りの強さを変える。継続確率は、利用者ごとの「満足するマッチ数」\(b_x\) まで 2 次関数で上がり、その先はほぼ横ばいになる関数にした（式 15）。各時点で推薦のあと、すべての利用者が 0.2% の確率で継続の判定を受け、継続しなければ市場から抜ける。</p>
+    <ul class="def">
+      <li><strong>時間とともに（Figure 3）</strong>：マッチ数は Max Match が大差で最も多く、Uniform が最も少ない。それでも 2 つの継続率はほぼ同じだった。マッチ数を増やすだけでは離脱は減らない。MRet は Max Match の約 70% のマッチ数で、どの比較手法より継続率が高かった。MRet (best) には届かない。</li>
+      <li><strong>人気の偏り（Figure 4）</strong>：偏りが強いほど Max Match のマッチ数は増えるが、人気の利用者にさらにマッチが集まり継続率は大きく下がる。FairCo は偏った設定では人気の利用者に多くのマッチを配ってしまい、Uniform と同程度になった。MRet は偏りが強いときにとくに継続率の低下を防いだ。</li>
+      <li><strong>FairCo が負ける理由（Figure 5）</strong>：残った利用者の累積マッチ数の分布は FairCo と MRet (best) で似ている。しかし「実際のマッチ数 − 満足するマッチ数 \(b\)」の分布を見ると、FairCo は 0 の両側に正規分布のように広がり、MRet はほとんどが 0 以上になる。MRet は利用者ごとに必要な数だけマッチを配っている。</li>
+      <li><strong>付録 D</strong>：FairCo の \(\lambda\) を変えると継続率は \(\lambda=0.1\) で最も高いが、MRet には届かない。マッチ確率に雑音を加えても、人気が時間とともに変わっても、FairCo を露出の均等に変えても、MRet が最も高い継続率だった。全探索で式 9 を直接解く Optimal と小さな設定（各側 20 人、\(K=3\)、\(T=50\)）で比べると、マッチ数も継続率もほぼ同じだった。</li>
+    </ul>
+    <p><strong>実データにもとづくシミュレーション</strong>：登録者が数百万人の日本のオンラインデートサービスで、やりとりの多い男女 1,000 人ずつを選び、マッチしたかどうかの行列を作って、観測のない組を ALS で補った。継続は「2025 年 2 月にログインした利用者が 3 月にもログインしたか」と定め、別の 60,000 件のデータで、利用者を男女別に k-means で 5 つに分け、群とマッチ数ごとの平均の継続率を真の \(f\) とした。手順は合成データと同じシミュレーションである。マッチがまれな疎なデータでは、FairCo と Uniform の継続率は大きく下がり、Max Match は比較的よかった。MRet の継続率が最も高かった（Figure 6）。この実データの \(f\) は凹とは限らないが、MRet はよく働いたと論文は述べる。付録 E では、学習データが \(n=2{,}000\) と少なくても MRet は Max Match と同程度以上で、\(n=16{,}000\) で MRet (best) に近づいた。片側だけが推薦を受ける設定（\(\rho=0\) または 1）や、各側 5,000 人の設定でも MRet が最もよかった。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">双方向市場の推薦の研究の中での位置づけ</div>
+    <h2>双方向市場の推薦の目的を、マッチ数や公平性から両側の利用者の継続に置き換えた</h2>
+    <ul class="def">
+      <li><strong>目的</strong>：推薦を受ける側と推薦される側の両方の継続確率の増分の和。公平性は継続の代わりの経験則にすぎないという立場をとる。</li>
+      <li><strong>解き方</strong>：FairCo（Morik ら 2020）の動的な学習によるランキングの枠組みを双方向のマッチングに広げ、継続確率の凹性から作った下界を、候補ごとの得点の並べ替えで最大化する。</li>
+      <li><strong>先行研究との違い</strong>：<a href="../su-2022/">Su ら（2022）</a>、<a href="../tomita-2023/">Tomita ら（2023）</a>、<a href="../fair-reciprocal/">Tomita と Yokoyama（2024）</a>は、全員の推薦を二重確率行列で表して同時に最適化する。論文は、この定式化は利用者が増えると計算が重くなるとし、利用者が順に訪れる動的な設定で計算量を抑える。<a href="../ope-matching/">Hayashi ら（2025）</a>はマッチ数の最大化を目指す相互推薦の例として引用される。</li>
+      <li><strong>長期のエンゲージメントの研究</strong>：再訪や契約の継続を最適化する研究として、Wu ら（2017）、Zou ら（2019）、McDonald ら（2023）、Hohnhold ら（2015）などを関連研究に挙げる。これらは片側の推薦で、本論文は継続を双方向市場の両側について扱う点が違う。</li>
+      <li><strong>限界</strong>（付録 A）：マッチ確率は与えられていると仮定し、その推定を組み込むのは今後の課題とする。継続確率はオフラインのデータで学習し、オンラインで更新して探索と活用を調整することは扱わない。両側を同じ重みで扱うが、実際のサービスでは課金する側を重く見たい場合がある。また実データの実験は、実データから作った \(r\) と \(f\) を使うシミュレーションで、オンラインの A/B テストではない（解説者の注）。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@inproceedings{kishimoto2026beyond,
+  title     = {Beyond Match Maximization and Fairness: Retention-Optimized Two-Sided Matching},
+  author    = {Kishimoto, Ren and Takehi, Rikiya and Tanaka, Koichi and Nomura, Masahiro and Togashi, Riku and Tomita, Yoji and Saito, Yuta},
+  booktitle = {International Conference on Learning Representations (ICLR)},
+  year      = {2026}
+}</pre>
+    </div>
+    <p class="src">ページの数式と数値は arXiv 版（2602.15752v3、2026 年 5 月 19 日）による。ICLR 2026 での採録は arXiv 版の各ページの見出し（Published as a conference paper at ICLR 2026）で確認した。著者の所属は v3 の表記による（Saito の所属は v1 では Cornell University）。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>
+

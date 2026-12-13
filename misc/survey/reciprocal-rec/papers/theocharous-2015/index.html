@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Theocharous ら（2015）：広告の推薦で目先のクリック率ではなく生涯価値を最適化する（論文解説）</title>
+<meta name="description" content="Personalized Ad Recommendation Systems for Life-Time Value Optimization with Guarantees（IJCAI 2015）の非公式の解説。訪問ごとのクリック率ではなく利用者 1 人あたりのクリック数（生涯価値）を強化学習で最大化し、運用前に過去のデータから性能の下界を統計的な保証つきで求める方法を紹介する。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = myopic recommendation: the greedy random-forest policy and the click-through rate (CTR) it optimises
+            --b (blue)   = life-time value (LTV) optimisation: fitted Q-iteration, LTV, and the high-confidence lower bounds
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+html[data-lang="en"] .lead { line-height: 1.45; letter-spacing: -0.005em; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-en); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+html[data-lang="ja"] .tb { font-family: var(--font-ja); }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.5rem/1.15 var(--font-en); letter-spacing: -0.02em; }
+html[data-lang="ja"] .points .k { font-family: var(--font-ja); font-size: 1.3rem; letter-spacing: 0; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+html[data-lang="ja"] .kicker { letter-spacing: 0.08em; }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 30ch; }
+html[data-lang="en"] h2 { line-height: 1.2; letter-spacing: -0.018em; }
+html[data-lang="ja"] h2 { max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.75rem; }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- interactive figure (optional; markup in the example page) ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: minmax(14rem, 18rem) 1fr; gap: 1.6rem; background: var(--paper); }
+.ctrl { display: flex; flex-direction: column; gap: 1.1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl .mix { height: 10px; border-radius: 999px; overflow: hidden; display: flex; background: var(--a); }
+.ctrl .mix i { display: block; background: var(--b); height: 100%; }
+.ctrl .legend { display: flex; justify-content: space-between; font-size: 0.82rem; color: var(--muted); }
+.grid { display: grid; grid-template-columns: auto 1fr 1fr; gap: 0.5rem 0.75rem; align-items: stretch; font-size: 0.92rem; }
+.grid .h { font-weight: 600; color: var(--muted); font-size: 0.82rem; align-self: end; }
+.cell { border: 1px solid var(--hair); border-radius: 10px; padding: 0.65rem 0.75rem; display: flex; flex-direction: column; gap: 0.4rem; }
+.cell .bar { height: 8px; background: var(--panel); border-radius: 999px; overflow: hidden; display: flex; }
+.cell .bar i { display: block; height: 100%; }
+.cell .bar i.fa { background: var(--a); } .cell .bar i.fb { background: var(--b); }
+.cell .nums { display: flex; justify-content: space-between; font: 500 0.85rem var(--font-mono); gap: 0.5rem; }
+.cell.bad { border-color: var(--a); background: var(--a-soft); }
+.rowlab { display: flex; flex-direction: column; justify-content: center; font-weight: 600; font-size: 0.88rem; line-height: 1.35; }
+.rowlab small { font-weight: 400; color: var(--muted); }
+.note { font-size: 0.88rem; color: var(--muted); grid-column: 1 / -1; line-height: 1.6; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+.points .k .katex { font-size: 1.1em; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  .lab { grid-template-columns: 1fr; padding: 1rem; }
+  .cell .nums { flex-direction: column; gap: 0; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.4rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { max-width: var(--prose); overflow-x: auto; }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← 双方向市場の推薦 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">IJCAI · 2015</div>
+  <h1>Personalized Ad Recommendation Systems for Life-Time Value Optimization with Guarantees</h1>
+  <p class="subtitle">生涯価値を保証つきで最適化する個人化広告の推薦</p>
+
+  <ul class="authors">
+    <li><b>Georgios Theocharous</b><span>Adobe Research</span></li>
+    <li><b>Philip S. Thomas</b><span>UMass Amherst, Adobe Research</span></li>
+    <li><b>Mohammad Ghavamzadeh</b><span>Adobe Research, INRIA</span></li>
+  </ul>
+
+  <p class="lead">Web サイトの広告の推薦は、訪問のたびに<span class="A">いちばんクリックされそうな広告を出す</span>のがふつうだった。利用者が何度もサイトに戻ってくるなら、見るべきは訪問 1 回あたりのクリック率ではなく、利用者 1 人あたりのクリック数（生涯価値）である。Theocharous らは<span class="B">強化学習で生涯価値を最大化する方策</span>を作り、運用する前に、過去のデータだけから新しい方策の性能の下界を統計的な保証つきで求めた。銀行の広告キャンペーンの実データ 2 つで、クリック率では貪欲な方策が、生涯価値では提案の方策が最もよかった。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://www.ijcai.org/Abstract/15/257">IJCAI</a>
+    <a class="btn" href="https://ijcai.org/proceedings/2015/0257.pdf">PDF</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。利用者が戻ってこない方策と戻ってくる方策の訪問とクリックの様子、2 つの方策のクリック率と生涯価値の比較、過去のデータから重要度重みで新しい方策の性能を見積もり下界を出す様子、検証データの下界で強化学習の反復を選ぶ様子、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">クリック率 0.35 でも生涯価値 1.5</span><span class="d">論文 Figure 1 の例。利用者が戻ってこない方策はクリック率も生涯価値も 0.5。利用者が何度も戻る方策はクリック率 6/17 ≈ 0.35 と低いが、生涯価値は 6/4 = 1.5 になる。</span></li>
+    <li><span class="k">運用前に性能の下界を出す</span><span class="d">過去のデータを重要度重みで新しい方策の側に引き直し、確率 \(1-\delta\) で真の性能がそれを下回らない値（下界）を求める（high confidence off-policy evaluation）。</span></li>
+    <li><span class="k">下界で強化学習の反復を選ぶ</span><span class="d">fitted Q-iteration（FQI）は反復しても単調によくなるとは限らない。各反復で検証データの下界を計算し、それが最も高い反復の方策を残す。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>訪問のたびにクリックされやすい広告を出す方法は、利用者が戻ってくる効果を見ていない</h2>
+    <p>当時使われていた個人化広告の推薦（論文の言葉では PAR）の多くは、教師あり学習や文脈つきバンディット（その時点の状況を見て腕を選び、すぐの報酬で学ぶ方法）だった。これらは訪問 1 回ごとを別々の訪問者として扱い、その訪問でのクリックだけを最大化する。論文は、戻ってくる利用者が増えるほど、推薦が将来の訪問とクリックに与える影響を考える強化学習のほうが合うと主張する。</p>
+    <p>実際に使うには 2 つの壁がある。大規模な問題で生涯価値の高い方策を計算すること、そして新しい方策を運用する前に、過去のデータだけからその性能を評価することである。新しい方策がいまの方策より悪いかもしれないままでは、企業は運用に踏み切れない。論文は後者に、統計的な保証のあるオフ方策評価（別の方策で集めたデータで方策を評価すること）で答える。</p>
+  </section>
+
+  <section id="model">
+    <div class="kicker">問題設定</div>
+    <h2>訪問を状態、広告を行動、クリックを報酬とするマルコフ決定過程で、利用者 1 人あたりのクリック数を最大化する</h2>
+    <p>利用者の訪問をマルコフ決定過程で表す。</p>
+    <ul class="def">
+      <li><strong>状態</strong>：訪問の特徴量のベクトル。過去に見せた広告の回数、前の訪問からの時間、過去のクリック数、訪問の回数、位置、曜日と時刻、OS、興味、属性などである（論文 Table 1）。</li>
+      <li><strong>行動と報酬</strong>：行動は見せる広告（論文では offer）。報酬は利用者がクリックすれば 1、しなければ 0。</li>
+      <li><strong>軌跡</strong>：1 人の利用者の最大 \(T\) 回の訪問の記録が 1 本の軌跡 \(\tau\) になる。リターンは割引した報酬の和 \(R(\tau) = \sum_{t=1}^{T} \gamma^{t-1} r_t\) で、目的は \(\rho(\pi) = \mathbb{E}[R(\tau) \mid \pi]\)、つまり利用者 1 人あたりの期待クリック数の最大化である。</li>
+    </ul>
+    <p>論文は 2 つの指標を区別する（どちらも 100 倍して表す）。</p>
+    <div class="eq">\[ \mathrm{CTR} = \frac{\text{クリックの総数}}{\text{訪問の総数}} \times 100, \qquad \mathrm{LTV} = \frac{\text{クリックの総数}}{\text{訪問者の総数}} \times 100 \]</div>
+    <p>クリック率（CTR）は、利用者が何度も訪れるときに方策の良し悪しを取り違える。利用者の訪問を長く続けさせる方策は、1 人あたりのクリックが多くても、訪問が増えるぶんクリック率は下がりうる。論文 Figure 1 の例を表にした。</p>
+    <div class="tblwrap">
+    <table class="tbl">
+      <thead><tr><th>方策</th><th>利用者</th><th>クリック率</th><th>生涯価値</th></tr></thead>
+      <tbody>
+        <tr><td class="A">方策 1（貪欲、利用者は戻らない）</td><td>1 回ずつ訪問</td><td class="A">0.5</td><td>0.5</td></tr>
+        <tr><td class="B">方策 2（利用者が戻ってくる）</td><td>4 人、17 訪問、6 クリック</td><td>6/17 ≈ 0.35</td><td class="B">6/4 = 1.5</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="src">表1　論文 Figure 1 の例。方策 1 の人数と訪問数は図の数値からは決まらないので書いていない（クリック率と生涯価値が等しいことから、各利用者は 1 回ずつ訪れている）。</p>
+  </section>
+
+  <section id="method">
+    <div class="kicker">手法</div>
+    <h2>過去のデータを重要度重みで引き直して性能の下界を出し、その下界で強化学習の方策を選ぶ</h2>
+    <p><strong>オフ方策評価。</strong>過去の方策 \(\pi_i\) で集めた軌跡 \(\tau_i\) から、評価したい方策 \(\pi_e\) のリターンを重要度重み（2 つの方策が同じ行動を選ぶ確率の比）で推定する。軌跡全体の重みを掛ける推定（式 1）は不偏だが分散が大きいので、実験の多くでは時点ごとに重みを掛ける推定（式 2）を使う。</p>
+    <div class="eq">\[ \hat\rho(\pi_e \mid \tau_i, \pi_i) = \sum_{t=1}^{T} \gamma^{t-1} r_t \prod_{j=1}^{t} \frac{\pi_e(a_j \mid s_j)}{\pi_i(a_j \mid s_j)} \]</div>
+    <p><strong>性能の下界。</strong>軌跡ごとの推定値 \(X_1, \dots, X_n\) から、確率 \(1-\delta\) で真の性能を下回らない値を出す。論文は 3 つの方法を比べる。</p>
+    <ul class="def">
+      <li><strong>集中不等式（CI）</strong>：Thomas らの先行研究（2015a）の不等式で、近似の仮定がない本当の下界になる。論文はこれを「安全」と呼ぶ。</li>
+      <li><strong>Student の t 検定（TT）</strong>：中心極限定理で推定値の平均が正規分布に近いとみなす。\(\hat X\) を平均、\(\sigma\) を標本標準偏差として \(\rho^{TT}_-(X, \delta) = \hat X - \frac{\sigma}{\sqrt n}\, t_{1-\delta,\,n-1}\)。CI より狭いが仮定に頼るので「半ば安全」とされる。</li>
+      <li><strong>BCa ブートストラップ</strong>：再標本化で推定値の分布を見積もる。これも仮定に頼るので半ば安全とされる。</li>
+    </ul>
+    <p><strong>2 つの方策の作り方。</strong></p>
+    <ul class="def">
+      <li><span class="A">貪欲な方策（GreedyOptimization）</span>：広告ごとにランダムフォレストで即時の報酬（クリック）を予測し、\(\epsilon\)-greedy（確率 \(\epsilon\) で無作為に広告を選ぶ）で行動する。特徴量は選択して 20% に絞った。</li>
+      <li><span class="B">生涯価値の方策（LTVOptimization）</span>：ランダムフォレストを関数近似に使う FQI で行動価値 \(Q\) を学ぶ。目標値は \(y = r_t + \gamma \max_a Q_a(x_{t+1})\) で、方策は \(Q\) に対する \(\epsilon\)-greedy。FQI は反復で単調によくなるとは限らないので、各反復で検証データの重要度重みつきリターンから下界を計算し、それまでで最も高い反復の \(Q\) を残す（論文 Algorithm 2）。再訪は訪問の約 5% しかないため、特徴量の選択は貪欲な方策よりさらに強くした。</li>
+    </ul>
+  </section>
+
+  <section id="results">
+    <div class="kicker">実験の結果</div>
+    <h2>銀行の広告の実データ 2 つで、クリック率では貪欲な方策が、生涯価値では提案の方策が最もよかった</h2>
+    <p>データは銀行業界の 2 つの広告キャンペーンのものである（銀行の名前は書かれていない）。利用者は無作為に広告を出す方策と、ターゲティングする方策に振り分けられている。ターゲティングの方策のデータで学習し、無作為な方策のデータを検証用とテスト用に分けた。下界は、無作為な方策を過去の方策として、時点ごとの重要度重みで計算した。実験ではすべて \(\gamma = 0.9\)、\(\epsilon = 0.1\) とした。</p>
+    <div class="tblwrap">
+    <table class="tbl">
+      <thead><tr><th>データ</th><th>広告の数</th><th>やりとりの数</th><th>うち無作為な方策</th></tr></thead>
+      <tbody>
+        <tr><td>データ 1（1 か月のキャンペーン）</td><td>7</td><td>約 200,000</td><td>約 20,000</td></tr>
+        <tr><td>データ 2（別の銀行）</td><td>12</td><td>約 4,000,000</td><td>約 250,000</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="src">表2　実験のデータ（論文 6 節の本文から）。</p>
+    <ul class="def">
+      <li><strong>実験 1（CTR と LTV）</strong>：データ 1 で無作為な方策の CTR と LTV の下界と実測値を比べた。LTV は CTR より大きい値になり、軌跡が長くなるほど LTV の推定は難しくなる（論文 Figure 3）。</li>
+      <li><strong>実験 2（下界の方法）</strong>：データ 2 で 3 つの方法を比べた。t 検定は CI より狭いが正規性を仮定する。BCa は同じ性能の値に対して t 検定より高い信頼度を与えた（Figure 4）。</li>
+      <li><strong>実験 3（どちらの方策がよいか）</strong>：データ 1 で、CTR の下界では<span class="A">貪欲な方策</span>が、LTV の下界では<span class="B">生涯価値の方策</span>が最もよかった（Figure 5、6）。データ 2 でも同様の結果だったと論文は述べる。</li>
+      <li><strong>実験 4（\(\epsilon\) の影響）</strong>：\(\epsilon\) を大きくすると方策は無作為に近づき、性能は推定しやすくなるが最適からは遠ざかる。方策を比べるときは \(\epsilon\) をそろえる必要がある（Figure 7、データ 2、CI）。</li>
+    </ul>
+    <p>結果は下界と信頼度の関係を描いた図だけで示されていて、本文に数値はない。図から値を読み取ることはしなかったので、このページでは結果の数値を書いていない。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">双方向市場の推薦の研究の中での位置づけ</div>
+    <h2>推薦の評価をクリック率から 1 人あたりの長期の価値に移し、運用前の安全確認まで含めた早い時期の実例</h2>
+    <ul class="def">
+      <li><strong>目的</strong>：利用者 1 人あたりの割引したクリック数（生涯価値）。クリック率との違いを例で示し、利用者が戻ってくる場面ではクリック率が誤った方策を選ばせうることを指摘した。</li>
+      <li><strong>解き方</strong>：ランダムフォレストを使う FQI で方策を学び、重要度重みと集中不等式・t 検定・BCa で性能の下界を出す。下界は運用前の安全確認と、FQI の反復の選択の両方に使う。</li>
+      <li><strong>限界</strong>：再訪は訪問の約 5% と少なく、長期の効果を学ぶ材料は限られる。重要度重みには過去の方策の行動確率が要り、実験では無作為な方策のデータを使った。結果は図だけで示され、\(\delta\) や FQI の反復の回数などの値は本文に書かれていない。</li>
+      <li><strong>このリストの中で</strong>：同じ系統の <a href="https://doi.org/10.1145/3132847.3133025">Wu ら（2017）</a>と <a href="https://doi.org/10.1145/3178876.3185994">DRN（2018）</a>も利用者が戻ってくることを推薦の目的に入れるが、解説者が参考文献を確認した範囲では、どちらもこの論文を引用していない。</li>
+      <li><strong>双方向市場では</strong>：解説者の推測だが、求人やデートの推薦では、利用者が戻ってくるかどうかは推薦を受ける側だけでなく、推薦される相手の側の反応にも左右される。片側の利用者の生涯価値だけを報酬にすると、相手の側の負担は見えない。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@inproceedings{theocharous2015personalized,
+  title     = {Personalized Ad Recommendation Systems for Life-Time Value Optimization with Guarantees},
+  author    = {Theocharous, Georgios and Thomas, Philip S. and Ghavamzadeh, Mohammad},
+  booktitle = {Proceedings of the Twenty-Fourth International Joint Conference on Artificial Intelligence (IJCAI 2015)},
+  pages     = {1806--1811},
+  year      = {2015}
+}</pre>
+    </div>
+    <p class="src">ページの数式と数値は IJCAI 2015 の論文集の PDF（ijcai.org/proceedings/2015/0257.pdf）による。PDF は直接取得できず、要約するツールを通して複数回に分けて読んだので、式は解説者が本文から再構成したものである。ページ番号は IJCAI の論文ページから取った。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

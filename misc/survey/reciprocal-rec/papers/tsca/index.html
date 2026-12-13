@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TSCAC（2023）：短尺動画の推薦で視聴時間を主、反応を補助の目的にする二段階の強化学習（論文解説）</title>
+<meta name="description" content="Two-Stage Constrained Actor-Critic for Short Video Recommendation（WWW 2023）の非公式の解説。長期の視聴時間を主な目的、いいねや共有などの反応を制約にした強化学習を、反応ごとの方策を先に学び、主方策をそれらから離れすぎないように学ぶ二段階で解く方法を紹介する。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = one combined reward with Lagrange multipliers (RCPO) and other baselines; dense
+              WatchTime signals that drown the sparse ones
+            --b (blue)   = TSCAC: one critic per response, auxiliary policies first, then the main policy kept close to them
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+html[data-lang="en"] .lead { line-height: 1.45; letter-spacing: -0.005em; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-en); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+html[data-lang="ja"] .tb { font-family: var(--font-ja); }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.5rem/1.15 var(--font-en); letter-spacing: -0.02em; }
+html[data-lang="ja"] .points .k { font-family: var(--font-ja); font-size: 1.3rem; letter-spacing: 0; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+html[data-lang="ja"] .kicker { letter-spacing: 0.08em; }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 30ch; }
+html[data-lang="en"] h2 { line-height: 1.2; letter-spacing: -0.018em; }
+html[data-lang="ja"] h2 { max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.75rem; }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- interactive figure (optional; markup in the example page) ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: minmax(14rem, 18rem) 1fr; gap: 1.6rem; background: var(--paper); }
+.ctrl { display: flex; flex-direction: column; gap: 1.1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl .mix { height: 10px; border-radius: 999px; overflow: hidden; display: flex; background: var(--a); }
+.ctrl .mix i { display: block; background: var(--b); height: 100%; }
+.ctrl .legend { display: flex; justify-content: space-between; font-size: 0.82rem; color: var(--muted); }
+.grid { display: grid; grid-template-columns: auto 1fr 1fr; gap: 0.5rem 0.75rem; align-items: stretch; font-size: 0.92rem; }
+.grid .h { font-weight: 600; color: var(--muted); font-size: 0.82rem; align-self: end; }
+.cell { border: 1px solid var(--hair); border-radius: 10px; padding: 0.65rem 0.75rem; display: flex; flex-direction: column; gap: 0.4rem; }
+.cell .bar { height: 8px; background: var(--panel); border-radius: 999px; overflow: hidden; display: flex; }
+.cell .bar i { display: block; height: 100%; }
+.cell .bar i.fa { background: var(--a); } .cell .bar i.fb { background: var(--b); }
+.cell .nums { display: flex; justify-content: space-between; font: 500 0.85rem var(--font-mono); gap: 0.5rem; }
+.cell.bad { border-color: var(--a); background: var(--a-soft); }
+.rowlab { display: flex; flex-direction: column; justify-content: center; font-weight: 600; font-size: 0.88rem; line-height: 1.35; }
+.rowlab small { font-weight: 400; color: var(--muted); }
+.note { font-size: 0.88rem; color: var(--muted); grid-column: 1 / -1; line-height: 1.6; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+.points .k .katex { font-size: 1.1em; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  .lab { grid-template-columns: 1fr; padding: 1rem; }
+  .cell .nums { flex-direction: column; gap: 0; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.4rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { max-width: var(--prose); overflow-x: auto; }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← 双方向市場の推薦 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">The Web Conference (WWW) · 2023</div>
+  <h1>Two-Stage Constrained Actor-Critic for Short Video Recommendation</h1>
+  <p class="subtitle">短尺動画の推薦のための二段階の制約つき actor-critic</p>
+
+  <ul class="authors">
+    <li><b>Qingpeng Cai</b><span>Kuaishou Technology</span></li>
+    <li><b>Zhenghai Xue</b><span>Kuaishou Technology</span></li>
+    <li><b>Chi Zhang</b><span>Kuaishou Technology</span></li>
+    <li><b>Wanqi Xue</b><span>Kuaishou Technology</span></li>
+    <li><b>Shuchang Liu</b><span>Kuaishou Technology</span></li>
+    <li><b>Ruohan Zhan</b><span>Hong Kong University of Science and Technology</span></li>
+    <li><b>Xueliang Wang</b><span>Kuaishou Technology</span></li>
+    <li><b>Tianyou Zuo</b><span>Kuaishou Technology</span></li>
+    <li><b>Wentao Xie</b><span>Kuaishou Technology</span></li>
+    <li><b>Dong Zheng</b><span>Kuaishou Technology</span></li>
+    <li><b>Peng Jiang</b><span>Kuaishou Technology</span></li>
+    <li><b>Kun Gai</b><span>Unaffiliated</span></li>
+  </ul>
+
+  <p class="lead">短尺動画のアプリは、利用者が長く見続けること（累積の視聴時間）を主な目的にしつつ、いいね・フォロー・共有などの反応も落としたくない。反応は視聴時間よりずっとまれにしか起きないので、<span class="A">全部を 1 つの報酬に足して学ぶ</span>と、まれな反応の信号が視聴時間に埋もれる。Cai らは、反応ごとに価値を見積もり、<span class="B">まず反応ごとの方策を学び、次にそれらから離れすぎない範囲で視聴時間を最大にする主方策を学ぶ</span>二段階の方法 TSCAC を提案した。オンライン実験では、既存の学習による順位づけと比べて視聴時間が 0.379%、共有が 3.376% 増えた。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://arxiv.org/abs/2302.01680">arXiv</a>
+    <a class="btn" href="https://doi.org/10.1145/3543507.3583259">DOI</a>
+    <a class="btn" href="https://github.com/AIDefender/TSCAC">コード</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。視聴時間は毎回観測されるが反応はまれにしか起きないこと、反応ごとに価値を見積もること、二段階で方策を学ぶこと、オンライン実験の結果、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">反応ごとに別の価値関数</span><span class="d">毎回観測される視聴時間と、まれな反応を 1 つの価値関数で学ぶと、まれな信号が埋もれる。反応ごとに価値関数を分け、割引率も反応ごとに変えられるようにする。</span></li>
+    <li><span class="k">制約を「ほかの方策に近づける」に置き換える</span><span class="d">反応ごとのラグランジュ乗数を探す代わりに、補助の反応を最大にする方策から KL ダイバージェンスで離れすぎないことを制約にする。最適な方策は閉じた形で書ける（定理 1）。</span></li>
+    <li><span class="k">視聴時間 +0.379%、共有 +3.376%</span><span class="d">オンライン実験で、プラットフォームの既定の学習による順位づけ（LTR）と比べた差（論文 Table 3）。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>主な目的の視聴時間を伸ばしつつ、まれにしか起きない反応も落とさない推薦がほしい</h2>
+    <p>短尺動画のアプリでは、利用者は上下にスクロールして動画を次々に見て、1 本ごとに視聴時間と、フォロー・いいね・コメント・保存・共有などの反応を返す。プラットフォームの主な目的は複数の動画にわたる累積の視聴時間で、論文はそれが利用者の注意を表し、日次の利用者数（DAU）とも強く関係すると述べる。累積の量を伸ばすには強化学習（長い目で見た報酬の合計を最大にする方策を学ぶ方法）が向く。一方で反応も利用者の満足を表すので、これを制約として満たしたい。</p>
+    <p>論文は、すべての目的を同時に改善できない解（パレート最適）を探す多目的の方法は主な目的を優先しないと指摘し、主と補助を分けた制約つきの問題として定式化する。制約つき強化学習の標準的な方法、たとえばラグランジュ乗数を掛けて報酬を足す RCPO（Tessler ら 2018）には 2 つの難点があるという。1 つの価値関数で足した報酬を見積もると、毎回観測される視聴時間に、何十本に 1 回しか起きない反応の信号が埋もれる。また制約が多いと、乗数の組み合わせを探す範囲が広がり、学習に時間のかかる強化学習では格子探索が重い。</p>
+  </section>
+
+  <section id="model">
+    <div class="kicker">問題設定</div>
+    <h2>短尺動画の推薦を、補助の反応に下限を置いた制約つきマルコフ決定過程として書く</h2>
+    <p>利用者がアプリを開いてから閉じるまでを 1 つのセッション（エピソード）とし、要求ごとに推薦システム（エージェント）が動画を選び、利用者が \(m\) 種類の反応をベクトルの報酬 \(r(s_t,a_t) = (r_1, \dots, r_m)\) として返す。反応ごとに割引率 \(\Gamma = (\gamma_1, \dots, \gamma_m)\) を持ち、反応 \(i\) の価値関数を \(V_i^\pi\) とする。1 番目の反応（視聴時間）を主、残りを補助とすると、目的は次の問題になる（式 1）。</p>
+    <div class="eq">\[ \max_\pi\ \mathbb{E}_{\rho_\pi}\big[V_1^\pi(s)\big] \quad \text{s.t.}\quad \mathbb{E}_{\rho_\pi}\big[V_i^\pi(s)\big] \ge C_i,\ \ i = 2, \dots, m \]</div>
+    <p>\(\rho_\pi\) は方策 \(\pi\) のもとでの状態の分布、\(C_i\) は補助の反応 \(i\) の下限である。</p>
+  </section>
+
+  <section id="method">
+    <div class="kicker">手法</div>
+    <h2>補助の反応ごとの方策を先に学び、主方策はそれらとの KL ダイバージェンスを制約にして学ぶ</h2>
+    <ul class="def">
+      <li><strong>反応ごとの critic</strong>：反応 \(i\) ごとに価値関数 \(V_{\phi_i}\) を、その反応の報酬と割引率 \(\gamma_i\) で学ぶ（式 2）。1 日分のデータで、視聴時間と反応の和を 1 つの価値関数で学ぶ場合と比べると、分けたほうがモンテカルロで求めた実際の値との相関が視聴時間で 0.19%、反応で 0.14% 高かった（4.1 節。この規模では 0.1% の改善でも有意だという）。</li>
+      <li><strong>第 1 段階</strong>：補助の反応 \(i = 2, \dots, m\) ごとに、その反応の累積だけを最大にする方策 \(\pi_{\theta_i}\) を、アドバンテージ（期待より良かった分）で重みをつけた方策勾配で学ぶ（式 3）。</li>
+      <li><strong>第 2 段階</strong>：主方策は、視聴時間のアドバンテージ \(A_1\) を最大にしつつ、各補助の方策との KL ダイバージェンスを \(\epsilon_i\) 以下にする（式 5）。</li>
+    </ul>
+    <div class="eq">\[ \max_\pi\ \mathbb{E}_\pi\big[A_1\big] \quad \text{s.t.}\quad D_{KL}(\pi \,\|\, \pi_{\theta_i}) \le \epsilon_i,\ \ i = 2, \dots, m \]</div>
+    <p>このラグランジアンの最適な方策は、補助の方策の重みつき幾何平均に、視聴時間のアドバンテージの指数を掛けた形になる（定理 1、付録 A に証明）。</p>
+    <div class="eq">\[ \pi^*(a|s) \ \propto\ \prod_{i=2}^{m} \pi_{\theta_i}(a|s)^{\frac{\lambda_i}{\sum_{j=2}^m \lambda_j}}\ \exp\Big( \frac{A_1}{\sum_{j=2}^m \lambda_j} \Big) \]</div>
+    <p>主方策 \(\pi_{\theta_1}\) はこの \(\pi^*\) との KL ダイバージェンスを最小にするように学ぶ（式 7）。補助の方策が選びやすい行動ほど重みが大きくなり、主方策が補助の方策に柔らかく引き寄せられる。乗数 \(\lambda_i\) が 0 なら制約はなくなる。実運用で扱いやすいように、論文はすべての \(\lambda_i\) を同じ値にした。</p>
+    <ul class="def">
+      <li><strong>オフライン学習</strong>：別の方策で集めたデータで学ぶときは、方策の比 \(\pi/\pi_\beta\) を掛けて偏りを補正する。軌跡全体の比の積は分散が大きいので、いまの行動の比だけを使う 1 次の近似にする（式 8、9）。</li>
+      <li><strong>決定的な方策</strong>：行動が連続値のときは、主方策と補助の方策の行動が近いほど大きくなる関数 \(h\) を掛けた \(\prod_i h(\pi_{\theta_i}(s), \pi_{\theta_1}(s))^{\lambda_i} Q_{\phi_1}(s, \pi_\theta(s))\) を最大にする版も示す（式 10）。ただし実験では使っておらず、性能の検証は今後の課題としている。</li>
+    </ul>
+  </section>
+
+  <section id="results">
+    <div class="kicker">実験の結果</div>
+    <h2>KuaiRand でもオンライン実験でも、視聴時間を伸ばしながら反応を RCPO より保った</h2>
+    <p><strong>オフライン</strong>：公開データ KuaiRand（短尺動画のアプリで推薦を一部ランダムにしたログ）で、最もよく見られた 150 本の動画を候補にした。状態は 1,044 次元、行動は推薦する動画、報酬はクリック・いいね・コメント・嫌い（Hate）・視聴時間の 5 つ、割引率は 0.99。方策の評価には、重要度の比に上限をつけて正規化する NCIS を使った。比べたのは、ログの方策を真似る BC、Wide&amp;Deep、DeepFM、<span class="A">RCPO</span>、反応ごとの critic を使う RCPO-Multi-Critic、パレート最適を探す Pareto（Chen ら 2021）、提案の <span class="B">TSCAC</span> である。</p>
+    <div class="tblwrap">
+    <table class="tbl">
+      <thead><tr><th>方法</th><th>クリック ↑</th><th>いいね ↑ (e-2)</th><th>コメント ↑ (e-3)</th><th>嫌い ↓ (e-4)</th><th>視聴時間 ↑</th></tr></thead>
+      <tbody>
+        <tr><td>BC</td><td>0.5338</td><td>1.231</td><td>3.225</td><td>2.304</td><td>12.85</td></tr>
+        <tr><td>Wide&amp;Deep</td><td>0.5544</td><td>1.244</td><td>3.344</td><td>2.011</td><td>12.84</td></tr>
+        <tr><td>DeepFM</td><td>0.5549</td><td>1.388</td><td>3.310</td><td>2.112</td><td>12.92</td></tr>
+        <tr><td class="A">RCPO</td><td>0.5510</td><td>1.386</td><td>3.628</td><td>2.951</td><td>13.07</td></tr>
+        <tr><td>RCPO-Multi-Critic</td><td>0.5519</td><td>1.367</td><td>3.413</td><td>2.108</td><td>13.00</td></tr>
+        <tr><td>Pareto</td><td>0.5438</td><td>1.171</td><td>3.393</td><td>0.9915</td><td>11.90</td></tr>
+        <tr><td class="B">TSCAC</td><td class="B">0.5570</td><td class="B">1.462</td><td class="B">3.728</td><td>1.870</td><td class="B">13.14</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="src">表1　KuaiRand での NCIS の値（論文 Table 2）。「嫌い」は小さいほど良い。</p>
+    <p>TSCAC は視聴時間で最も高く（BC より 2.23%）、補助の 4 つのうちクリック・いいね・コメントでも最も高い。嫌いが最も少ないのは Pareto だが、視聴時間は BC より 7.4% 低い。RCPO は視聴時間で 2 番目だが、嫌いの値が最も悪い。反応ごとの critic を入れた RCPO-Multi-Critic では嫌いの値が大きく改善しており、論文はこれを反応ごとに価値を見積もる効果とみる。乗数 \(\lambda\) を \(10^{-1}\) から \(10^{-5}\) まで変えると、\(\lambda\) が大きいほど視聴時間は下がり、反応は \(10^{-4}\) で最も良かった（論文 Figure 3）。付録では、ホテルの評価データ TripAdvisor でも、主な目的の総合評価が最も高い値（RCPO-Multi-Critic と同じ 3.99）になったと報告する。</p>
+    <p><strong>オンライン</strong>：人気の短尺動画のプラットフォームで利用者をバケットにランダムに分け、既定の学習による順位づけ（LTR、反応の和を予測するモデル）と比べた。行動は動画の話題ごとの好みを表す埋め込みで、候補の動画の埋め込みとの内積が最も大きい動画を推薦する。主は視聴時間、補助は共有・ダウンロード・コメントをまとめた反応である。数日学習したあと、モデルを固定して 1 日の成果を測った。</p>
+    <div class="tblwrap">
+    <table class="tbl">
+      <thead><tr><th>方法</th><th>視聴時間</th><th>共有</th><th>ダウンロード</th><th>コメント</th></tr></thead>
+      <tbody>
+        <tr><td class="A">RCPO</td><td>+0.309%</td><td>−0.707%</td><td>+0.153%</td><td>−1.313%</td></tr>
+        <tr><td>反応だけの方策（Interaction-AC）</td><td>+0.117%</td><td>+5.008%</td><td>+1.952%</td><td>−0.101%</td></tr>
+        <tr><td class="B">TSCAC</td><td class="B">+0.379%</td><td>+3.376%</td><td>+1.733%</td><td>−0.619%</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="src">表2　オンライン実験での LTR との差（論文 Table 3）。Interaction-AC は TSCAC の第 1 段階で学ぶ方策。</p>
+    <p>この規模では視聴時間の 0.1%、反応の 1% の改善が統計的に有意だという。TSCAC は RCPO より視聴時間が高く、反応もずっと良い。どの強化学習の方法でもコメントが下がったのは、視聴時間とコメントのあいだのトレードオフのためだと論文は述べる。日ごとの推移（論文 Figure 5）では、最初に共有とコメントが伸び、その後に反応を少し犠牲にして視聴時間が伸びていった。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">双方向市場の推薦の研究の中での位置づけ</div>
+    <h2>長期の主な目的と、まれな補助の反応を、乗数の探索なしで両立させる制約つき強化学習</h2>
+    <ul class="def">
+      <li><strong>目的</strong>：セッションの中の累積の視聴時間を最大にし、補助の反応の累積に下限を置く。オンライン実験のエピソードはアプリを開いてから閉じるまでで、セッションをまたぐ継続は目的に入っていない。</li>
+      <li><strong>解き方</strong>：反応ごとの critic と、補助の方策に KL ダイバージェンスで近づける二段階の actor。ラグランジュ乗数はすべて同じ値に固定し、1 つの値だけを調整する。</li>
+      <li><strong>限界</strong>：（解説者の見方を含む）制約の下限 \(C_i\) や KL の許容幅 \(\epsilon_i\) を直接指定するのではなく、乗数 \(\lambda\) で強さを決めるので、制約が実際に満たされるかは保証されない。オンライン実験はモデルを固定した 1 日の比較で、補助の反応はまとめて 1 つにしている。</li>
+      <li><strong>関連</strong>：同じ文献リストの Zou ら（2019）の FeedRec と Wang ら（2022）の長期の利用者体験の代理指標を、推薦の強化学習の先行研究として引く。オフラインの評価方法 NCIS は Zou ら（2019）にならっている。同じ Kuaishou のグループの <a href="../rlur/">RLUR</a>（Cai ら 2023）は、この論文を推薦の強化学習の先行研究として引用し、セッションをまたぐ継続を報酬にしている。</li>
+      <li><strong>双方向市場では</strong>：双方向市場でも、主な目的（たとえばマッチの数）を伸ばしつつ、応募やメッセージの返信のようなまれな反応、相手の側の満足を制約として保ちたい場面は多い。反応ごとに方策を学んでから主方策を近づける形は、その場合にも当てはめやすそうである（解説者の推測で、論文は双方向市場を扱っていない）。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@inproceedings{cai2023twostage,
+  title     = {Two-Stage Constrained Actor-Critic for Short Video Recommendation},
+  author    = {Cai, Qingpeng and Xue, Zhenghai and Zhang, Chi and Xue, Wanqi and Liu, Shuchang and Zhan, Ruohan and Wang, Xueliang and Zuo, Tianyou and Xie, Wentao and Zheng, Dong and Jiang, Peng and Gai, Kun},
+  booktitle = {Proceedings of the ACM Web Conference 2023},
+  year      = {2023},
+  doi       = {10.1145/3543507.3583259}
+}</pre>
+    </div>
+    <p class="src">ページの数式と数値は arXiv 版（2302.01680v3）による。DOI と書名は v3 の 1 ページ目にある ACM の書式の欄から取った。v1 と v3 で表 2・表 3 の値は同じである。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>
+

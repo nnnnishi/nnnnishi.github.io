@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FeedRec（Zou ら, 2019）：フィード型の推薦で長期のエンゲージメントを強化学習で最適化する（論文解説）</title>
+<meta name="description" content="Reinforcement Learning to Optimize Long-term User Engagement in Recommender Systems（KDD 2019）の非公式の解説。クリックのような即時の指標と、閲覧の深さや再訪までの日数のような遅れて出る指標を重みつきの和で報酬にし、階層 LSTM の Q ネットワークと利用者を模擬する S ネットワークでオフラインに学習する FeedRec を紹介する。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = recommenders that optimise instant metrics only, or are unstable in offline Q-learning
+              (supervised baselines, DQN, DDPG-KNN), and the clicks-only view of engagement
+            --b (blue)   = FeedRec: the weighted reward over instant and delayed metrics, the Q-Network / S-Network pair
+              and its results
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+html[data-lang="en"] .lead { line-height: 1.45; letter-spacing: -0.005em; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-en); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+html[data-lang="ja"] .tb { font-family: var(--font-ja); }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.5rem/1.15 var(--font-en); letter-spacing: -0.02em; }
+html[data-lang="ja"] .points .k { font-family: var(--font-ja); font-size: 1.3rem; letter-spacing: 0; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+html[data-lang="ja"] .kicker { letter-spacing: 0.08em; }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 30ch; }
+html[data-lang="en"] h2 { line-height: 1.2; letter-spacing: -0.018em; }
+html[data-lang="ja"] h2 { max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.75rem; }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- interactive figure (optional; markup in the example page) ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: minmax(14rem, 18rem) 1fr; gap: 1.6rem; background: var(--paper); }
+.ctrl { display: flex; flex-direction: column; gap: 1.1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl .mix { height: 10px; border-radius: 999px; overflow: hidden; display: flex; background: var(--a); }
+.ctrl .mix i { display: block; background: var(--b); height: 100%; }
+.ctrl .legend { display: flex; justify-content: space-between; font-size: 0.82rem; color: var(--muted); }
+.grid { display: grid; grid-template-columns: auto 1fr 1fr; gap: 0.5rem 0.75rem; align-items: stretch; font-size: 0.92rem; }
+.grid .h { font-weight: 600; color: var(--muted); font-size: 0.82rem; align-self: end; }
+.cell { border: 1px solid var(--hair); border-radius: 10px; padding: 0.65rem 0.75rem; display: flex; flex-direction: column; gap: 0.4rem; }
+.cell .bar { height: 8px; background: var(--panel); border-radius: 999px; overflow: hidden; display: flex; }
+.cell .bar i { display: block; height: 100%; }
+.cell .bar i.fa { background: var(--a); } .cell .bar i.fb { background: var(--b); }
+.cell .nums { display: flex; justify-content: space-between; font: 500 0.85rem var(--font-mono); gap: 0.5rem; }
+.cell.bad { border-color: var(--a); background: var(--a-soft); }
+.rowlab { display: flex; flex-direction: column; justify-content: center; font-weight: 600; font-size: 0.88rem; line-height: 1.35; }
+.rowlab small { font-weight: 400; color: var(--muted); }
+.note { font-size: 0.88rem; color: var(--muted); grid-column: 1 / -1; line-height: 1.6; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+.points .k .katex { font-size: 1.1em; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  .lab { grid-template-columns: 1fr; padding: 1rem; }
+  .cell .nums { flex-direction: column; gap: 0; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.4rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { max-width: var(--prose); overflow-x: auto; }
+</style>
+
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← 双方向市場の推薦 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">KDD · 2019</div>
+  <h1>Reinforcement Learning to Optimize Long-term User Engagement in Recommender Systems</h1>
+  <p class="subtitle">推薦システムで長期のエンゲージメントを強化学習で最適化する</p>
+
+  <ul class="authors">
+    <li><b>Lixin Zou</b><span>Tsinghua University</span></li>
+    <li><b>Long Xia</b><span>Data Science Lab, JD.com</span></li>
+    <li><b>Zhuoye Ding</b><span>Data Science Lab, JD.com</span></li>
+    <li><b>Jiaxing Song</b><span>Tsinghua University</span></li>
+    <li><b>Weidong Liu</b><span>Tsinghua University</span></li>
+    <li><b>Dawei Yin</b><span>Data Science Lab, JD.com</span></li>
+  </ul>
+
+  <p class="lead">商品が途切れずに流れてくるフィード型の推薦では、<span class="A">クリックのような即時の反応</span>だけを最大化しても、利用者が長く見続けたり何度も戻ってきたりするとは限らない。Zou らは、クリック数に加えて閲覧の深さと再訪までの日数を<span class="B">重みつきの和で報酬にし、強化学習で累積を最大化する FeedRec</span> を提案した。EC サイトのログで評価すると、1 セッションあたりのクリックの推定値は最良のベースラインの 2.56 から 4.03 に増えた。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://doi.org/10.1145/3292500.3330668">論文（ACM）</a>
+    <a class="btn" href="https://arxiv.org/abs/1902.05570">arXiv</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。フィードの推薦でクリックだけを見ても離脱や再訪がわからないこと、クリック・閲覧の深さ・再訪までの日数の重みつきの和を報酬にすること、Q ネットワークと S ネットワークの役割、実データでの比較、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">セッションのクリック 2.56 → 4.03</span><span class="d">EC サイトのログでのオフ方策評価（NCIS）による推定値。最良のベースライン DDPG-KNN（k=0.1N）と FeedRec（All）の比較（論文 Table 2）。閲覧の深さは 18.06 → 25.57、再訪までの日数は 5.74 → 3.90 に短くなった（どちらも最良のベースラインは DEERs）。</span></li>
+    <li><span class="k">報酬は 3 つの指標の重みつきの和</span><span class="d">クリック数、スクロールした数（閲覧の深さ）、再訪までの間隔の逆数を並べたベクトル \(m_t\) に重み \(\omega\) をかけて \(r_t = \omega^\top m_t\) とする。実験では \(\omega = [1.0, 0.005, 0.005]^\top\)。</span></li>
+    <li><span class="k">利用者を模擬する S ネットワーク</span><span class="d">ログだけで Q 学習を回すと発散しやすい（deadly triad）。利用者の反応、滞在時間、離脱、再訪までの時間を予測するネットワークを作り、Q ネットワークはその相手と対話して学ぶ。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>フィード型の推薦では、クリックの多さと利用者が長くとどまることは別の目標になる</h2>
+    <p>ニュースや商品が終わりなく流れてくるフィードでは、利用者は気に入ったものをクリックし、興味のないものは飛ばしてスクロールし、つまらないものが続けばアプリを閉じる。多くの推薦はクリック率や購入率のようなその場の指標（即時の指標）を最適化するが、論文はそれだけでは足りないと考える。利用者が長く見続けること（閲覧の深さ）や、すぐまた戻ってくること（再訪）のような、後になって表れる指標（遅れて出る指標）も、エンゲージメントの大事な部分だからである。</p>
+    <p>強化学習は将来の報酬の合計を最大化するので、この問題に合う。ただし 2 つの壁がある。1 つは利用者の行動が多様で、クリック、スキップ、購入、滞在時間、再訪が混ざっていることである。もう 1 つは、未熟な方策を実際の利用者で試すのは費用も危険も大きく、ログから学ぶ（オフ方策の学習）必要があることである。モンテカルロ法は分散が大きく、ブートストラップする TD 法は関数近似・ブートストラップ・オフ方策の 3 つがそろうと不安定になり発散しうる（deadly triad、致命的な三つ組）。遅れて出る指標を扱った先行研究として、論文は再訪までの時間を最適化した Wu ら（2017）を挙げるが、即時と遅れの指標をまとめて最適化する体系的な方法はまだないと述べる。</p>
+  </section>
+
+  <section id="model">
+    <div class="kicker">問題設定</div>
+    <h2>閲覧の履歴を状態、次に出すアイテムを行動とする MDP で、即時と遅れの指標の重みつきの和を報酬にする</h2>
+    <p>推薦システムは利用者 \(u\) に対して、時刻 \(t\) ごとにアイテム \(i_t\) を 1 つ出し、反応 \(f_t\)（クリック、購入、スキップ、離脱など）と滞在時間 \(d_t\) を受け取る。これをマルコフ決定過程（MDP）として書く。</p>
+    <ul class="def">
+      <li><strong>状態</strong>：それまでの閲覧の列 \(s_t = \{u, (i_1, f_1, d_1), \dots, (i_{t-1}, f_{t-1}, d_{t-1})\}\)。最初は利用者の情報だけを持つ。</li>
+      <li><strong>行動</strong>：次に出すアイテム。候補は最初に呼び出したアイテムの集合で、一度出したものは候補から除く。</li>
+      <li><strong>報酬</strong>：指標のベクトル \(m_t\) と重み \(\omega\) で \(r_t = \omega^\top m_t\)（式 1）。即時の指標はクリック数 \(m^c_t\)。遅れて出る指標は、スクロールした数で測る閲覧の深さ \(m^d_t\) と、再訪までの間隔 \(v^r\) の逆数 \(m^r_t = \beta / v^r\)（\(\beta\) はハイパーパラメータ）である。</li>
+    </ul>
+    <p>MDP では累積の報酬を最大化するので、深さの報酬を足し合わせれば閲覧の総量を、再訪の報酬を足し合わせれば訪問の頻度を最大化することになる、と論文は説明する。行動価値（Q 値）は今の報酬と割り引いた将来の報酬の和で、最適な Q 値はベルマン方程式を満たす（式 2、3）。</p>
+    <div class="eq">\[ Q^\pi(s_t, a_t) = \mathbb{E}_{a_k \sim \pi}\Big[\, r_t + \sum_{k=1}^{T-t} \gamma^k r_{t+k} \Big] \]</div>
+    <p>Q 値はニューラルネットワーク（Q ネットワーク）で近似し、リプレイバッファから取り出した遷移で二乗誤差 \((r_t + \gamma \max_{a} Q(s_{t+1}, a) - Q(s_t, a_t))^2\) を小さくする（式 4、5）。</p>
+  </section>
+
+  <section id="method">
+    <div class="kicker">手法</div>
+    <h2>階層 LSTM の Q ネットワークで多様な行動を要約し、利用者を模擬する S ネットワークと交互に学習する</h2>
+    <ul class="def">
+      <li><strong>行動の埋め込み</strong>：アイテムの埋め込み \(\mathbf{i}_j\) に、反応の種類ごとの射影行列をかけて \(\mathbf{i}'_j = F_{f_j} \mathbf{i}_j\) とする。滞在時間 \(d_j\) は Time-LSTM（時間のゲートを持つ LSTM）で取り込み、列全体を隠れ状態 \(h_{r,j}\) に要約する（式 6）。</li>
+      <li><strong>階層の行動層</strong>：スキップはクリックよりずっと多く、購入はさらに少ない。全部を 1 本の列で扱うと少ない行動の情報が埋もれるので、スキップ・クリック・注文（購入）を別々の LSTM でも追う。状態はこれらの出力と利用者の埋め込みを連結した \(s_t = \mathrm{concat}[h_{r,t}, h_{s,t}, h_{c,t}, h_{o,t}, u]\) である。</li>
+      <li><strong>Q 値</strong>：状態とアイテムの埋め込みを多層パーセプトロン（MLP）に入れて \(Q(s_t, i_t)\) を出す。</li>
+      <li><strong>S ネットワーク</strong>：状態と行動から、反応 \(\hat f_t\)（softmax）、滞在時間 \(\hat d_t\)、離脱するかどうか \(\hat l_t\)（sigmoid）、再訪までの時間 \(\hat v^r\) を出す多頭のネットワーク。前の 2 つはセッションの中の行動、後の 2 つはセッションをまたぐ行動として別の頭で予測する。状態の埋め込みは Q ネットワークと同じ形だが、パラメータは別に持つ。</li>
+      <li><strong>偏りの補正</strong>：ログは別の方策 \(\pi_b\) で集めたものなので、S ネットワークの損失には重要度の比 \(\prod_k \pi(i_k|s_k)/\pi_b(i_k|s_k)\) を上限 \(c\) で切って重みをつける（式 7）。損失は 2 つの分類（反応、離脱）と 2 つの回帰（滞在時間、再訪）の重みつきの和である。</li>
+      <li><strong>学習の手順</strong>：まずログで S ネットワークを事前学習する。その後は、(1) Q ネットワークが \(\epsilon\)-greedy で S ネットワークの「利用者」にアイテムを出し、返ってきた反応で遷移をバッファにためる、(2) バッファから Q ネットワークを更新する、(3) 変わった方策に合わせてログで S ネットワークを更新する、を収束まで繰り返す（Algorithm 1）。</li>
+    </ul>
+  </section>
+
+  <section id="results">
+    <div class="kicker">実験の結果</div>
+    <h2>EC サイトのログでのオフ方策評価で、FeedRec はクリック・閲覧の深さ・再訪までの日数のすべてで比較した方法を上回った</h2>
+    <p><strong>合成データ</strong>：利用者 1,000 人、アイテム 5,000 個、学習用の 200 万エピソードを作った。利用者とアイテムは 10 次元のトピックのベクトルを持ち、クリックの確率は両者のコサイン類似度で決まる。とどまる確率と再訪までの日数は、推薦した列の平均エントロピー（多様さ）で決まるとし、その関係を線形（多様なほどよい）と 2 次（ほどほどの多様さが最もよい）の 2 通りにした。どちらの場合も FeedRec は学習が進むにつれて、閲覧の深さと再訪が最もよくなる多様さに近づいた（論文 Figure 3、4）。多様さを直接の目標にしなくても、遅れて出る指標を最大化すれば適切な多様さが学べることを示す実験である。</p>
+    <p><strong>実データ</strong>：EC サイトの 2018 年 7 月のアクセスログで、軌跡 633,345、アイテム 456,805、利用者 471,822 を含む。1 軌跡あたりのクリックは平均 2.04、閲覧の深さは平均 19.34、再訪までの日数は平均 5.18 日である（論文 Table 1）。オンラインの A/B テストはせず、最初の 15 日を学習、最後の 2 日をテストに使い、重要度の比を上限 5 で切った NCIS（正規化した重要度重みつきの推定量）で各方策の指標を推定した。割引率は \(\gamma = 0.9\)、結果は 5 回の平均である。</p>
+    <div class="tblwrap">
+    <table class="tbl">
+      <thead><tr><th>方法</th><th>クリック／セッション</th><th>深さ／セッション</th><th>再訪までの日数</th></tr></thead>
+      <tbody>
+        <tr><td class="A">FM</td><td>1.98</td><td>11.30</td><td>16.53</td></tr>
+        <tr><td class="A">GRU4Rec</td><td>2.12</td><td>13.81</td><td>14.03</td></tr>
+        <tr><td class="A">NARM</td><td>2.30</td><td>15.39</td><td>11.03</td></tr>
+        <tr><td class="A">DQN</td><td>1.82</td><td>15.25</td><td>6.23</td></tr>
+        <tr><td class="A">DEERs</td><td>2.28</td><td>18.06</td><td>5.74</td></tr>
+        <tr><td class="A">DDPG-KNN（k=0.1N）</td><td>2.56</td><td>16.09</td><td>7.39</td></tr>
+        <tr><td>FeedRec（C）</td><td>2.62</td><td>18.12</td><td>6.96</td></tr>
+        <tr><td>FeedRec（D）</td><td>2.82</td><td>21.83</td><td>4.88</td></tr>
+        <tr><td>FeedRec（R）</td><td>3.72</td><td>23.46</td><td>3.93</td></tr>
+        <tr><td class="B">FeedRec（All）</td><td class="B">4.03</td><td class="B">25.57</td><td class="B">3.90</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="src">表1　NCIS による推定値（論文 Table 2 から抜粋し、小数第 2 位に丸めた）。再訪までの日数は小さいほどよい。NCF と DDPG-KNN の k=1、k=N の行は省いた。FeedRec（All）は 3 つの指標すべてで最良のベースラインより有意に良い（両側 t 検定、p &lt; 0.01）。</p>
+    <p>FeedRec（C）、（D）、（R）の違いは本文で説明されていない。名前からは報酬に使う指標をクリック、深さ、再訪に変えた版と読めるが、これは解説者の推測である。</p>
+    <ul class="def">
+      <li><strong>重み \(\omega\) の影響</strong>：深さや再訪の重みを大きくすると、その指標はよくなった。累積のクリックは重みが 0.005 のときに最もよく、それより小さくても大きくてもクリックは増えなかった（論文 Figure 5）。遅れて出る指標をほどほどに重視すると、クリックそのものも増えるという結果である。</li>
+      <li><strong>S ネットワークの効果</strong>：同じ設定でログだけから学習した DQN と DDPG-KNN は、40 反復ほどで性能が頂点に達したあと急に下がった。S ネットワークと交互に学習する FeedRec は最も高い値で安定した（論文 Figure 6）。</li>
+    </ul>
+  </section>
+
+  <section id="position">
+    <div class="kicker">双方向市場の推薦の研究の中での位置づけ</div>
+    <h2>クリックだけでなく閲覧の深さや再訪までを報酬に入れ、ログからの強化学習をシミュレータで安定させた初期の研究</h2>
+    <ul class="def">
+      <li><strong>目的</strong>：即時の指標（クリック）と遅れて出る指標（閲覧の深さ、再訪までの間隔）の重みつきの和の累積。重みは人が決めるハイパーパラメータである。</li>
+      <li><strong>解き方</strong>：階層 LSTM の Q ネットワークによる Q 学習。ログから学習した利用者のシミュレータ（S ネットワーク）を相手にして、オフ方策の Q 学習が不安定になる問題を避ける。</li>
+      <li><strong>限界</strong>：評価はログでのオフ方策評価（NCIS）だけで、オンラインの実験はしていない。重要度の比を切っているので推定には偏りが残りうる。S ネットワーク自体もログから学ぶので、ログにない推薦への反応をどこまで正しく模擬できるかは本文では検証していない。データの説明では「2 週間のログ」とある一方で、評価では「最初の 15 日を学習、最後の 2 日をテスト」としており、期間の記述が合わない。</li>
+      <li><strong>この文献リストの中で</strong>：同じ系統（長期のエンゲージメント・離脱）では、論文は再訪までの時間を最適化した Wu ら（2017, Returning is Believing）を、遅れて出る指標の最適化に手をつけた先行研究として挙げる。同じ系統の <a href="../zhao-2020/">Zhao ら（2020）</a>は離脱の確率を明示的にモデル化して累積クリックを最大化するが、本文でこの論文には触れていない。</li>
+      <li><strong>双方向市場で使うと</strong>：求人やオンラインデートでは、成果は相手が応じたときにだけ生まれる。報酬の指標に相手の返事やマッチの成立を加え、相手の側の離脱も状態に入れる必要が出てくると考えられる（解説者の推測で、論文は片側のフィードだけを扱う）。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@inproceedings{zou2019reinforcement,
+  title     = {Reinforcement Learning to Optimize Long-term User Engagement in Recommender Systems},
+  author    = {Zou, Lixin and Xia, Long and Ding, Zhuoye and Song, Jiaxing and Liu, Weidong and Yin, Dawei},
+  booktitle = {Proceedings of the 25th ACM SIGKDD International Conference on Knowledge Discovery \&amp; Data Mining},
+  year      = {2019},
+  doi       = {10.1145/3292500.3330668}
+}</pre>
+    </div>
+    <p class="src">ページの数式と数値は arXiv 版（1902.05570v2）による。KDD 2019 の出版版は読んでいないので、ページ番号は載せていない。DOI は文献リストの行から取った。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>
