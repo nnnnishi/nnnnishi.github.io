@@ -1,0 +1,561 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CA-DL8.5：最適決定木のための汎用的で完全な任意時間ビーム探索（論文解説）</title>
+<meta name="description" content="A Generic Complete Anytime Beam Search for Optimal Decision Tree（H. S. Kiossou, S. Nijssen, P. Schaus, arXiv:2508.06064）の非公式の解説。DL8.5 の分枝限定とトライのキャッシュを保ったまま、枝刈りの規則を少しずつ緩めて探索をやり直す CA-DL8.5 の仕組みと、4 種類の規則を primal integral で比べた実験をまとめる。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE — Japanese-only unofficial explainer (optimal decision tree survey)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Section: kicker label -> one-sentence claim (h2) -> short prose -> one figure.
+   Colour : two semantic accents only, used consistently in text, maths, figures and the teaser.
+            --a  (orange) = full-feature unaggregated DP search (standard STreeD / DL8.5),
+                            high-dimensional binary features p and raw n records, time/memory limits
+            --b  (blue)   = joint feature- and sample-space reduction (Weighted STreeD lossless
+                            weighted aggregation n -> u_S, Adaptive STreeD bounded capacity K),
+                            speedups and extended feasible depth range
+   Lang   : Japanese only (unofficial explainer of someone else's paper). data-lang="ja" is fixed;
+            it stays only because ../../../assets/teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(1.85rem, 4.3vw, 2.95rem); font-weight: 650; line-height: 1.12; letter-spacing: -0.022em; max-width: 26ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.2rem; line-height: 1.65; max-width: 40rem; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-ja); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.25rem/1.25 var(--font-ja); }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-ja); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 24em; }
+h2, .lead, .subtitle, .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.55rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+
+/* ---------- self-drawn inline SVG ---------- */
+svg.fig { display: block; width: 100%; max-width: 58rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+
+/* ---------- interactive figure ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: minmax(15rem, 19rem) 1fr; gap: 1.6rem; background: var(--paper); }
+.ctrl { display: flex; flex-direction: column; gap: 1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl select { font: 500 0.9rem var(--font-ja); padding: 0.4rem 0.55rem; border: 1px solid var(--hair); border-radius: 8px; background: #fff; color: var(--ink); }
+.kv { display: grid; grid-template-columns: 1fr auto; gap: 0.36rem 0.8rem; font-size: 0.88rem; padding-top: 0.3rem; border-top: 1px solid var(--hair); }
+.kv span { color: var(--muted); }
+.kv output { font: 600 0.9rem var(--font-mono); color: var(--ink); text-align: right; }
+.kv output.B { color: var(--b); }
+.kv output.A { color: var(--a); }
+.lab svg { width: 100%; height: auto; display: block; }
+.note { font-size: 0.86rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- tables ---------- */
+.tblwrap { max-width: var(--wide); overflow-x: auto; }
+table.tbl { border-collapse: collapse; font-size: 0.88rem; width: 100%; max-width: var(--wide); }
+table.tbl th, table.tbl td { padding: 0.45rem 0.5rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; white-space: nowrap; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl td.A, table.tbl th.A { color: var(--a); font-weight: 600; }
+table.tbl td.B, table.tbl th.B { color: var(--b); font-weight: 600; }
+table.tbl tr.hl td { background: #F8FAFF; font-weight: 600; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; font-family: var(--font-ja); }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .lab { grid-template-columns: 1fr; padding: 1rem; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← 最適決定木 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">arXiv:2508.06064 · 2025</div>
+  <h1>A Generic Complete Anytime Beam Search for Optimal Decision Tree</h1>
+  <p class="subtitle">最適決定木のための汎用的で完全な任意時間ビーム探索（CA-DL8.5）</p>
+
+  <ul class="authors">
+    <li><b>Harold Silvère Kiossou</b><span>UCLouvain, ICTEAM</span></li>
+    <li><b>Siegfried Nijssen</b><span>UCLouvain, ICTEAM / KU Leuven, DTAI</span></li>
+    <li><b>Pierre Schaus</b><span>UCLouvain, ICTEAM</span></li>
+  </ul>
+
+  <p class="lead">動的計画法で最適な決定木を求める DL8.5 は深さ優先で探索するので、<span class="A">途中で打ち切ると左端の枝ばかり調べた偏った木しか返せない</span>。本論文は枝刈りの規則を厳しくして探索を始め、やり直すたびに規則を緩める完全任意時間ビーム探索（CABS）を DL8.5 に組み込んだ <span class="B">CA-DL8.5</span> を提案する。規則は差し替えられる部品として設計され、既存の LDS-DL8.5 と Top-\(k\)-DL8.5 はその特別な場合になる。CP4IM の 25 データで比べると、限定逸脱探索の規則（Discrepancy）を使った CA-DL8.5 が平均 primal integral で DL8.5 と Blossom を上回った。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://arxiv.org/abs/2508.06064">arXiv</a>
+    <a class="btn" href="https://anonymous.4open.science/r/cadl85/">Code</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。DL8.5の深さ優先探索が左端の枝にとどまる問題、規則を緩めながら探索をやり直すCA-DL8.5の外側のループ、4種類の規則、深さ6と7の平均primal integralの比較、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">深さ 6 の 300 秒で 7.4</span><span class="d">平均 primal integral（小さいほど良い）は、CA-Discrepancy（monotonic）が 7.4 で最も小さく、Blossom は 8.5、DL8.5 は 28.8 だった。15 秒の短い予算では Blossom の 27.1 が最も小さい。</span></li>
+    <li><span class="k">深さ 7 では Blossom との差が開く</span><span class="d">300 秒で CA-Discrepancy（luby・monotonic）は 14.0、Blossom は 17.2、DL8.5 は 39.5 だった。深さ 7 では 15 秒から 300 秒までのすべての予算で CA-Discrepancy が最も小さい。</span></li>
+    <li><span class="k">最適性の証明は 25 データ中 15 本</span><span class="d">深さ 5・300 秒で最適性まで証明できたデータ数は、CA-Top-\(k^*\) と CA-Top-\(k\) が 15、CA-Discrepancy が 14、Blossom と CA-Gain が 13、CA-Purity が 12、DL8.5 が 11 だった。任意時間性を高めても、最適解に到達する力は落ちていない。</span></li>
+  </ul>
+
+  <section id="problem">
+    <div class="kicker">背景と課題</div>
+    <h2>深さ優先の DL8.5 は左端の枝に長くとどまるので途中で止めると貪欲法より悪い木を返すことがある</h2>
+    <p>CART や C4.5 は分岐を上から1つずつ貪欲に決めるので速いが、最適とは限らない。そこで木全体の誤分類を最小にする厳密解法が、MILP、制約プログラミング、SAT、動的計画法で研究されてきた。そのなかで <a href="../dl85/">DL8.5</a> は二値の特徴量のデータで、最小サポートと最大深さの制約のもとで誤分類が最小の木を求める。探索は OR-AND 木の深さ優先で、各ノードで特徴量 \(f\) を選び（OR ノード）、2つの枝 \(\{f, \bar f\}\) を再帰的に解く（AND ノード）。上界による枝刈りと、解いた部分問題を枝ごとに保存するトライのキャッシュで速くしている。</p>
+    <p>枝 \(b\) の誤分類は、そこに届くデータ \(\mathcal{S}(b)\) のうち多数派のクラス以外の件数である。</p>
+    <div class="eq">\[ \mathrm{error}(b) = \lvert \mathcal{S}(b) \rvert - \max_{c \in \mathcal{C}} \lvert \mathcal{S}_c(b) \rvert \]</div>
+    <p>問題は探索の順序にある。特徴量が \(a, b, c\) の3つなら、DL8.5 は経路 \(abc\) とその変形を調べ尽くしてから、ほかの組み合わせに移る。特徴量が多く深さが大きいと、<span class="A">\(ab\bar c\)、\(a\bar b\)、\(\bar a\) のような枝が終盤まで手つかずのまま残る</span>。そのため途中で止めると、完成していない偏った木が返り、単純な貪欲法の木より悪いこともある。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 880 300" role="img" aria-label="特徴量a, b, cの3つで深さ優先に探索するとき、左端の経路abcの周辺だけを調べ、ab否定c、a否定b、否定aの枝が後回しになる様子を示す模式図。">
+        <text x="20" y="26" font-size="14.5" font-weight="650" fill="#16202E">深さ優先の探索が左端にとどまる様子（模式図）</text>
+        <!-- root -->
+        <circle cx="440" cy="64" r="16" fill="#16202E"/>
+        <text x="440" y="69" font-size="12" font-weight="700" fill="#FFFFFF" text-anchor="middle">根</text>
+        <!-- depth1 -->
+        <line x1="440" y1="80" x2="250" y2="130" stroke="#C2410C" stroke-width="2.6"/>
+        <line x1="440" y1="80" x2="630" y2="130" stroke="#94A3B8" stroke-width="1.6" stroke-dasharray="6 5"/>
+        <text x="330" y="100" font-size="13" font-weight="700" fill="#C2410C">a</text>
+        <text x="548" y="100" font-size="13" fill="#5B6676">ā</text>
+        <circle cx="250" cy="142" r="13" fill="#C2410C"/>
+        <circle cx="630" cy="142" r="13" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.6" stroke-dasharray="4 3"/>
+        <!-- depth2 under a -->
+        <line x1="250" y1="155" x2="150" y2="200" stroke="#C2410C" stroke-width="2.6"/>
+        <line x1="250" y1="155" x2="350" y2="200" stroke="#94A3B8" stroke-width="1.6" stroke-dasharray="6 5"/>
+        <text x="186" y="176" font-size="13" font-weight="700" fill="#C2410C">b</text>
+        <text x="306" y="176" font-size="13" fill="#5B6676">b̄</text>
+        <circle cx="150" cy="210" r="11" fill="#C2410C"/>
+        <circle cx="350" cy="210" r="11" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.6" stroke-dasharray="4 3"/>
+        <!-- depth3 under ab -->
+        <line x1="150" y1="221" x2="96" y2="258" stroke="#C2410C" stroke-width="2.6"/>
+        <line x1="150" y1="221" x2="204" y2="258" stroke="#94A3B8" stroke-width="1.6" stroke-dasharray="6 5"/>
+        <text x="110" y="240" font-size="13" font-weight="700" fill="#C2410C">c</text>
+        <text x="184" y="240" font-size="13" fill="#5B6676">c̄</text>
+        <rect x="80" y="258" width="32" height="20" rx="4" fill="#C2410C"/>
+        <rect x="188" y="258" width="32" height="20" rx="4" fill="#FFFFFF" stroke="#94A3B8" stroke-dasharray="4 3"/>
+        <!-- under a-bar etc placeholders -->
+        <line x1="630" y1="155" x2="560" y2="200" stroke="#94A3B8" stroke-width="1.4" stroke-dasharray="6 5"/>
+        <line x1="630" y1="155" x2="700" y2="200" stroke="#94A3B8" stroke-width="1.4" stroke-dasharray="6 5"/>
+        <text x="630" y="230" font-size="12" fill="#5B6676" text-anchor="middle">後回し</text>
+        <text x="350" y="240" font-size="12" fill="#5B6676" text-anchor="middle">後回し</text>
+        <!-- callouts -->
+        <rect x="720" y="56" width="148" height="70" rx="10" fill="#FCEBDF" stroke="#C2410C"/>
+        <text x="794" y="82" font-size="12.5" font-weight="700" fill="#C2410C" text-anchor="middle">実線：先に調べる</text>
+        <text x="794" y="104" font-size="11.5" fill="#16202E" text-anchor="middle">abc とその変形を</text>
+        <text x="794" y="119" font-size="11.5" fill="#16202E" text-anchor="middle">調べ尽くしてから次へ</text>
+        <rect x="720" y="140" width="148" height="70" rx="10" fill="#F2F4F7" stroke="#94A3B8" stroke-dasharray="5 4"/>
+        <text x="794" y="166" font-size="12.5" font-weight="700" fill="#5B6676" text-anchor="middle">破線：後回し</text>
+        <text x="794" y="188" font-size="11.5" fill="#16202E" text-anchor="middle">ab c̄、a b̄、ā は</text>
+        <text x="794" y="203" font-size="11.5" fill="#16202E" text-anchor="middle">終盤まで手つかず</text>
+      </svg>
+      <figcaption>図1　DL8.5 は左端の枝から深さ優先で調べるので、途中で止めると偏った木になりやすい（論文の Figure 1 と「Anytime complete approaches」の段落の説明をもとにした模式図）。</figcaption>
+    </figure>
+    <p>任意時間性（anytime）を高める既存の方法は3つある。<span class="B">LDS-DL8.5</span> は限定逸脱探索（LDS）を DL8.5 に組み込み、貪欲法の木から少しずつ離れた木を調べていく完全な方法である。<span class="B">Top-\(k\)-DL8.5</span> は各ノードで試す特徴量を順位の上位 \(k\) 個に絞るので速いが、最適な木への収束は保証されない。<a href="../blossom/">Blossom</a> は根に近い未展開のノードから層ごとに広げる深さ優先の探索で、時間があれば最適な木に到達する。ただし、これら3つを体系的に比べた研究はなかった。</p>
+  </section>
+
+  <section id="method">
+    <div class="kicker">提案手法：CA-DL8.5</div>
+    <h2>枝刈りの規則を厳しくして探索を始め、やり直すたびに規則を緩めれば任意時間性と完全性を両立できる</h2>
+    <p>ビーム探索は各段階で有望なノードだけを残す探索である。ただし枝刈りが強すぎると解を見落とす。Zhang の完全任意時間ビーム探索（CABS）は、iterative weakening の考え方で、ビーム探索を枝刈りの条件を緩めながら繰り返す。最初は厳しい枝刈りですぐに解を見つけ、回を重ねるごとに広い範囲を調べるので、時間とともに解が良くなり、最後は最適解にたどり着く。</p>
+    <p><span class="B">CA-DL8.5</span>（論文中では CADL8.5 とも書かれる）は、この考え方を DL8.5 に組み込む。DL8.5 の入力（データ \(\mathcal{D}\)、最小サポート、最大深さ）に加えて、探索の範囲を決める規則 \(\mathtt{rule}\) を受け取る。外側のループで探索手続き \(\mathtt{BeamDL8.5}\) を呼び、得られた誤分類を次の回の上界にして、規則を \(\mathtt{relax}\) で緩める（論文 Algorithm 2）。ループは、誤分類が 0 の木が見つかるか、規則をこれ以上緩められないか、時間切れになるまで続く。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 880 250" role="img" aria-label="CA-DL8.5の外側のループ。厳しい規則でBeamDL8.5を実行し、得た誤分類を上界にして規則を緩め、キャッシュを引き継いで再び探索する流れの模式図。">
+        <text x="20" y="26" font-size="14.5" font-weight="650" fill="#16202E">CA-DL8.5 の外側のループ（論文 Algorithm 2 にもとづく模式図）</text>
+        <rect x="20" y="52" width="170" height="86" rx="10" fill="#F2F4F7" stroke="#CBD2DC" stroke-width="1.4"/>
+        <text x="105" y="80" font-size="12.5" font-weight="700" fill="#16202E" text-anchor="middle">初期化</text>
+        <text x="105" y="102" font-size="11.5" fill="#5B6676" text-anchor="middle">上界 ub = +∞</text>
+        <text x="105" y="120" font-size="11.5" fill="#5B6676" text-anchor="middle">根の状態 initial_state</text>
+        <line x1="190" y1="95" x2="226" y2="95" stroke="#1D4ED8" stroke-width="2"/>
+        <polygon points="220,89 231,95 220,101" fill="#1D4ED8"/>
+        <rect x="234" y="52" width="210" height="86" rx="10" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.6"/>
+        <text x="339" y="78" font-size="12.5" font-weight="700" fill="#1D4ED8" text-anchor="middle">BeamDL8.5 で探索</text>
+        <text x="339" y="99" font-size="11.5" fill="#16202E" text-anchor="middle">prune が真のノードは展開しない</text>
+        <text x="339" y="117" font-size="11.5" fill="#16202E" text-anchor="middle">分枝限定とトライのキャッシュ</text>
+        <line x1="444" y1="95" x2="480" y2="95" stroke="#1D4ED8" stroke-width="2"/>
+        <polygon points="474,89 485,95 474,101" fill="#1D4ED8"/>
+        <rect x="488" y="52" width="180" height="86" rx="10" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.6"/>
+        <text x="578" y="78" font-size="12.5" font-weight="700" fill="#1D4ED8" text-anchor="middle">上界を更新</text>
+        <text x="578" y="99" font-size="11.5" fill="#16202E" text-anchor="middle">ub ← 得た木の誤分類</text>
+        <text x="578" y="117" font-size="11.5" fill="#16202E" text-anchor="middle">rule ← relax(rule)</text>
+        <line x1="668" y1="95" x2="704" y2="95" stroke="#1D4ED8" stroke-width="2"/>
+        <polygon points="698,89 709,95 698,101" fill="#1D4ED8"/>
+        <rect x="712" y="52" width="148" height="86" rx="10" fill="#1D4ED8"/>
+        <text x="786" y="78" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">終了条件</text>
+        <text x="786" y="99" font-size="11" fill="#E7EEFC" text-anchor="middle">誤分類 0 ／ 緩められない</text>
+        <text x="786" y="117" font-size="11" fill="#E7EEFC" text-anchor="middle">／ 時間切れ</text>
+        <path d="M578,138 C578,200 339,200 339,142" fill="none" stroke="#1D4ED8" stroke-width="2" stroke-dasharray="7 5"/>
+        <polygon points="333,148 339,137 345,148" fill="#1D4ED8"/>
+        <text x="458" y="212" font-size="12" font-weight="650" fill="#1D4ED8" text-anchor="middle">キャッシュを引き継いでやり直す（調べ尽くしたノードは terminal_state で印を付け、次の回に再利用）</text>
+      </svg>
+      <figcaption>図2　規則を緩めながら探索をやり直す CA-DL8.5 の流れ（論文 Algorithm 2 と本文の説明にもとづく模式図）。</figcaption>
+    </figure>
+    <p>規則を差し替えられるように、CA-DL8.5 は2つの型を使う。型 \(\mathtt{T}\) は枝刈りの判断に使うノードの状態、型 \(\mathtt{R}\) はいまの規則の値を持つ。これらを次の5つの関数で扱う。</p>
+    <ul class="def">
+      <li><strong>update(t, c)</strong>：ノードの文脈（誤分類、データの件数、選んだ特徴量の順位など）から状態を更新する。</li>
+      <li><strong>prune(t, r)</strong>：状態と規則から、そのノードを展開せずに打ち切るかを決める。</li>
+      <li><strong>relax(r)</strong>：次の回でより広く調べるように規則を緩める。</li>
+      <li><strong>terminal_state(t)</strong>：調べ尽くしたノードに印を付け、以後の枝刈りの対象から外す。</li>
+      <li><strong>initial_state(c)</strong>：根の文脈から最初の状態を作る。</li>
+    </ul>
+    <p>キャッシュも回をまたいで使う。各枝 \(b\) について、最良の部分木、誤分類の上界、状態をまとめて保存する。上界が合い、いまの規則で枝刈りされない保存結果があれば、それをそのまま返す。最大深さに達したノードと誤分類 0 のノードは terminal_state で調べ尽くした印を付け、子をすべて最適に解いたノードだけに同じ印を付ける。こうして、一度最適に解いた部分木を後の回で解き直さずに済む。</p>
+  </section>
+
+  <section id="rules">
+    <div class="kicker">4 種類の規則</div>
+    <h2>Purity・Gain・Discrepancy・Top-k の規則を差し替えるだけで既存の任意時間の手法を同じ枠組みで比べられる</h2>
+    <p>論文は規則を4つ実装し、Table 1 にまとめている。どの規則も \(\delta\) ずつ緩める。</p>
+    <ul class="def">
+      <li><strong>Purity</strong>：状態は枝の純度、規則は純度の下限。純度が下限以上の枝は十分に純粋とみなして展開しない。緩めるときは下限を \(\delta\) 上げる（上限 1.0）。</li>
+      <li><strong>Gain</strong>：状態は情報利得の差を根から積み上げた値 \(\mathrm{cum\_gap}\)、規則はその上限 \(\mathrm{max\_gap}\)。上限を超えた枝は打ち切る。緩めるときは上限を \(\delta\) 増やす。</li>
+      <li><strong>Discrepancy</strong>：状態は根からの逸脱の合計 \(\mathrm{tot\_discr}\)、規則はその上限 \(\mathrm{max\_discr}\)。上限を超える枝は打ち切る（Table 1 では \(\mathrm{tot\_discr} \ge \mathrm{max\_discr}\) と書かれている）。緩めるときは上限を \(\delta\) 増やす。</li>
+      <li><strong>Top-\(k\)</strong>：状態はそのノードで選んだ特徴量の順位 \(\mathrm{feat\_idx}\)、規則は幅 \(k\)。\(\mathrm{feat\_idx} \ge k\) の特徴量は試さない。緩めるときは \(k\) を \(\delta\) 増やす。</li>
+    </ul>
+    <p class="src">4つの規則の状態・打ち切る条件・緩め方（論文 Table 1 と各規則の節から要約）。</p>
+    <p><strong>Purity</strong> は枝の純度 \(\mathrm{purity}(b) = 1 - \mathrm{error}(b) / \lvert \mathcal{S}(b) \rvert\) が下限以上になったらその枝を展開しない。たとえば深さ 1 の各枝に 10 件ずつ届き、\(\mathrm{purity}(a) = 0.3\)、\(\mathrm{purity}(\bar a) = 0.7\) で下限が 0.5 なら、\(a\) は展開し、\(\bar a\) は純度が十分なので展開しない。</p>
+    <p><strong>Gain</strong> はノードでの最大の情報利得 \(\tau^*\) と特徴量 \(f\) の利得 \(\tau(f)\) の差を根から積み上げる。</p>
+    <div class="eq">\[ \mathrm{cum\_gap} = \mathrm{cum\_gap}_{\text{parent}} + \bigl(\tau^* - \tau(f)\bigr) \]</div>
+    <p>この値が \(\mathrm{max\_gap}\) 以下の特徴量だけを展開する。\(\mathrm{max\_gap} = 0\) なら C4.5 に近い貪欲法になる。</p>
+    <p><strong>Discrepancy</strong> は LDS-DL8.5 と同じ限定逸脱探索である。各ノードで候補の特徴量に並び順の番号 \(i\) を付け、根からの番号の合計を逸脱とする。逸脱の上限が 0 なら各ノードで先頭の特徴量しか選ばないので、貪欲法の木になる。論文の Figure 2 の例では、根で先頭の \(A\) を選ぶと \(a, \bar a\) の逸脱は 0、2番目の \(B\) を選ぶと 1 になる。\(b\) の下で先頭の \(A\) を選んだ \(ba\) は 1、2番目の \(C\) を選んだ \(bc\) は 2 である。</p>
+    <p><strong>Top-\(k\)</strong> は各ノードで並び順の上位 \(k\) 個の特徴量だけを試す。番号はノードごとに数え、経路では積み上げない。\(k = 1\) なら、並べる基準に応じて CART や C4.5 に近い木になる。論文はさらに、木の深さが1段下がるごとに \(k\) を半分にする（最小は 1）変種 <span class="B">Top-\(k^*\)</span> を提案している。最初のうちの回で、深い層に使う時間を減らすためである。</p>
+    <p>下の対話図で、3つの特徴量の深さ 2 の探索木を例に、規則の値を変えると深さ 2 までの特徴量の組み合わせ（6通り）のうちどれを調べるかを確かめられる。</p>
+    <figure>
+      <div class="lab" id="lab">
+        <div class="ctrl">
+          <label>
+            <span>規則</span>
+            <select id="labRule">
+              <option value="discr" selected>Discrepancy（逸脱の上限）</option>
+              <option value="topk">Top-k（各ノードの幅）</option>
+              <option value="topks">Top-k*（深さごとに幅を半分）</option>
+            </select>
+          </label>
+          <label>
+            <span class="row"><span id="labParamName">逸脱の上限</span><output id="pOut">1</output></span>
+            <input type="range" id="labP" min="0" max="3" step="1" value="1">
+          </label>
+          <div class="kv">
+            <span>調べる組み合わせ</span><output class="B" id="cntOut">—</output>
+            <span>根で試す特徴量</span><output id="rootOut">—</output>
+            <span>2段目で試す特徴量</span><output id="childOut">—</output>
+          </div>
+          <p class="note" id="labNote"></p>
+        </div>
+        <div>
+          <svg id="labsvg" viewBox="0 0 540 300" role="img" aria-label="特徴量A, B, Cの深さ2の探索木で、規則の値ごとに調べる組み合わせを青で示す対話図。"></svg>
+        </div>
+      </div>
+      <figcaption>図3　規則ごとに調べる範囲の違い（解説者による模式図）。根では A, B, C の順、2段目では残る2つの特徴量を元の順に並べるとし、逸脱は並び順の番号（0 から）の合計とした。Discrepancy は本文の説明に合わせて「合計が上限以下なら調べる」とした。値を1つ大きくすることが、規則を1回緩めることに当たる。</figcaption>
+    </figure>
+  </section>
+
+  <section id="metric">
+    <div class="kicker">評価方法</div>
+    <h2>見つけた解の質を時間で積分した primal integral で途中で止めたときの木の良さを比べる</h2>
+    <p>任意時間性の比較には最適化ソルバーの評価に使われる平均 primal integral を使う。時刻 \(t\) の暫定解 \(x(t)\) と最適解（または既知の最良解）\(x_{\text{opt}}\) の primal gap を次のように定める。</p>
+    <div class="eq">\[ \gamma\bigl(x(t)\bigr) = \frac{\lvert x(t) - x_{\text{opt}} \rvert}{\lvert x(t) \rvert} \]</div>
+    <p>関数 \(p(t)\) は、時刻 \(t\) までに解がなければ 1、あれば \(\gamma(x(t))\) とする。新しい暫定解が見つかるたびに下がる階段関数で、最適解に達すると 0 になる。primal integral はこれを時間の範囲 \(T\) で積分した値である。</p>
+    <div class="eq">\[ P(T) = \int_0^T p(t)\,dt = \sum_{i=1}^{n} p(t_{i-1}) \cdot (t_i - t_{i-1}) \]</div>
+    <p>\(t_i\) は新しい暫定解が見つかった時刻である。同じ解でも早く見つけるほど、また同じ時刻でも良い解を見つけるほど \(P\) は小さくなる。\(P(t_{\max}) / t_{\max}\) は探索中の解の平均的な質と読め、小さいほど、任意の時刻で止めたときの木が良い。</p>
+    <p>実験は CP4IM の 25 データで、最小サポートを 1 とした。計算機は Intel Xeon Platinum 8160、メモリ 320 GB である。比較相手は scikit-learn の C4.5、DL8.5、Blossom、規則の範囲を固定した Top-3 と Top-5 である。DL8.5 が 1 秒未満で最適解を見つけるデータは除いた。Gain、Discrepancy、Top-\(k\) の規則の緩め方は、一定量（1）ずつ増やす monotonic、一定の倍率（2）を掛ける exponential、Luby 数列に従って増やす luby の3通りを比べた。</p>
+  </section>
+
+  <section id="results">
+    <div class="kicker">結果</div>
+    <h2>Discrepancy の規則が最も良く、短い予算では Blossom が強いが時間が延びると CA-DL8.5 が追い抜く</h2>
+    <p>深さ 6 と 7 で、時間の予算を 15 秒から 300 秒まで変えたときの平均 primal integral を表1にまとめる。どちらの深さでも、規則を変えた CA-DL8.5 はどれも DL8.5 より小さい。</p>
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead>
+          <tr><th>手法</th><th>緩め方</th><th>深さ 6・15 秒</th><th>深さ 6・60 秒</th><th>深さ 6・300 秒</th><th>深さ 7・15 秒</th><th>深さ 7・60 秒</th><th>深さ 7・300 秒</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>C4.5</td><td>—</td><td>64.3</td><td>64.3</td><td>64.3</td><td>69.3</td><td>69.3</td><td>69.3</td></tr>
+          <tr><td>Top-3</td><td>—</td><td>46.3</td><td>44.4</td><td>44.0</td><td>52.9</td><td>51.1</td><td>50.6</td></tr>
+          <tr><td>Top-5</td><td>—</td><td>37.5</td><td>34.3</td><td>33.5</td><td>46.8</td><td>38.5</td><td>36.5</td></tr>
+          <tr><td>DL8.5</td><td>—</td><td class="A">46.6</td><td class="A">34.6</td><td class="A">28.8</td><td class="A">58.3</td><td class="A">47.2</td><td class="A">39.5</td></tr>
+          <tr><td>Blossom</td><td>—</td><td><b>27.1</b></td><td>19.6</td><td>8.5</td><td>37.1</td><td>24.7</td><td>17.2</td></tr>
+          <tr><td>CA-Purity</td><td>—</td><td>48.8</td><td>36.8</td><td>26.7</td><td>55.9</td><td>45.7</td><td>39.7</td></tr>
+          <tr><td>CA-Gain</td><td>exponential</td><td>43.7</td><td>32.2</td><td>24.7</td><td>50.5</td><td>39.1</td><td>32.5</td></tr>
+          <tr><td>CA-Gain</td><td>luby</td><td>42.8</td><td>31.5</td><td>21.2</td><td>54.7</td><td>45.6</td><td>36.9</td></tr>
+          <tr><td>CA-Gain</td><td>monotonic</td><td>43.2</td><td>32.3</td><td>21.5</td><td>55.1</td><td>46.2</td><td>38.5</td></tr>
+          <tr><td>CA-Discrepancy</td><td>exponential</td><td>29.1</td><td>18.6</td><td>11.4</td><td>33.0</td><td>25.0</td><td>17.8</td></tr>
+          <tr><td>CA-Discrepancy</td><td>luby</td><td>27.2</td><td><b>16.7</b></td><td>7.8</td><td><b>31.3</b></td><td>22.8</td><td><b>14.0</b></td></tr>
+          <tr><td>CA-Discrepancy</td><td>monotonic</td><td>27.4</td><td>16.7</td><td class="B"><b>7.4</b></td><td>31.5</td><td><b>22.5</b></td><td>14.0</td></tr>
+          <tr><td>CA-Top-\(k\)</td><td>exponential</td><td>34.9</td><td>24.9</td><td>16.8</td><td>41.8</td><td>28.5</td><td>21.1</td></tr>
+          <tr><td>CA-Top-\(k\)</td><td>luby</td><td>32.7</td><td>20.5</td><td>12.0</td><td>39.4</td><td>25.3</td><td>18.0</td></tr>
+          <tr><td>CA-Top-\(k\)</td><td>monotonic</td><td>31.1</td><td>19.0</td><td>11.3</td><td>37.7</td><td>24.2</td><td>16.6</td></tr>
+          <tr><td>CA-Top-\(k^*\)</td><td>exponential</td><td>34.4</td><td>23.3</td><td>11.4</td><td>41.8</td><td>33.9</td><td>26.6</td></tr>
+          <tr><td>CA-Top-\(k^*\)</td><td>luby</td><td>31.0</td><td>18.0</td><td>7.7</td><td>39.6</td><td>30.7</td><td>22.3</td></tr>
+          <tr><td>CA-Top-\(k^*\)</td><td>monotonic</td><td>31.2</td><td>18.4</td><td>7.7</td><td>41.8</td><td>31.3</td><td>22.6</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表1　平均 primal integral（小さいほど良い）。論文 Table 2（深さ 6）と Table 3（深さ 7）から 15・60・300 秒の列を転記した（30・120・240 秒の列は省略）。太字は論文で各列の最小として示された値。</p>
+    <p>深さ 6 の 300 秒では、CA-Discrepancy（monotonic）の 7.4 が最も小さく、CA-Top-\(k^*\) が 7.7 で続く。15〜30 秒の短い予算では Blossom の初期の解が良く、CA-DL8.5 の多くの組み合わせを上回る。ただし時間が延びると CA-DL8.5 が追いつき、追い抜く。この傾向は深さ 7 でよりはっきりし、300 秒で CA-Discrepancy（monotonic・luby）は 14.0、Blossom は 17.2 だった。論文は、CA-DL8.5 が探索空間の広い範囲を調べるのに対し、Blossom は特定の木の深い層を詰めてから別の場所に移る傾向があることを理由に挙げている。</p>
+    <p>規則のなかでは Discrepancy が一貫して最も良く、Top-\(k\) と Top-\(k^*\) も長い予算で良い。Gain と Purity は遅れた。論文によると、Gain の規則は大きな部分木を選びがちで1回の探索が長くなり、Purity は探索の範囲が実際に広がるまでに効果の薄い緩和を何度も要することがある。C4.5、Top-3、Top-5 はすぐに解を返すが、時間をかけても解は良くならない。Top-5 は 15〜30 秒の短い予算で一時的に DL8.5 を上回った。</p>
+    <p>最適性の証明（深さ 5、300 秒）も比べた。最適な木を見つけて証明できたデータ数は次のとおりである。</p>
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead><tr><th>手法</th><th>CA-Top-\(k^*\)</th><th>CA-Top-\(k\)</th><th>CA-Discrepancy</th><th>Blossom</th><th>CA-Gain</th><th>CA-Purity</th><th>DL8.5</th></tr></thead>
+        <tbody><tr><td>25 データ中</td><td class="B"><b>15</b></td><td>15</td><td>14</td><td>13</td><td>13</td><td>12</td><td class="A">11</td></tr></tbody>
+      </table>
+    </div>
+    <p class="src">表2　深さ 5・300 秒で最適性まで証明できたデータ数（論文の Figure 3 についての本文の記述から。図の曲線からは値を読み取っていない）。</p>
+    <p>CA-Top-\(k^*\) は最も多い 15 データを解き、ほとんどの時間帯でほかの手法より速く解いた。Blossom は序盤の立ち上がりが急だが、CA-DL8.5 のどの規則よりも早く頭打ちになる。CA-Discrepancy と CA-Top-\(k\) は 50 秒を過ぎたあたりからほかの手法を上回る。規則で探索を絞っても、最適解に到達する力は落ちていない。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">最適決定木の研究の中での位置づけ</div>
+    <h2>DL8.5 系の任意時間の工夫を規則の差し替えとして1つの完全な枠組みにまとめた</h2>
+    <ul class="def">
+      <li><strong>解く問題と前提</strong>：二値の特徴量のデータで、最大深さと最小サポートの制約のもとで誤分類が最小の決定木を求める。<a href="../dl85/">DL8.5</a> の分枝限定とトライのキャッシュをそのまま使い、外側のループと規則を加える。</li>
+      <li><strong>先行研究との違い</strong>：Discrepancy の規則は LDS-DL8.5 と同じで、Top-\(k\) の規則は Top-\(k\)-DL8.5 に規則を緩める手順を足して完全にしたものである。<a href="../blossom/">Blossom</a> とは探索の順序が根本的に違い、短い予算では Blossom、長い予算では CA-DL8.5 が良かった。同じグループの <a href="../ca-contree/">CA-ConTree</a> は、連続の特徴量を扱う ConTree に限定逸脱探索を組み込んでいる。</li>
+      <li><strong>限界と今後の課題</strong>：実験は CP4IM の二値化した 25 データに限られ、Gain と Discrepancy のような規則の組み合わせは今後の課題とされている。規則ごとの性能の差は経験的な比較で、なぜ Discrepancy が良いかの理論的な説明はない。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <p class="src">このページの数値・数式・表は arXiv:2508.06064 の LaTeX 原稿（main.tex）にもとづく。原稿は AAAI 2026 の書式で書かれているが、採録の情報は確認できていない。arXiv のライセンスは非独占配布ライセンス（arXiv default non-exclusive license to distribute 1.0）なので、論文の図は転載せず、模式図と本文・表の数値から作った図を使った。</p>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@misc{kiossou2025generic,
+  title         = {A Generic Complete Anytime Beam Search for Optimal Decision Tree},
+  author        = {Kiossou, Harold Silv{\`e}re and Nijssen, Siegfried and Schaus, Pierre},
+  year          = {2025},
+  eprint        = {2508.06064},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.LG},
+  url           = {https://arxiv.org/abs/2508.06064}
+}</pre>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- interactive figure: which depth-2 combinations each rule explores (schematic) ----------
+(function () {
+  var NS = 'http://www.w3.org/2000/svg';
+  var svg = document.getElementById('labsvg');
+  function mk(t, a, txt) {
+    var e = document.createElementNS(NS, t);
+    for (var k in a) e.setAttribute(k, a[k]);
+    if (txt != null) e.textContent = txt;
+    svg.appendChild(e);
+    return e;
+  }
+  var FEATS = ['A', 'B', 'C'];
+  // root choice i (0..2), child choice j (0..1) among remaining features in original order
+  var combos = [];
+  for (var i = 0; i < 3; i++) {
+    var rest = FEATS.filter(function (_, k) { return k !== i; });
+    for (var j = 0; j < 2; j++) combos.push({ i: i, j: j, root: FEATS[i], child: rest[j] });
+  }
+  mk('text', { x: 10, y: 20, 'font-size': 13.5, 'font-weight': 650, fill: '#16202E' }, '深さ 2 の探索木（特徴量 A, B, C）');
+  mk('circle', { cx: 270, cy: 52, r: 14, fill: '#16202E' });
+  mk('text', { x: 270, y: 57, 'font-size': 11, 'font-weight': 700, fill: '#FFFFFF', 'text-anchor': 'middle' }, '根');
+  var rootX = [100, 270, 440], leafDX = [-45, 45];
+  var rootEls = [], leafEls = [];
+  for (var r = 0; r < 3; r++) {
+    var ln = mk('line', { x1: 270, y1: 66, x2: rootX[r], y2: 112, 'stroke-width': 2 });
+    var c = mk('circle', { cx: rootX[r], cy: 126, r: 16 });
+    var tx = mk('text', { x: rootX[r], y: 131, 'font-size': 13, 'font-weight': 700, 'text-anchor': 'middle' }, FEATS[r]);
+    var ix = mk('text', { x: (270 + rootX[r]) / 2 + (r === 0 ? -14 : r === 2 ? 14 : 10), y: 92, 'font-size': 11, fill: '#5B6676', 'text-anchor': 'middle' }, '番号 ' + r);
+    rootEls.push({ ln: ln, c: c, tx: tx });
+  }
+  combos.forEach(function (cb) {
+    var x0 = rootX[cb.i], x1 = x0 + leafDX[cb.j];
+    var ln = mk('line', { x1: x0, y1: 142, x2: x1, y2: 196, 'stroke-width': 2 });
+    var rc = mk('rect', { x: x1 - 26, y: 196, width: 52, height: 30, rx: 6 });
+    var tx = mk('text', { x: x1, y: 216, 'font-size': 12.5, 'font-weight': 700, 'text-anchor': 'middle' }, cb.root + '→' + cb.child);
+    var cost = mk('text', { x: x1, y: 244, 'font-size': 10.5, 'text-anchor': 'middle', fill: '#5B6676' }, '');
+    leafEls.push({ cb: cb, ln: ln, rc: rc, tx: tx, cost: cost });
+  });
+  var legend = mk('text', { x: 10, y: 286, 'font-size': 11.5, fill: '#5B6676' }, '青：この回で調べる　灰：打ち切る');
+
+  var sel = document.getElementById('labRule'), rng = document.getElementById('labP');
+  var pOut = document.getElementById('pOut'), pName = document.getElementById('labParamName');
+  var cntOut = document.getElementById('cntOut'), rootOut = document.getElementById('rootOut'), childOut = document.getElementById('childOut');
+  var note = document.getElementById('labNote');
+
+  function update() {
+    var rule = sel.value, p = Number(rng.value);
+    if (rule === 'discr') { rng.min = 0; rng.max = 3; pName.textContent = '逸脱の上限'; }
+    else { rng.min = 1; rng.max = 4; pName.textContent = rule === 'topk' ? '幅 k' : '根での幅 k'; }
+    p = Math.min(Math.max(Number(rng.value), Number(rng.min)), Number(rng.max)); rng.value = p;
+    pOut.textContent = String(p);
+    var kRoot = p, kChild = rule === 'topks' ? Math.max(1, Math.floor(p / 2)) : p;
+    var on = function (cb) {
+      if (rule === 'discr') return cb.i + cb.j <= p;
+      return cb.i < kRoot && cb.j < kChild;
+    };
+    var rootOn = [false, false, false], n = 0;
+    leafEls.forEach(function (L) {
+      var a = on(L.cb);
+      if (a) { rootOn[L.cb.i] = true; n++; }
+      L.ln.setAttribute('stroke', a ? '#1D4ED8' : '#CBD2DC');
+      L.ln.setAttribute('stroke-dasharray', a ? 'none' : '5 4');
+      L.rc.setAttribute('fill', a ? '#1D4ED8' : '#F2F4F7');
+      L.rc.setAttribute('stroke', a ? '#1D4ED8' : '#CBD2DC');
+      L.tx.setAttribute('fill', a ? '#FFFFFF' : '#5B6676');
+      L.cost.textContent = rule === 'discr' ? '逸脱 ' + (L.cb.i + L.cb.j) : '番号 ' + L.cb.i + '・' + L.cb.j;
+    });
+    rootEls.forEach(function (R, r) {
+      var a = rootOn[r];
+      R.ln.setAttribute('stroke', a ? '#1D4ED8' : '#CBD2DC');
+      R.ln.setAttribute('stroke-dasharray', a ? 'none' : '5 4');
+      R.c.setAttribute('fill', a ? '#E7EEFC' : '#F2F4F7');
+      R.c.setAttribute('stroke', a ? '#1D4ED8' : '#CBD2DC');
+      R.tx.setAttribute('fill', a ? '#1D4ED8' : '#5B6676');
+    });
+    cntOut.textContent = n + ' / 6 通り';
+    if (rule === 'discr') {
+      rootOut.textContent = '逸脱の合計で決まる';
+      childOut.textContent = '逸脱の合計で決まる';
+      note.textContent = p === 0 ? '上限 0 では各ノードで先頭の特徴量だけを選ぶので、貪欲法の木（A→B）だけを調べる。'
+        : p === 3 ? '上限 3 で 6 通りすべてを調べる。これ以上緩める必要はなく、探索は完全になる。'
+        : '根で後ろの特徴量を選ぶほど、2段目で使える逸脱が減る。浅い所でも深い所でも、先頭から外れた選択を少しずつ許していく。';
+    } else {
+      rootOut.textContent = Math.min(kRoot, 3) + ' 個';
+      childOut.textContent = Math.min(kChild, 2) + ' 個';
+      note.textContent = rule === 'topk'
+        ? (p === 1 ? 'k = 1 では各ノードで先頭の1つだけを試すので、貪欲法の木になる。' : '番号はノードごとに数えるので、根で何を選んでも2段目では上位 ' + Math.min(kChild, 2) + ' 個を試す。')
+        : '深さが1段下がるごとに幅を半分（最小 1）にするので、最初のうちの回は浅い層の選択を広く試し、深い層に使う時間を抑える。';
+    }
+  }
+  sel.addEventListener('change', function () { rng.value = sel.value === 'discr' ? 1 : 2; update(); });
+  rng.addEventListener('input', update);
+  update();
+})();
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

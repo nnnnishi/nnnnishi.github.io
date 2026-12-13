@@ -1,0 +1,578 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SMILE：理論的な性能保証つきのオンライン相互推薦（論文解説）</title>
+<meta name="description" content="Online Reciprocal Recommendation with Theoretical Performance Guarantees（F. Vitale, N. Parotsidis, C. Gentile, NeurIPS 2018）の非公式の解説。相互推薦を逐次学習の問題として定式化し、構造がない場合の限界、受け取る反応のクラスタ構造の仮定、全知の推薦者と定数倍で同じ数のマッチを見つける SMILE の理論と実験をまとめる。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE — Japanese-only unofficial explainer (reciprocal recommendation survey)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Section: kicker label -> one-sentence claim (h2) -> short prose -> one figure.
+   Colour : two semantic accents only, used consistently in text, maths, figures and the teaser.
+            --a  (orange) = matchmaking that ignores structure: random reciprocation (OOMM, UROMM),
+                            the general limit Θ(TM/n^2) when the matching graph is random
+            --b  (blue)   = the cluster model and SMILE / I-SMILE: cluster estimation from feedback,
+                            Θ(M) matches comparable to the Omniscient Matchmaker
+   Lang   : Japanese only (unofficial explainer of someone else's paper). data-lang="ja" is fixed;
+            it stays only because ../../../assets/teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(1.85rem, 4.3vw, 2.95rem); font-weight: 650; line-height: 1.12; letter-spacing: -0.022em; max-width: 26ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.2rem; line-height: 1.65; max-width: 40rem; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-ja); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.25rem/1.25 var(--font-ja); }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-ja); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 24em; }
+h2, .lead, .subtitle, .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.55rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+
+/* ---------- self-drawn inline SVG ---------- */
+svg.fig { display: block; width: 100%; max-width: 58rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+
+/* ---------- interactive figure ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: minmax(15rem, 19rem) 1fr; gap: 1.6rem; background: var(--paper); }
+.ctrl { display: flex; flex-direction: column; gap: 1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl select { font: 500 0.9rem var(--font-ja); padding: 0.4rem 0.55rem; border: 1px solid var(--hair); border-radius: 8px; background: #fff; color: var(--ink); }
+.kv { display: grid; grid-template-columns: 1fr auto; gap: 0.36rem 0.8rem; font-size: 0.88rem; padding-top: 0.3rem; border-top: 1px solid var(--hair); }
+.kv span { color: var(--muted); }
+.kv output { font: 600 0.9rem var(--font-mono); color: var(--ink); text-align: right; }
+.kv output.B { color: var(--b); }
+.kv output.A { color: var(--a); }
+.lab svg { width: 100%; height: auto; display: block; }
+.note { font-size: 0.86rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- tables ---------- */
+.tblwrap { max-width: var(--wide); overflow-x: auto; }
+table.tbl { border-collapse: collapse; font-size: 0.88rem; width: 100%; max-width: var(--wide); }
+table.tbl th, table.tbl td { padding: 0.45rem 0.5rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; white-space: nowrap; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl td.A, table.tbl th.A { color: var(--a); font-weight: 600; }
+table.tbl td.B, table.tbl th.B { color: var(--b); font-weight: 600; }
+table.tbl tr.hl td { background: #F8FAFF; font-weight: 600; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; font-family: var(--font-ja); }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .lab { grid-template-columns: 1fr; padding: 1rem; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style></head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← 双方向市場の推薦 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">NeurIPS · 2018</div>
+  <h1>Online Reciprocal Recommendation with Theoretical Performance Guarantees</h1>
+  <p class="subtitle">理論的な性能保証つきのオンライン相互推薦</p>
+
+  <ul class="authors">
+    <li><b>Fabio Vitale</b><span>Department of Computer Science, Sapienza University of Rome (Italy) &amp; INRIA Lille (France)</span></li>
+    <li><b>Nikos Parotsidis</b><span>Department of Computer Science, University of Rome Tor Vergata</span></li>
+    <li><b>Claudio Gentile</b><span>INRIA Lille Nord Europe &amp; Google (New York, USA)</span></li>
+  </ul>
+
+  <p class="lead">相互推薦では、薦めた相手からも「好き」が返ってきたときだけマッチが成立する。本論文はこれを、無作為にログインした利用者に相手を1人ずつ薦めながら両側の好みを学ぶ逐次学習の問題として定式化し、理論的な分析を始めた。好みに構造がなければ<span class="A">どの方法も反応を見ずに無作為に相互確認するのと同程度のマッチしか見つけられない</span>ことを示したうえで、相手側から受け取る反応が少数のクラスタにまとまるという仮定のもとで、<span class="B">全員の好みを事前に知る推薦者と定数倍の差で同じ数のマッチを見つける効率的なアルゴリズム SMILE</span> を提案する。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://papers.nips.cc/paper/2018/hash/97af07a14cacba681feacf3012730892-Abstract.html">Paper</a>
+    <a class="btn" href="https://arxiv.org/abs/1806.01182">arXiv</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。両方向の「好き」がそろったときだけマッチになる相互推薦の流れ、構造がなければどの方法でも見つかるマッチが試した組の割合に比例する限界、受け取る反応で利用者をクラスタに分けて互いに好むクラスタの組だけを薦める SMILE の仕組み、実データ3つの曲線下面積で I-SMILE が基準手法2つを上回った結果、まとめとタイトルカードの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">構造がなければ \(\Theta(TM/n^2)\) どまり</span><span class="d">マッチの位置に仮定を置かないと、どのアルゴリズムでも期待マッチ数は \(O(TM/n^2)\) にとどまる。反応を見ずに無作為に相互確認する OOMM がこの上限に届く（Theorem 1・2）。</span></li>
+    <li><span class="k">SMILE は全知の推薦者と定数倍</span><span class="d">全員の好みを知る推薦者が \(M\) 個のマッチをすべて見つけられる入力で、\(T\) と \(M\) が小さすぎなければ、SMILE も高確率で \(\Theta(M)\) 個を見つける（Theorem 3・Corollary 1）。1ラウンドあたりの償却時間は \(n\) について劣線形（Theorem 5）。</span></li>
+    <li><span class="k">実データで 17.36K 対 12.21K</span><span class="d">チェコのデートサイトから作った最大のデータ（RW-2265-3939）で、マッチ数の曲線下面積は I-SMILE が 17.36K、OOMM が 12.21K、一様無作為の UROMM が 8.35K（論文 Table 2）。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>相互推薦は双方の「好き」がそろったときだけ成功し、両方向の反応は別々のログインで届く</h2>
+    <p>書籍や映画を薦めるふつうの推薦では、薦められた利用者が気に入れば成功である。求人サービス、異性間のオンラインデート、ルームメイト探しのような相互推薦（reciprocal recommendation）では、一方の側の利用者にもう一方の側の利用者を薦め、両者が互いに関心をもったときだけ推薦が成功する。</p>
+    <p>論文は、このやりとりが段階的で、両者のタイミングもそろわない点を強調する。男性の Bob がログインして女性の Geena を薦められ「好き」と答えても、Geena はそれを知らない。後日 Geena がログインし、システムが Bob を薦めて彼女も「好き」と答えたとき、初めて推薦が成功する（図1）。</p>
+    <p>相互推薦はそれまで主にデータマイニング、推薦システム、ソーシャルネットワーク分析の分野で研究され、協調フィルタリングを利用者の特徴の類似度に応用する工夫などがあったが、理論面はほとんど手つかずだった（論文 1 節）。本論文はプロフィールのような明示的な特徴を使わず、過去の行動から得られる暗黙の反応だけからマッチを作る問題に絞って分析する。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 880 300" role="img" aria-label="相互推薦でマッチが成立するまでの模式図。左のパネルでは、ログインした Bob が Geena を薦められて好きと答える。右のパネルでは、後のラウンドでログインした Geena が Bob を薦められて好きと答え、両方向がそろってマッチが成立する。">
+        <defs>
+          <marker id="f1ah" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#16202E"/></marker>
+          <marker id="f1ahg" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#9AA4B2"/></marker>
+        </defs>
+        <text x="20" y="26" font-size="14.5" font-weight="650" fill="#16202E">マッチが成立するまでの流れ（論文 1・2 節にもとづく模式図）</text>
+
+        <rect x="20" y="44" width="410" height="212" rx="12" fill="#F8F9FB" stroke="#D9DEE6"/>
+        <text x="38" y="70" font-size="13.5" font-weight="700" fill="#16202E">ラウンド t₁ の前半：Bob がログイン</text>
+        <text x="110" y="100" font-size="12" font-weight="600" fill="#5B6676" text-anchor="middle">B 側</text>
+        <text x="340" y="100" font-size="12" font-weight="600" fill="#5B6676" text-anchor="middle">G 側</text>
+        <circle cx="110" cy="125" r="13" fill="#FFFFFF" stroke="#9AA4B2" stroke-width="1.4"/>
+        <circle cx="110" cy="170" r="16" fill="#16202E"/>
+        <circle cx="110" cy="215" r="13" fill="#FFFFFF" stroke="#9AA4B2" stroke-width="1.4"/>
+        <circle cx="340" cy="125" r="16" fill="#FFFFFF" stroke="#16202E" stroke-width="2"/>
+        <circle cx="340" cy="170" r="13" fill="#FFFFFF" stroke="#9AA4B2" stroke-width="1.4"/>
+        <circle cx="340" cy="215" r="13" fill="#FFFFFF" stroke="#9AA4B2" stroke-width="1.4"/>
+        <text x="86" y="175" font-size="13" font-weight="650" fill="#16202E" text-anchor="end">Bob</text>
+        <text x="364" y="130" font-size="13" font-weight="650" fill="#16202E">Geena</text>
+        <line x1="127" y1="166" x2="322" y2="129" stroke="#16202E" stroke-width="2" marker-end="url(#f1ah)"/>
+        <text x="224" y="136" font-size="12.5" font-weight="650" fill="#16202E" text-anchor="middle">+1（好き）</text>
+        <text x="225" y="244" font-size="12.5" fill="#5B6676" text-anchor="middle">Geena を薦められて「好き」と答える。Geena はまだ知らない</text>
+
+        <rect x="450" y="44" width="410" height="212" rx="12" fill="#F8F9FB" stroke="#D9DEE6"/>
+        <text x="468" y="70" font-size="13.5" font-weight="700" fill="#16202E">後のラウンド t₂ の後半：Geena がログイン</text>
+        <text x="540" y="100" font-size="12" font-weight="600" fill="#5B6676" text-anchor="middle">B 側</text>
+        <text x="770" y="100" font-size="12" font-weight="600" fill="#5B6676" text-anchor="middle">G 側</text>
+        <circle cx="540" cy="125" r="13" fill="#FFFFFF" stroke="#9AA4B2" stroke-width="1.4"/>
+        <circle cx="540" cy="170" r="16" fill="#FFFFFF" stroke="#16202E" stroke-width="2"/>
+        <circle cx="540" cy="215" r="13" fill="#FFFFFF" stroke="#9AA4B2" stroke-width="1.4"/>
+        <circle cx="770" cy="125" r="16" fill="#16202E"/>
+        <circle cx="770" cy="170" r="13" fill="#FFFFFF" stroke="#9AA4B2" stroke-width="1.4"/>
+        <circle cx="770" cy="215" r="13" fill="#FFFFFF" stroke="#9AA4B2" stroke-width="1.4"/>
+        <text x="516" y="175" font-size="13" font-weight="650" fill="#16202E" text-anchor="end">Bob</text>
+        <text x="794" y="130" font-size="13" font-weight="650" fill="#16202E">Geena</text>
+        <line x1="557" y1="161" x2="752" y2="124" stroke="#9AA4B2" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#f1ahg)"/>
+        <line x1="753" y1="134" x2="558" y2="171" stroke="#16202E" stroke-width="2" marker-end="url(#f1ah)"/>
+        <text x="640" y="128" font-size="11.5" fill="#5B6676" text-anchor="middle">t₁ の +1</text>
+        <text x="672" y="172" font-size="12.5" font-weight="650" fill="#16202E" text-anchor="middle">+1（好き）</text>
+        <rect x="604" y="196" width="104" height="26" rx="13" fill="#16202E"/>
+        <text x="656" y="214" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">マッチ成立</text>
+        <text x="655" y="244" font-size="12.5" fill="#5B6676" text-anchor="middle">Bob を薦められて「好き」と答え、両方向がそろう</text>
+
+        <text x="440" y="284" font-size="12.5" fill="#16202E" text-anchor="middle">逆向きの反応は相手がログインしたときにしか得られない（平均で n ラウンド後）。両方向とも +1 の組だけがマッチになる。</text>
+      </svg>
+      <figcaption>図1　相互推薦でマッチが成立するまでの流れ。論文 1 節の Bob と Geena の例を、論文 2 節の手順にそって描いた模式図。</figcaption>
+    </figure>
+  </section>
+
+  <section id="setting">
+    <div class="kicker">問題設定</div>
+    <h2>推薦者は毎ラウンド無作為にログインした両側の利用者に相手を1人ずつ示し、T ラウンドで見つけたマッチの数を競う</h2>
+    <p>利用者は同じ大きさ \(n\) の2つの側 \(B\)（論文では boys）と \(G\)（girls）に分かれる。隠れた真の好みは符号関数</p>
+    <div class="eq">\[ \sigma : (B\times G)\cup(G\times B)\to\{-1,+1\} \]</div>
+    <p>で表され、\(\sigma(b,g)=+1\) は \(b\) が \(g\) を好むこと、\(\sigma(g,b)=+1\) は \(g\) が \(b\) を好むことを表す。両方向がともに \(+1\) の組をマッチと呼び、その総数を \(M\) と書く。マッチの組を辺とする無向2部グラフがマッチンググラフ \(\mathcal{M}\) で、利用者 \(u\) のマッチ相手の数を \(\deg_{\mathcal{M}}(u)\) と書く。</p>
+    <p>学習アルゴリズム（論文は matchmaker と呼ぶ。以下、推薦者）は、時間軸 \(T\le n^2\) の各ラウンド \(t=1,\dots,T\) で次の手順を行う（論文 2 節）。</p>
+    <ul class="def">
+      <li>前半：\(B\) から一様無作為に選ばれた \(b\) がログインし、推薦者が \(G\) から \(g'\) を1人選んで薦め、反応 \(\sigma(b,g')\) が明かされる。</li>
+      <li>後半：\(B\) と \(G\) の役割を入れ替えて同じ手順を行い、無作為にログインした \(g\) に薦めた \(b'\) について \(\sigma(g,b')\) が明かされる。</li>
+      <li>\(\sigma\) は時間で変わらず雑音もないので、同じ辺を2回尋ねる意味はない。マッチは往復の2本目の辺が明かされたラウンドで見つかったと数える。</li>
+    </ul>
+    <p>目的は \(T\) ラウンドで見つかるマッチの数 \(M_T(A)\) を大きくすることである。論文はこれを、\(n\to\infty\) で確率 \(1-O(1/n)\) 以上（以下「高確率で」）成り立つ下界で評価する。比べる基準は \(\sigma\) をすべて知ったうえで \(n^{2T}\) 通りの選び方から最良のものを使う全知の推薦者（Omniscient Matchmaker）\(A^*\) で、そのマッチ数を \(M_T^*\) と書く。各利用者がログインする回数は平均 \(T/n\) なので、\(\deg_{\mathcal{M}}(u)&gt;T/n\) の利用者がいれば \(A^*\) でさえ全マッチを見つけられない。</p>
+  </section>
+
+  <section id="limits">
+    <div class="kicker">一般の限界</div>
+    <h2>好みに構造がなければ、どの推薦者も反応を見ずに無作為に相互確認するのと同程度のマッチしか見つけられない</h2>
+    <p>論文はまず、\(\sigma\) に何の仮定も置かない場合の限界を示す。マッチンググラフが、各辺を独立に同じ確率で生成した無作為2部グラフであれば、過去の反応は次のマッチの位置の手がかりにならない。Theorem 1 によれば、任意の整数 \(m\le n^2/2\) について \(M=m\) となる \(\sigma\) の無作為な生成法があり、その上ではどのアルゴリズム \(A\) でも次が成り立つ。</p>
+    <div class="eq">\[ \mathbb{E}\,M_T(A)=O\!\left(\frac{T}{n^2}\,M\right) \]</div>
+    <p>この上限に届くのが <span class="A">OOMM</span>（Oblivious Online Match Maker）である。OOMM はログインした \(b\) には \(G\) から一様無作為に相手を選ぶ。ログインした \(g\) には、すでに \(g\) について反応したがまだ \(g\) からの反応がない男性の中から無作為に選び、該当者がいなければ \(B\) 全体から無作為に選ぶ。選び方はそれまでに集めた符号に依存しない。Theorem 2 は、\(T-n=\Omega(n)\) なら OOMM が往復の辺の組を一様無作為に \(\Theta(T)\) 組引き、\(\mathbb{E}\,M_T(\mathrm{OOMM})=\Theta(TM/n^2)\) となることを示す。</p>
+    <p>つまり構造がなければ、<span class="A">見つかるマッチは全 \(n^2\) 組のうち試せた組の割合 \(T/n^2\) に比例するだけ</span>で、反応を使った工夫は効かない。一方、すべての利用者で \(\deg_{\mathcal{M}}(u)\le T/n\) なら、\(\mathcal{M}\) が無作為でも \(n\) が大きいとき \(M_T^*=\Theta(M)\) となる。学習で \(A^*\) に近づくには、マッチの生まれ方に構造の仮定が要る（論文 3 節）。</p>
+  </section>
+
+  <section id="model">
+    <div class="kicker">構造の仮定</div>
+    <h2>相手側から受け取る反応のベクトルが少数の小さなクラスタにまとまると仮定すると、学習の余地が生まれる</h2>
+    <p>好み行列 \(\mathbf{B},\mathbf{G}\in\{0,1\}^{n\times n}\) を \(\mathbf{B}_{ij}=\tfrac12\bigl(1+\sigma(b_i,g_j)\bigr)\)、\(\mathbf{G}_{ij}=\tfrac12\bigl(1+\sigma(g_i,b_j)\bigr)\) と置く。\(\mathbf{B}\) の第 \(j\) 列は、女性 \(g_j\) が男性全員から受け取る反応のベクトルである。この \(n\) 本の列ベクトルを、ハミング距離で半径 \(\rho\) 以下の球で覆うのに要る最小の個数を被覆数 \(C^G_\rho\) とする（\(\mathbf{G}\) の列から男性側の \(C^B_\rho\) も同様に定める）。被覆数が小さい半径でも小さければ、利用者は「同じ人たちから好かれる」少数のクラスタにまとまる。</p>
+    <p>\(M=o(n^2)\) のもとで \(\mathcal{M}\) が無作為2部グラフだと、両側の被覆数が 1 でも \(\rho=\Omega(M/n)\) となりうる。そこで論文は \(\rho=o(M/n)\) の範囲に注目し、そこでの被覆数が \(o(n)\)、つまり \(n\) より遅く増えることを基本の仮定とする（論文 4 節）。両側の利用者をクラスタに分ける考え方は、明示的な特徴と協調フィルタリング的な暗黙の特徴を組み合わせる CCR（Akehurst ら 2011）に近い。論文は、マッチングの性能を理論的に評価できるモデルとしては自分たちのものが最初であり、利用者が複数のクラスタに重なって属してよい点も先行の相互推薦のモデルと異なるとしている。</p>
+    <p>行列補完との違いにも触れている。相互推薦で求めるのは \(\mathbf{B}\) と \(\mathbf{G}\) の両方で 1 になる位置で、しかも2つの行列の成分を別々に観測する。各ラウンドで尋ねる組の片方は無作為に決まり、もう片方だけを推薦者が選ぶ「半分は確率的、半分は能動的」な観測なので、行列補完の文献がふつう置く観測の仮定とは大きく異なる。</p>
+  </section>
+
+  <section id="smile">
+    <div class="kicker">提案手法：SMILE</div>
+    <h2>SMILE は代表者と照らし合わせて利用者をクラスタに割り当て、互いに好むクラスタに属する組だけを推薦する</h2>
+    <p><span class="B">SMILE</span>（Sampling Matching Information Leaving out Exceptions）はパラメータ \(S\in[\log n,\ n/\log n]\) をとり、\(B\) と \(G\) を無作為に並べ替えたあと、次の3つの段階で動く（論文 Algorithm 1・4.1 節）。</p>
+    <ul class="def">
+      <li>段階 0（\(M\) の推定）：\(S\) の適切な値は \(M\) で決まるので、まず OOMM を少し走らせ、定数倍の精度の推定値 \(\hat M\) を得る。要するラウンド数は \(T_{\hat M}=\Theta(n^2\log n/M)\) である。</li>
+      <li>段階 I（クラスタの推定）：女性を順に処理し、ログインした男性に今の女性 \(g_i\) を薦めて反応を集める。反応が \(S'=2S+4\sqrt{S\log n}\) 件集まった時点で、既存の代表者 \(g^r\) のうち共通に反応した男性すべてで符号が一致する者がいれば、\(g_i\) をそのクラスタに入れる。いなければ \(g_i\) を新しい代表者とし、反応が \(n/2\) 件集まるまで続ける。男性側も対称に処理する。</li>
+      <li>段階 II（マッチング）：ログインした \(b\) に、\(b\) が \(g\) のクラスタの代表者を好み、かつ \(g\) が \(b\) のクラスタの代表者を好むような、まだ尋ねていない \(g\) を薦める。該当者がいなければ任意に選ぶ。</li>
+    </ul>
+    <p>チェルノフ・ヘフディングの不等式から、代表者でない利用者に集めた \(S'\) 件の反応は、高確率でどの代表者の反応とも \(S\) 件以上重なる。こうして推定したマッチンググラフの誤りは、利用者あたり高確率で \(n\log n/S\) 程度に収まる（論文 4.1 節）。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 880 300" role="img" aria-label="SMILE の3段階を示す模式図。段階0で OOMM を少し走らせてマッチ数を推定し、段階Iで代表者に n/2 件、ほかの利用者に S′ 件の反応を集めて符号が一致する代表者のクラスタに割り当て、段階IIで互いのクラスタの代表者を好む組だけを薦める。">
+        <defs>
+          <marker id="f2ah" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#1D4ED8"/></marker>
+        </defs>
+        <text x="20" y="26" font-size="14.5" font-weight="650" fill="#16202E">SMILE の 3 段階（論文 Algorithm 1・4.1 節にもとづく模式図）</text>
+
+        <rect x="20" y="46" width="196" height="196" rx="12" fill="#F2F4F7" stroke="#CBD2DC" stroke-width="1.4"/>
+        <text x="38" y="72" font-size="13.5" font-weight="700" fill="#16202E">段階 0：M の推定</text>
+        <text x="38" y="102" font-size="12.5" fill="#16202E">OOMM を少し走らせ、</text>
+        <text x="38" y="122" font-size="12.5" fill="#16202E">マッチ数の推定値 M̂ を得る</text>
+        <text x="38" y="152" font-size="12.5" fill="#16202E">M̂ からパラメータ S を</text>
+        <text x="38" y="172" font-size="12.5" fill="#16202E">決める</text>
+        <text x="38" y="210" font-size="12" fill="#5B6676">Θ(n² log n / M) ラウンド</text>
+
+        <line x1="218" y1="144" x2="240" y2="144" stroke="#1D4ED8" stroke-width="1.8" marker-end="url(#f2ah)"/>
+
+        <rect x="244" y="46" width="352" height="196" rx="12" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.6"/>
+        <text x="262" y="72" font-size="13.5" font-weight="700" fill="#1D4ED8">段階 I：クラスタの推定</text>
+        <text x="262" y="100" font-size="12.5" fill="#16202E">代表者 gʳ には反応を n/2 件、ほかの gᵢ には S′ 件集める</text>
+        <text x="262" y="134" font-size="12" font-weight="650" fill="#16202E" text-anchor="start">gʳ</text>
+        <text x="262" y="160" font-size="12" font-weight="650" fill="#16202E" text-anchor="start">gᵢ</text>
+        <rect x="286" y="120" width="14" height="14" rx="2" fill="#1D4ED8"/>
+        <rect x="303.5" y="120.5" width="13" height="13" rx="2" fill="#FFFFFF" stroke="#9AA4B2" stroke-dasharray="2 2"/>
+        <rect x="320" y="120" width="14" height="14" rx="2" fill="#CBD2DC"/>
+        <rect x="337" y="120" width="14" height="14" rx="2" fill="#1D4ED8"/>
+        <rect x="354.5" y="120.5" width="13" height="13" rx="2" fill="#FFFFFF" stroke="#9AA4B2" stroke-dasharray="2 2"/>
+        <rect x="371" y="120" width="14" height="14" rx="2" fill="#CBD2DC"/>
+        <rect x="388.5" y="120.5" width="13" height="13" rx="2" fill="#FFFFFF" stroke="#9AA4B2" stroke-dasharray="2 2"/>
+        <rect x="405" y="120" width="14" height="14" rx="2" fill="#1D4ED8"/>
+        <rect x="422.5" y="120.5" width="13" height="13" rx="2" fill="#FFFFFF" stroke="#9AA4B2" stroke-dasharray="2 2"/>
+        <rect x="439.5" y="120.5" width="13" height="13" rx="2" fill="#FFFFFF" stroke="#9AA4B2" stroke-dasharray="2 2"/>
+        <rect x="456" y="120" width="14" height="14" rx="2" fill="#1D4ED8"/>
+        <rect x="473.5" y="120.5" width="13" height="13" rx="2" fill="#FFFFFF" stroke="#9AA4B2" stroke-dasharray="2 2"/>
+        <rect x="490.5" y="120.5" width="13" height="13" rx="2" fill="#FFFFFF" stroke="#9AA4B2" stroke-dasharray="2 2"/>
+        <rect x="507" y="120" width="14" height="14" rx="2" fill="#CBD2DC"/>
+        <rect x="524.5" y="120.5" width="13" height="13" rx="2" fill="#FFFFFF" stroke="#9AA4B2" stroke-dasharray="2 2"/>
+        <rect x="541" y="120" width="14" height="14" rx="2" fill="#CBD2DC"/>
+        <rect x="558" y="120" width="14" height="14" rx="2" fill="#1D4ED8"/>
+        <rect x="575.5" y="120.5" width="13" height="13" rx="2" fill="#FFFFFF" stroke="#9AA4B2" stroke-dasharray="2 2"/>
+        <rect x="286.5" y="146.5" width="13" height="13" rx="2" fill="#FFFFFF" stroke="#9AA4B2" stroke-dasharray="2 2"/>
+        <rect x="303.5" y="146.5" width="13" height="13" rx="2" fill="#FFFFFF" stroke="#9AA4B2" stroke-dasharray="2 2"/>
+        <rect x="320" y="146" width="14" height="14" rx="2" fill="#CBD2DC"/>
+        <rect x="337.5" y="146.5" width="13" height="13" rx="2" fill="#FFFFFF" stroke="#9AA4B2" stroke-dasharray="2 2"/>
+        <rect x="354.5" y="146.5" width="13" height="13" rx="2" fill="#FFFFFF" stroke="#9AA4B2" stroke-dasharray="2 2"/>
+        <rect x="371" y="146" width="14" height="14" rx="2" fill="#CBD2DC"/>
+        <rect x="388.5" y="146.5" width="13" height="13" rx="2" fill="#FFFFFF" stroke="#9AA4B2" stroke-dasharray="2 2"/>
+        <rect x="405" y="146" width="14" height="14" rx="2" fill="#1D4ED8"/>
+        <rect x="422.5" y="146.5" width="13" height="13" rx="2" fill="#FFFFFF" stroke="#9AA4B2" stroke-dasharray="2 2"/>
+        <rect x="439.5" y="146.5" width="13" height="13" rx="2" fill="#FFFFFF" stroke="#9AA4B2" stroke-dasharray="2 2"/>
+        <rect x="456.5" y="146.5" width="13" height="13" rx="2" fill="#FFFFFF" stroke="#9AA4B2" stroke-dasharray="2 2"/>
+        <rect x="473.5" y="146.5" width="13" height="13" rx="2" fill="#FFFFFF" stroke="#9AA4B2" stroke-dasharray="2 2"/>
+        <rect x="490.5" y="146.5" width="13" height="13" rx="2" fill="#FFFFFF" stroke="#9AA4B2" stroke-dasharray="2 2"/>
+        <rect x="507" y="146" width="14" height="14" rx="2" fill="#CBD2DC"/>
+        <rect x="524.5" y="146.5" width="13" height="13" rx="2" fill="#FFFFFF" stroke="#9AA4B2" stroke-dasharray="2 2"/>
+        <rect x="541.5" y="146.5" width="13" height="13" rx="2" fill="#FFFFFF" stroke="#9AA4B2" stroke-dasharray="2 2"/>
+        <rect x="558.5" y="146.5" width="13" height="13" rx="2" fill="#FFFFFF" stroke="#9AA4B2" stroke-dasharray="2 2"/>
+        <rect x="575" y="146" width="14" height="14" rx="2" fill="#1D4ED8"/>
+        <line x1="327" y1="135" x2="327" y2="145" stroke="#1D4ED8" stroke-width="2"/>
+        <line x1="378" y1="135" x2="378" y2="145" stroke="#1D4ED8" stroke-width="2"/>
+        <line x1="412" y1="135" x2="412" y2="145" stroke="#1D4ED8" stroke-width="2"/>
+        <line x1="514" y1="135" x2="514" y2="145" stroke="#1D4ED8" stroke-width="2"/>
+        <text x="262" y="196" font-size="12.5" fill="#16202E">共通の相手で符号がすべて一致 → gʳ のクラスタへ</text>
+        <text x="262" y="218" font-size="12.5" fill="#16202E">一致する代表者がいなければ gᵢ を新しい代表者に</text>
+
+        <line x1="598" y1="144" x2="620" y2="144" stroke="#1D4ED8" stroke-width="1.8" marker-end="url(#f2ah)"/>
+
+        <rect x="624" y="46" width="236" height="196" rx="12" fill="#1D4ED8"/>
+        <text x="642" y="72" font-size="13.5" font-weight="700" fill="#FFFFFF">段階 II：マッチング</text>
+        <text x="642" y="102" font-size="12.5" fill="#FFFFFF">b に g を薦める条件：</text>
+        <text x="642" y="126" font-size="12.5" fill="#E7EEFC">・b が g の代表者を好む</text>
+        <text x="642" y="148" font-size="12.5" fill="#E7EEFC">・g が b の代表者を好む</text>
+        <text x="642" y="170" font-size="12.5" fill="#E7EEFC">・まだ尋ねていない組</text>
+        <text x="642" y="206" font-size="12" fill="#DBEAFE">該当者がいなければ任意の相手</text>
+
+        <text x="440" y="276" font-size="12.5" fill="#16202E" text-anchor="middle">推定したマッチンググラフの誤りは、利用者あたり高確率で n log n / S 程度に収まる（論文 4.1 節）</text>
+      </svg>
+      <figcaption>図2　SMILE の3段階。段階 I の四角は反応の符号を表し、濃い青が「好き」、灰色が「好まない」、点線の白抜きがまだ尋ねていない相手で、縦線は共通に反応した相手を表す（模式図）。</figcaption>
+    </figure>
+  </section>
+
+  <section id="theory">
+    <div class="kicker">理論保証</div>
+    <h2>SMILE は全員の好みを知る推薦者と定数倍の差で同じ数のマッチを見つけ、必要なラウンド数も下界にほぼ一致する</h2>
+    <p>SMILE が最後までに見つけた代表者の数を \(C^G=|G^r|\)、\(C^B=|B^r|\) とする。Theorem 3 は、\(n\) が大きいとき高確率で \(M_T^*=M\) となる入力について、まず代表者の数が被覆数で抑えられることを示す（\(C^B\) も同様）。</p>
+    <div class="eq">\[ C^G\le\min\Bigl\{\min_{\rho\ge0}\bigl(C^G_{\rho/2}+3\rho S'\bigr),\ n\Bigr\} \]</div>
+    <p>さらに \(T\) と \(M\) が</p>
+    <div class="eq">\[ T=\omega\bigl(n\,(C^G+C^B+S')\bigr),\qquad M=\omega\!\left(\frac{n^2\log n}{S}\right) \]</div>
+    <p>を満たせば、高確率で <span class="B">\(M_T(\mathrm{SMILE})=\Theta(M)\)</span> となる。\(S\) を \(M\) の推定値に合わせて \(S=\gamma n^2\log n/M\)（\(\gamma\) は定数、論文付録 A.2）と置くと、条件は次の1つにまとまる（Corollary 1）。</p>
+    <div class="eq">\[ T=\omega\!\left(n\,(C^G+C^B)+\frac{n^3\log n}{M}\right)\ \Longrightarrow\ M_T(\mathrm{SMILE})=\Theta(M)\quad\text{（高確率で）} \]</div>
+    <p>最小化する \(\rho\) で \(C^G=C^B=n\) となるなら、\(\mathcal{M}\) は無作為2部グラフでもありうる。論文が実際に起こると見込むように、被覆数が \(n\) より十分小さければ、全知の推薦者と同程度のマッチを得るまでのラウンド数が大きく減る。</p>
+    <p>この条件がどこまで必要かを示すのが Theorem 4 である。任意のアルゴリズム \(A\) と \(m\in(n\log n,\ n^2-n\log n)\) について、\(m-\frac{n}{C^G_0+C^B_0-1}&lt;M\le m\) となる \(\sigma\) の無作為な生成法があり、\(\mathbb{E}\,M_T(A)=\Theta(M)\) を得るには次のラウンド数が要る。</p>
+    <div class="eq">\[ T=\Omega\bigl(n\,(C^G_0+C^B_0)+M\bigr) \]</div>
+    <p>定義から \(C^G\le C^G_0\)、\(C^B\le C^B_0\) である。\(M=\omega(n^{3/2}\sqrt{\log n})\) なら Corollary 1 の第2項 \(n^3\log n/M\) は \(o(M)\) になり、SMILE に必要なラウンド数はこの下界にほぼ一致する（Remark 1）。計算量も小さく、実行時間は \(O(T+nS(C^G+C^B))\)、メモリは \(O(n(C^G+C^B))\) で、Corollary 1 の条件のもとでは1ラウンドあたりの償却時間が \(\Theta(1)+o(C^G+C^B)\) となり、常に \(n\) について劣線形である（Theorem 5）。</p>
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead>
+          <tr><th>結果</th><th style="text-align:left">対象と条件</th><th style="text-align:left">主張</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Theorem 1</td><td class="A" style="text-align:left">構造のない入力でのすべてのアルゴリズム</td><td class="A" style="text-align:left">\(\mathbb{E}\,M_T(A)=O(TM/n^2)\)</td></tr>
+          <tr><td>Theorem 2</td><td class="A" style="text-align:left">OOMM、\(T-n=\Omega(n)\)</td><td class="A" style="text-align:left">\(\mathbb{E}\,M_T(\mathrm{OOMM})=\Theta(TM/n^2)\)</td></tr>
+          <tr><td>Theorem 3</td><td class="B" style="text-align:left">SMILE、\(M_T^*=M\)、\(T\) と \(M\) が十分大きい</td><td class="B" style="text-align:left">\(M_T(\mathrm{SMILE})=\Theta(M)\)</td></tr>
+          <tr><td>Corollary 1</td><td class="B" style="text-align:left">SMILE、\(S\) を \(\hat M\) に合わせる</td><td class="B" style="text-align:left">\(T=\omega(n(C^G+C^B)+n^3\log n/M)\) で \(\Theta(M)\)</td></tr>
+          <tr><td>Theorem 4</td><td style="text-align:left">すべてのアルゴリズム（下界）</td><td style="text-align:left">\(T=\Omega(n(C^G_0+C^B_0)+M)\) が必要</td></tr>
+          <tr><td>Theorem 5</td><td class="B" style="text-align:left">SMILE の計算量</td><td class="B" style="text-align:left">時間 \(O(T+nS(C^G+C^B))\)、メモリ \(O(n(C^G+C^B))\)</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表1　論文の理論結果のまとめ（論文 3・4 節から解説者が整理）。主張はいずれも \(n\to\infty\) での漸近的なもので、Theorem 3・Corollary 1 は高確率で成り立つ。</p>
+  </section>
+
+  <section id="experiments">
+    <div class="kicker">実験</div>
+    <h2>合成データとチェコのデートサイトの実データで、I-SMILE は無作為に選ぶ基準手法2つより速くマッチを見つけた</h2>
+    <p>合成データは \(|B|=|G|=2000\) で、両側をそれぞれ \(C_B\) 個、\(C_G\) 個のクラスタに無作為に分ける。各男性はある女性クラスタの全員を確率 0.2 で好み、確率 0.8 で好まない（女性側も同様）。最後に各符号を確率 \(1/(2\log n)\) で反転させる。実データは Brozovsky と Petricek（2007）による公開データで、チェコのデートサイトの 220,970 人が互いを 1（最低）〜10（最高）で評価している。性別の分からない利用者を除き、評価が 2 より大きければ「好き」、それ以外（評価のない組を含む）を「好まない」とした。評価の少ない利用者を順に除き、両側の間の「好き」の数が \(2(\min\{|B|,|G|\})^{3/2}\)、\(1.75(\min\{|B|,|G|\})^{3/2}\)、\(1.5(\min\{|B|,|G|\})^{3/2}\) 以上になるまで密にして、3つのデータを作った（論文 5 節）。</p>
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead>
+          <tr><th rowspan="2">データ</th><th rowspan="2">\(|\mathcal{C}(B)|\) または \(|B|\)</th><th rowspan="2">\(|\mathcal{C}(G)|\) または \(|G|\)</th><th rowspan="2">「好き」の数</th><th rowspan="2">マッチ数</th><th colspan="2">半径 \(2n/\log n\)</th><th colspan="2">半径 \(n/\log n\)</th><th colspan="2">半径 \(0.5n/\log n\)</th></tr>
+          <tr><th>\(|\mathcal{C}(B)|\)</th><th>\(|\mathcal{C}(G)|\)</th><th>\(|\mathcal{C}(B)|\)</th><th>\(|\mathcal{C}(G)|\)</th><th>\(|\mathcal{C}(B)|\)</th><th>\(|\mathcal{C}(G)|\)</th></tr>
+        </thead>
+        <tbody>
+          <tr><td colspan="11"><strong>合成データ（2000 人 × 2000 人、2・3 列目は生成に使ったクラスタ数）</strong></td></tr>
+          <tr><td>S-20-23</td><td>20</td><td>22</td><td>2.45M</td><td>374K</td><td>20</td><td>23</td><td>20</td><td>23</td><td>445</td><td>429</td></tr>
+          <tr><td>S-95-100</td><td>95</td><td>100</td><td>2.46M</td><td>377K</td><td>95</td><td>100</td><td>95</td><td>100</td><td>603</td><td>624</td></tr>
+          <tr><td>S-500-480</td><td>500</td><td>480</td><td>2.47M</td><td>380K</td><td>500</td><td>480</td><td>500</td><td>480</td><td>983</td><td>950</td></tr>
+          <tr><td>S-2000-2000</td><td>2000</td><td>2000</td><td>2.47M</td><td>382K</td><td>2000</td><td>2000</td><td>2000</td><td>2000</td><td>2000</td><td>2000</td></tr>
+          <tr><td colspan="11"><strong>実データ（2・3 列目は各側の人数）</strong></td></tr>
+          <tr><td>RW-1007-1286</td><td>1007</td><td>1286</td><td>125K</td><td>13.9K</td><td class="B">53</td><td class="B">48</td><td>177</td><td>216</td><td>385</td><td>508</td></tr>
+          <tr><td>RW-1526-2564</td><td>1526</td><td>2564</td><td>227K</td><td>19.6K</td><td class="B">37</td><td class="B">45</td><td>138</td><td>216</td><td>339</td><td>601</td></tr>
+          <tr><td>RW-2265-3939</td><td>2265</td><td>3939</td><td>370K</td><td>25.0K</td><td class="B">42</td><td class="B">45</td><td>145</td><td>215</td><td>306</td><td>622</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表2　実験に使ったデータの性質（論文 Table 1 から転記）。右の6列は、同じクラスタ内で許す距離を変えたときのクラスタ数の近似。論文 Table 1 の S-20-23 は、論文 Table 2 では S-20-22 と表記されている。</p>
+    <p>実データでも、半径 \(2n/\log n\) を許せば 1,007〜3,939 人の各側が 37〜53 個のクラスタにまとまる（表2の青字）。論文は、実データとの比較がモデルの仮定の検証も兼ねると述べている。</p>
+    <p>基準手法は、OOMM と、相手を一様無作為に選んで反応を尋ねる UROMM の2つである。実装した <span class="B">I-SMILE</span>（Improved SMILE）は、理論の SMILE から次の点を変えている。段階 I と段階 II を交互に行い、クラスタが見つかったらすぐに使う。見つかった「好き」の逆向きの反応を優先して尋ね、「好まない」のときは尋ねない。同じクラスタかを調べるとき、尋ねた成分の \(1/\log n\) の割合までの不一致を許す。\(S'=S+\sqrt{S\log n}\) とする（論文 5 節・付録 C）。不一致を許す理由について論文は、実データで不一致をまったく許さないと女性のクラスタの数が \(|G|\) とほぼ同じになると報告している。</p>
+    <p>評価には、\(T\in\{1,\dots,2|B||G|\}\) の各時点で見つかったマッチ数の曲線と、その曲線下面積（各時点のマッチ数の和を時点数で割った値）を使う。論文は、試したすべてのデータで I-SMILE が UROMM と OOMM をはっきり上回ったと述べている。曲線下面積は表3と図3のとおりである。</p>
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead>
+          <tr><th>手法</th><th>S-20-22</th><th>S-95-100</th><th>S-500-480</th><th>S-2000-2000</th><th>RW-1007-1286</th><th>RW-1526-2564</th><th>RW-2265-3939</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>UROMM</td><td>125K</td><td>126K</td><td>127K</td><td>127K</td><td>4.69K</td><td>6.42K</td><td>8.35K</td></tr>
+          <tr><td class="A">OOMM</td><td class="A">183K</td><td class="A">184K</td><td class="A">186K</td><td class="A">187K</td><td class="A">6.75K</td><td class="A">9.55K</td><td class="A">12.21K</td></tr>
+          <tr class="hl"><td class="B">I-SMILE</td><td class="B">312K</td><td class="B">296K</td><td class="B">263K</td><td class="B">225K</td><td class="B">9.79K</td><td class="B">13.92K</td><td class="B">17.36K</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表3　マッチ数の曲線下面積（論文付録 C の Table 2 から転記）。論文の表頭は実データを RW-1007- のように略している。</p>
+    <figure>
+<svg class="fig" viewBox="0 0 880 352" role="img" aria-label="論文 Table 2 の曲線下面積の横棒グラフ。左は合成データ4つ、右は実データ3つ。どのデータでも I-SMILE が OOMM と UROMM より大きい。合成データでは、クラスタの多いデータほど I-SMILE の値が小さい。">
+        <text x="20" y="26" font-size="14.5" font-weight="650" fill="#16202E">マッチ数の曲線下面積（論文 Table 2 の値から作図。K は千）</text>
+        <rect x="20" y="42" width="12" height="12" rx="2" fill="#94A3B8"/>
+        <text x="38" y="52" font-size="12" fill="#16202E">UROMM（相手を一様無作為に選ぶ）</text>
+        <rect x="268" y="42" width="12" height="12" rx="2" fill="#C2410C"/>
+        <text x="286" y="52" font-size="12" fill="#16202E">OOMM（反応を見ずに相互確認）</text>
+        <rect x="498" y="42" width="12" height="12" rx="2" fill="#1D4ED8"/>
+        <text x="516" y="52" font-size="12" fill="#16202E">I-SMILE（SMILE の改良版）</text>
+        <rect x="20" y="66" width="410" height="272" rx="12" fill="#FFFFFF" stroke="#D9DEE6"/>
+        <text x="36" y="90" font-size="13" font-weight="650" fill="#16202E">合成データ（2000 人 × 2000 人）</text>
+        <text x="142" y="128" font-size="12" font-weight="600" fill="#16202E" text-anchor="end">S-20-22</text>
+        <rect x="150" y="106" width="89.8" height="11" rx="2" fill="#94A3B8"/>
+        <text x="244.8" y="116" font-size="11" font-weight="500" fill="#5B6676">125K</text>
+        <rect x="150" y="120" width="131.5" height="11" rx="2" fill="#C2410C"/>
+        <text x="286.5" y="130" font-size="11" font-weight="500" fill="#C2410C">183K</text>
+        <rect x="150" y="134" width="224.2" height="11" rx="2" fill="#1D4ED8"/>
+        <text x="379.2" y="144" font-size="11" font-weight="650" fill="#1D4ED8">312K</text>
+        <text x="142" y="184" font-size="12" font-weight="600" fill="#16202E" text-anchor="end">S-95-100</text>
+        <rect x="150" y="162" width="90.6" height="11" rx="2" fill="#94A3B8"/>
+        <text x="245.6" y="172" font-size="11" font-weight="500" fill="#5B6676">126K</text>
+        <rect x="150" y="176" width="132.2" height="11" rx="2" fill="#C2410C"/>
+        <text x="287.2" y="186" font-size="11" font-weight="500" fill="#C2410C">184K</text>
+        <rect x="150" y="190" width="212.8" height="11" rx="2" fill="#1D4ED8"/>
+        <text x="367.8" y="200" font-size="11" font-weight="650" fill="#1D4ED8">296K</text>
+        <text x="142" y="240" font-size="12" font-weight="600" fill="#16202E" text-anchor="end">S-500-480</text>
+        <rect x="150" y="218" width="91.3" height="11" rx="2" fill="#94A3B8"/>
+        <text x="246.3" y="228" font-size="11" font-weight="500" fill="#5B6676">127K</text>
+        <rect x="150" y="232" width="133.7" height="11" rx="2" fill="#C2410C"/>
+        <text x="288.7" y="242" font-size="11" font-weight="500" fill="#C2410C">186K</text>
+        <rect x="150" y="246" width="189.0" height="11" rx="2" fill="#1D4ED8"/>
+        <text x="344.0" y="256" font-size="11" font-weight="650" fill="#1D4ED8">263K</text>
+        <text x="142" y="296" font-size="12" font-weight="600" fill="#16202E" text-anchor="end">S-2000-2000</text>
+        <rect x="150" y="274" width="91.3" height="11" rx="2" fill="#94A3B8"/>
+        <text x="246.3" y="284" font-size="11" font-weight="500" fill="#5B6676">127K</text>
+        <rect x="150" y="288" width="134.4" height="11" rx="2" fill="#C2410C"/>
+        <text x="289.4" y="298" font-size="11" font-weight="500" fill="#C2410C">187K</text>
+        <rect x="150" y="302" width="161.7" height="11" rx="2" fill="#1D4ED8"/>
+        <text x="316.7" y="312" font-size="11" font-weight="650" fill="#1D4ED8">225K</text>
+        <rect x="450" y="66" width="410" height="272" rx="12" fill="#FFFFFF" stroke="#D9DEE6"/>
+        <text x="466" y="90" font-size="13" font-weight="650" fill="#16202E">チェコのデートサイトの実データ</text>
+        <text x="572" y="128" font-size="12" font-weight="600" fill="#16202E" text-anchor="end">RW-1007-1286</text>
+        <rect x="580" y="106" width="59.9" height="11" rx="2" fill="#94A3B8"/>
+        <text x="644.9" y="116" font-size="11" font-weight="500" fill="#5B6676">4.69K</text>
+        <rect x="580" y="120" width="86.2" height="11" rx="2" fill="#C2410C"/>
+        <text x="671.2" y="130" font-size="11" font-weight="500" fill="#C2410C">6.75K</text>
+        <rect x="580" y="134" width="125.1" height="11" rx="2" fill="#1D4ED8"/>
+        <text x="710.1" y="144" font-size="11" font-weight="650" fill="#1D4ED8">9.79K</text>
+        <text x="572" y="202" font-size="12" font-weight="600" fill="#16202E" text-anchor="end">RW-1526-2564</text>
+        <rect x="580" y="180" width="82.0" height="11" rx="2" fill="#94A3B8"/>
+        <text x="667.0" y="190" font-size="11" font-weight="500" fill="#5B6676">6.42K</text>
+        <rect x="580" y="194" width="122.0" height="11" rx="2" fill="#C2410C"/>
+        <text x="707.0" y="204" font-size="11" font-weight="500" fill="#C2410C">9.55K</text>
+        <rect x="580" y="208" width="177.9" height="11" rx="2" fill="#1D4ED8"/>
+        <text x="762.9" y="218" font-size="11" font-weight="650" fill="#1D4ED8">13.92K</text>
+        <text x="572" y="276" font-size="12" font-weight="600" fill="#16202E" text-anchor="end">RW-2265-3939</text>
+        <rect x="580" y="254" width="106.7" height="11" rx="2" fill="#94A3B8"/>
+        <text x="691.7" y="264" font-size="11" font-weight="500" fill="#5B6676">8.35K</text>
+        <rect x="580" y="268" width="156.0" height="11" rx="2" fill="#C2410C"/>
+        <text x="741.0" y="278" font-size="11" font-weight="500" fill="#C2410C">12.21K</text>
+        <rect x="580" y="282" width="221.8" height="11" rx="2" fill="#1D4ED8"/>
+        <text x="806.8" y="292" font-size="11" font-weight="650" fill="#1D4ED8">17.36K</text>
+      </svg>
+      <figcaption>図3　表3の曲線下面積を横棒で示した図（論文 Table 2 の値から解説者が作図）。合成データと実データでは目盛りが異なる。</figcaption>
+    </figure>
+    <p>合成データでは、クラスタの多いデータほど I-SMILE の曲線下面積は小さくなる（S-20-22 の 312K から S-2000-2000 の 225K）。それでも、利用者ごとに別々のクラスタで構造がない S-2000-2000 でも、I-SMILE は OOMM（187K）と UROMM（127K）を上回った。論文は、I-SMILE が「好き」に構造のないグラフでもよく動き、クラスタを学ぶ探索の途中でもマッチを見つけられると説明している。なお、マッチ数の時間変化の曲線は論文の Figure 2・3 にあるが、このページでは図の値を読み取らず、表の値だけを使った。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">相互推薦の研究の中での位置づけ</div>
+    <h2>経験的な手法が中心だった相互推薦に、オンライン学習としての定式化と性能保証を持ち込んだ</h2>
+    <p>このリストの相互推薦の系統では、RECON（Pizzato ら 2010）のように両側の関心を推定して1つのスコアにまとめる手法が多く、市場全体の順位最適化（<a href="../su-2022/">Su ら 2022</a> など）も、推定済みの好みから推薦リストを決める。本論文は好みが分からない状態から、推薦と反応の観測を繰り返して両側の好みとマッチを同時に探す設定を扱い、見つけたマッチの数に理論的な保証を与えた。この整理は解説者によるものである。</p>
+    <ul class="def">
+      <li><strong>解く問題と前提</strong>：両側の人数が同じ \(n\)、利用者は一様無作為にログインし、好みは時間で変わらない雑音のない二値とする。1回のログインで薦める相手は1人で、明示的な特徴は使わない。</li>
+      <li><strong>先行研究との違い</strong>：論文は、データマイニングや推薦システムの分野の相互推薦（CCR、MEET、Pizzato ら 2013、Xia ら 2015 など）は協調フィルタリングなどを応用した経験的な研究で、理論面が手つかずだったとする。クラスタの考え方は CCR に近いが、利用者が複数のクラスタに属してよく、性能を理論的に評価できる点が異なる。行列補完とは観測の仕方と目的が異なる。</li>
+      <li><strong>実験の範囲</strong>：比較相手は無作為に選ぶ基準手法2つだけで、既存の相互推薦の手法とは比べていない。実データは1つのデートサイトのデータから密な部分を取り出したもので、実験で動かしたのは理論の SMILE を変えた I-SMILE である。</li>
+      <li><strong>今後の課題</strong>：論文は、\(\sigma\) の雑音のモデル、二値でない好みへの拡張、「マッチ数と時間」の曲線下面積 \(\sum_{t\in[T]}M_t(A)\) を最大化するアルゴリズム（マッチを集める探索と実際に見つける活用を交互に行う必要がある）、既存のヒューリスティックな手法とのより多くの比較を挙げている。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@inproceedings{vitale2018online,
+  title     = {Online Reciprocal Recommendation with Theoretical Performance Guarantees},
+  author    = {Vitale, Fabio and Parotsidis, Nikos and Gentile, Claudio},
+  booktitle = {Advances in Neural Information Processing Systems},
+  volume    = {31},
+  year      = {2018},
+  url       = {https://papers.nips.cc/paper/2018/hash/97af07a14cacba681feacf3012730892-Abstract.html}
+}</pre>
+    </div>
+    <p class="src">ページの数式・数値は arXiv 版（1806.01182v1、2018 年 6 月 4 日）の LaTeX 原稿にもとづく。掲載先は NeurIPS 2018 の論文集のページ（Advances in Neural Information Processing Systems 31）で確認したが、論文集版の本文との照合はしていない。BibTeX の編者とページは確認できていないため省いた。arXiv の既定の非独占配布ライセンスのため論文の図は転載せず、模式図と本文・表の数値からの作図を使った。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

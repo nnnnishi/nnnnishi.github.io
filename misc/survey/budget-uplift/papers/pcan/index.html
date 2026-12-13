@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>モバイル決済マーケティングにおけるインセンティブ最適化のための敵対的学習（論文解説）</title>
+<meta name="description" content="Adversarial Learning for Incentive Optimization in Mobile Payment Marketing（X. Chen, Z. Liu, L. Yu et al., CIKM 2021, arXiv:2112.15434）の非公式の解説。過去の偏った配分履歴による反応モデルの偏りを、少量のランダム配分データで学んだネットワークを手本にした敵対的学習で補正し、二段階のインセンティブ配分を改善する PCAN をまとめる。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE — Japanese-only unofficial explainer (budget-constrained uplift survey)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Section: kicker label -> one-sentence claim (h2) -> short prose -> one figure.
+   Colour : two semantic accents only, used consistently in text, maths, figures and the teaser.
+            --a  (orange) = the biased allocation logs (95% from the previous policy), BiasedNet's
+                            representation h_b before correction, and baselines trained on them
+                            (SBBM-B, SBBM-Sp, IPW, CausE)
+            --b  (blue)   = the randomised (unbiased) data D_u, UnbiasedNet's representation h_u,
+                            and the proposed PCAN (bias-corrected response model)
+   Lang   : Japanese only (unofficial explainer of someone else's paper). data-lang="ja" is fixed;
+            it stays only because ../../../assets/teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(1.85rem, 4.3vw, 2.95rem); font-weight: 650; line-height: 1.12; letter-spacing: -0.022em; max-width: 26ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.2rem; line-height: 1.65; max-width: 40rem; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-ja); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.25rem/1.25 var(--font-ja); }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-ja); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 24em; }
+h2, .lead, .subtitle, .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.55rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+
+/* ---------- self-drawn inline SVG ---------- */
+svg.fig { display: block; width: 100%; max-width: 58rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+
+/* ---------- interactive figure ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: minmax(15rem, 19rem) 1fr; gap: 1.6rem; background: var(--paper); }
+.ctrl { display: flex; flex-direction: column; gap: 1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl select { font: 500 0.9rem var(--font-ja); padding: 0.4rem 0.55rem; border: 1px solid var(--hair); border-radius: 8px; background: #fff; color: var(--ink); }
+.kv { display: grid; grid-template-columns: 1fr auto; gap: 0.36rem 0.8rem; font-size: 0.88rem; padding-top: 0.3rem; border-top: 1px solid var(--hair); }
+.kv span { color: var(--muted); }
+.kv output { font: 600 0.9rem var(--font-mono); color: var(--ink); text-align: right; }
+.kv output.B { color: var(--b); }
+.kv output.A { color: var(--a); }
+.lab svg { width: 100%; height: auto; display: block; }
+.note { font-size: 0.86rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- tables ---------- */
+.tblwrap { max-width: var(--wide); overflow-x: auto; }
+table.tbl { border-collapse: collapse; font-size: 0.88rem; width: 100%; max-width: var(--wide); }
+table.tbl th, table.tbl td { padding: 0.45rem 0.5rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; white-space: nowrap; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl td.A, table.tbl th.A { color: var(--a); font-weight: 600; }
+table.tbl td.B, table.tbl th.B { color: var(--b); font-weight: 600; }
+table.tbl tr.hl td { background: #F8FAFF; font-weight: 600; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; font-family: var(--font-ja); }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .lab { grid-template-columns: 1fr; padding: 1rem; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+/* ---------- paper figures (CC BY 4.0) ---------- */
+figure img { display: block; width: 100%; max-width: 54rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+.hero p.src { margin-top: -0.9rem; font-size: 0.85rem; }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← 予算制約つきアップリフトモデリング 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">CIKM · 2021 · arXiv 2112.15434</div>
+  <h1>Adversarial Learning for Incentive Optimization in Mobile Payment Marketing</h1>
+  <p class="subtitle">モバイル決済マーケティングにおけるインセンティブ最適化のための敵対的学習</p>
+
+  <ul class="authors">
+    <li><b>Xuanying Chen*</b><span>Ant Financial Services Group</span></li>
+    <li><b>Zhining Liu*</b><span>Ant Financial Services Group</span></li>
+    <li><b>Li Yu*</b><span>Ant Financial Services Group</span></li>
+    <li><b>Sen Li</b><span>Alibaba Group</span></li>
+    <li><b>Lihong Gu</b><span>Ant Financial Services Group</span></li>
+    <li><b>Xiaodong Zeng</b><span>Ant Financial Services Group</span></li>
+    <li><b>Yize Tan</b><span>Ant Financial Services Group</span></li>
+    <li><b>Jinjie Gu</b><span>Ant Financial Services Group</span></li>
+  </ul>
+  <p class="src">* 論文では、最初の3人の貢献が等しいとされている。</p>
+
+  <p class="lead">モバイル決済のキャンペーンでは、反応モデルで利用者ごと・額ごとの支払確率を推定し、線形計画で予算内の額を選ぶ二段階の手順がよく使われる。ところが学習データの大半は<span class="A">過去の偏った配分方策のもとで集めたもの</span>で、額を増やすほど支払確率が下がるという誤った反応曲線を学んでしまう。本論文は<span class="B">少量のランダム配分データで学ぶネットワークの表現に、偏ったデータで学ぶネットワークの表現を敵対的学習で近づける PCAN</span> を提案し、オフライン実験と本番の A/B テストで改善を示した。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://doi.org/10.1145/3459637.3482052">Paper</a>
+    <a class="btn" href="https://arxiv.org/abs/2112.15434">arXiv</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。偏った配分のログで反応モデルを学び線形計画に渡す二段階の手順、偏った履歴では額を増やすほど支払確率が下がって見える仕組み、BiasedNet の表現を UnbiasedNet の表現に敵対的学習で近づける PCAN、AUC の相対改善と本番 A/B テストの結果、まとめとタイトルの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">AUC が SBBM-U 比で +61.92%</span><span class="d">ランダム配分データだけで学んだ SBBM-U に対する相対改善で、データ A での値（論文の Table 1）。比較した5手法の中で最も大きい。データ B では +9.78% だった。</span></li>
+    <li><span class="k">額ごとの較正誤差 PCE も +44.35%</span><span class="d">額ごとの平均の予測と実際の平均の差を測る PCE の、SBBM-U に対する相対改善（データ A、Table 1）。データ B では +19.04% だった。</span></li>
+    <li><span class="k">本番で支払件数が 3% 超増加</span><span class="d">同じ予算で SBBM-Softplus と比べた A/B テストで、2つのキャンペーンのどちらでも支払いの件数が 3% を超えて増えた（4.3 節）。</span></li>
+  </ul>
+
+  <section id="bias">
+    <div class="kicker">背景：偏った配分履歴</div>
+    <h2>過去の配分方策が活発な利用者に少額を配っていたため、履歴データでは額を増やすほど支払確率が下がって見える</h2>
+    <p>予算のもとで利用者ごとのインセンティブを決める問題は、二段階で解かれることが多い。第1段で反応モデルが利用者の支払確率（mobile payment probability、MPP）を額ごとに推定し、第2段で線形計画が予算内の最適な配分を求める（<a href="../unified-budget-allocation/">Zhao ら, 2019</a>; Liu ら, 2019）。本論文は第1段の反応モデルの改善に絞り、第2段の文献には立ち入らない（1 節）。</p>
+    <p>難しいのは、学習に使う支払いのデータが過去の偏った配分方策で作られている点である。活発な利用者はもともと支払確率が高いので、少額を配られることが多い。活発でない利用者は多額を配られても支払いへの関心が低い。その結果、偏ったデータでは額と支払確率の関係が<span class="A">右下がり</span>になる。ランダムに配ったデータでは、実際の行動どおり額とともに上がる（論文の Figure 1a）。</p>
+    <p>偏ったデータで学んだ反応モデルは、<span class="A">少額での反応を過大に、多額での反応を過小に見積もる</span>（Figure 1b）。線形計画はその推定にもとづいて、少額を配りがちになる。偏りのないデータを大量に集めるには全員にランダムに配ればよいが、予算が限られているので現実的でない（1 節）。</p>
+    <figure>
+      <img src="assets/fig1_bias_curve.png" width="1520" height="650" loading="lazy" alt="横軸がインセンティブの額、縦軸が支払確率の2つの折れ線グラフ。左の (a) では、ランダムなデータの青い線が額とともに右上がりで、偏ったデータの橙の線は全体に高いところから右下がりになる。右の (b) では、ランダムなデータで学んだモデルの緑の線が右上がりで、偏ったデータで学んだモデルの黄色の線はほぼ平らにゆるやかに下がる。">
+      <figcaption>図1　インセンティブの額（横軸）と支払確率（縦軸。論文の図では MMP と表記）の関係。(a) ランダムな配分で集めたデータ（青）と過去の偏った配分で集めたデータ（橙）の実績。(b) ランダムなデータで学んだモデル（緑）と偏ったデータで学んだモデル（黄）の推定（論文の Figure 1、CC BY 4.0）。</figcaption>
+    </figure>
+  </section>
+
+  <section id="model">
+    <div class="kicker">問題設定：反応モデル</div>
+    <h2>反応モデルは額について単調な半ブラックボックス型で、ログデータの交差エントロピーを最小にして学ぶ</h2>
+    <p>運用中のシステムから、ログデータ \(D = (X, T, Y)\) を集める。\(x \in X\) は利用者の属性やオンラインでの行動を表す特徴量、\(t \in T\) は配ったインセンティブの額（あらかじめ決めた数個の値）、\(y \in Y\) はモバイル決済で支払ったかどうかのラベルである。反応モデル \(f\) は交差エントロピーを最小にして学ぶ（3.1 節、式 (1)〜(3)）。</p>
+    <div class="eq">\[ \mathcal{L} = \sum_{(y, x, t) \in D} \mathrm{CrossEntropy}\bigl(y, f(x, t)\bigr) \]</div>
+    <div class="eq">\[ f(x_i, t_i) = \sigma\Bigl(\mathrm{SOFTPLUS}\bigl[w_g(h(x_i))\bigr] \cdot t_i + w_p(h(x_i))\Bigr) \]</div>
+    <p>\(h(x_i)\) は利用者の潜在表現、\(\sigma\) はシグモイド関数、\(w_g\) と \(w_p\) は学習する関数、\(\mathrm{SOFTPLUS}(x) = \ln(1 + e^x)\) である。額の係数が softplus で正になるので、額を増やすと支払確率が上がるという単調性が保証される。これは Liu ら（2019）の半ブラックボックスモデル SBBM-Softplus で、softplus を除いた式 (2) が基本の形である。</p>
+    <p>ただし単調性の制約だけでは偏りは取れない。逆傾向スコアで重みをつける方法（IPS）もあるが、偏った露出のもとで方策の間の露出確率が大きく違う場合にはうまく扱えない、と著者らは述べる（3.2 節）。</p>
+  </section>
+
+  <section id="pcan">
+    <div class="kicker">提案手法：PCAN</div>
+    <h2>少量のランダム配分データで学ぶ UnbiasedNet の表現を手本にして、偏ったデータで学ぶ BiasedNet の表現を敵対的学習で近づける</h2>
+    <p>提案手法は price-bias correction adversarial network（PCAN）と呼ばれる。データを、運用中の偏った配分方策から得た大きな標本 \(D_b\) と、ランダムな配分方策から得た小さな標本 \(D_u\) に分ける（\(D = D_b \cup D_u\)）。モデルは2つのサブネット、<span class="A">BiasedNet \(f_b\)</span> と <span class="B">UnbiasedNet \(f_u\)</span> からなり、それぞれ \(D_b\) と \(D_u\) での交差エントロピー \(\mathcal{L}_b\)、\(\mathcal{L}_u\) を最小にする（式 (5)）。特徴量の埋め込み層は2つのサブネットで共有する（図2）。</p>
+    <p>\(D_b\) と \(D_u\) の分布は違っても、同じ利用者の集団なら表現の分布は同じはずだ、と著者らは仮定する。そこで、BiasedNet の表現 \(h_b(x)\) が UnbiasedNet の表現 \(h_u(x)\) と同じ分布に従うように、次の敵対的な目的関数を最適化する（式 (6)）。</p>
+    <div class="eq">\[ \min_{h_b} \max_{d} \; \mathop{\mathbb{E}}_{x \sim D_u}\bigl[\log d(h_u(x))\bigr] + \mathop{\mathbb{E}}_{x \sim D_b}\bigl[\log\bigl(1 - d(h_b(x))\bigr)\bigr] \]</div>
+    <ul class="def">
+      <li><strong>表現生成器（BiasedNet）</strong>：偏ったデータから表現 \(h_b(x)\) を作る。識別器が見誤るように学び、\(h_b\) を \(h_u\) に近づける（3.2.1 節）。</li>
+      <li><strong>偏りの識別器 \(d\)</strong>：表現が \(D_b\) と \(D_u\) のどちらから来たかを見分ける。1つのバッチには両方の標本を混ぜ、正しく見分ける確率を最大にするように学ぶ（3.2.2 節）。</li>
+      <li><strong>手本（UnbiasedNet）</strong>：ランダム配分のデータで学ぶので、表現 \(h_u(x)\) は偏っていないとみなし、\(h_b(x)\) の教師役にする。</li>
+    </ul>
+    <figure>
+      <img src="assets/fig2_framework.png" width="1443" height="512" loading="lazy" alt="左に偏った標本と偏りのない標本があり、共有の埋め込み層を通って上の BiasedNet と下の UnbiasedNet に入る。それぞれの MLP が表現 h_b(x) と h_u(x) を出力し、右上の Biased Response と右下の Unbiased Response の MLP が反応曲線を出す。中央右の偏りの識別器は、h_b(x) か h_u(x) のどちらかを受け取って偏っているかどうかを判定する。">
+      <figcaption>図2　PCAN の構成。偏った標本と偏りのない標本が共有の埋め込みを通って BiasedNet と UnbiasedNet に入り、それぞれの表現 \(h_b(x)\)、\(h_u(x)\) から反応を出力する。偏りの識別器は、表現がどちらの標本から来たかを判定する（論文の Figure 2、CC BY 4.0）。図の凡例では、特徴量が加盟店の属性・文脈・取引履歴となっている。</figcaption>
+    </figure>
+  </section>
+
+  <section id="training">
+    <div class="kicker">学習の手順と配分</div>
+    <h2>ウォームアップのあとに識別器と表現生成器を交互に更新し、学習した BiasedNet の推定を線形計画に渡して額を選ぶ</h2>
+    <p>学習は2つの段階からなる（3.2.3 節、Algorithm 1）。第1段階はウォームアップで、\(D_u\) と \(D_b\) から1バッチずつ取り、式 (5) で2つのサブネットを更新する。敵対的な学習を比較的よい状態から始めるためで、ステップ数 \(n_w\) は 100 とした。第2段階では式 (6) で BiasedNet と識別器 \(d\) を交互に更新する。学習を安定させるため、識別器を5回更新するごとに BiasedNet（表現生成器）を1回更新する。これを収束まで繰り返し、最後に <span class="B">BiasedNet</span> を反応モデル \(f^*\) として返す。</p>
+    <p>配分（3.3 節）では、反応モデルから利用者 \(i\) が額 \(t_j\) で支払う確率 \(f_{ij} = f(x_i, t_j)\) を求める。額の候補を \(T = (t_1, \dots, t_{|T|})\)、予算を \(B\) として、利用者の集合 \(M\) での支払確率の和を最大にする線形計画を解く（式 (7)）。</p>
+    <div class="eq">\[ \max \sum_{i=1}^{M} k_i \sum_{j=1}^{|T|} f_{ij}\, a_{ij} \quad \text{s.t.} \quad \frac{\sum_{i=1}^{M} k_i \sum_{j=1}^{|T|} a_{ij}\, t_j}{\sum_{i=1}^{M} k_i} \le B \]</div>
+    <p>\(a_{ij}\) は利用者 \(i\) に額 \(t_j\) を選ぶかどうかの指示変数、\(k_i\) は論文で「インセンティブの数」と説明される重みである。制約は、配る額の重みつき平均が \(B\) 以下という意味になる。最適解は双対変数の最適値 \(\lambda\) を使って利用者ごとに額を選ぶ形で書かれ、論文では \(\arg\min_j\, f_{ij} - \lambda(t_j - B)\) と書かれている（式 (8)）。（解説者の注）支払確率の和を最大にする問題なので、ラグランジュ緩和の形からは \(f_{ij} - \lambda t_j\) を最大にする額を選ぶと読むのが自然である。</p>
+  </section>
+
+  <section id="offline">
+    <div class="kicker">オフライン実験</div>
+    <h2>2つのキャンペーンのデータで、PCAN は AUC と額ごとの較正誤差の両方で5つの比較手法を上回った</h2>
+    <p>データは実際のモバイル決済の2つのキャンペーンから集めた（4.1.1 節）。データ A は5千万を超える標本で、額は11種類ある。5% がランダムな方策、残りの 95% が偏った方策で集めた。データ B は数百万の標本で額は16種類、比率は A と同じである。テストにはすべて完全にランダムな配分のデータを使っている。</p>
+    <p>比較手法は5つある（4.1.2 節）。SBBM-U は \(D_u\) だけで、SBBM-B は \(D = D_u \cup D_b\) で学んだ Zhao ら（2019）の反応モデル、SBBM-Sp は単調性の制約つきで \(D\) から学んだ Liu ら（2019）のモデルである。IPW は各標本を傾向スコアの逆数で重みづけし、CausE（Bonner &amp; Vasile, 2018）は \(D\) を使って2つのモデルの重みの差を正則化する。</p>
+    <p>指標は AUC と、期待較正誤差（ECE）にならって定義した額ごとの較正誤差 PCE である（4.1.3 節、式 (9)）。\(M\) は額の種類の数で、PCE は額ごとの平均の予測と実際の平均の差を測る。データが機密なので、どの指標も SBBM-U に対する相対改善だけが示されている。</p>
+    <div class="eq">\[ \mathrm{PCE} = \sum_{i=1}^{M} \frac{1}{M} \Bigl| \mathop{\mathbb{E}}_{i \in \mathit{real}}[y_i] - \mathop{\mathbb{E}}_{i \in \mathit{pred}}[y_i] \Bigr| \]</div>
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead><tr><th>指標</th><th>データ</th><th>SBBM-U</th><th class="A">SBBM-B</th><th class="A">SBBM-Sp</th><th class="A">IPW</th><th class="A">CausE</th><th class="B">PCAN</th></tr></thead>
+        <tbody>
+          <tr><td>AUC</td><td>A</td><td>−</td><td>−83.16%</td><td>+5.67%</td><td>+3.87%</td><td>+18.32%</td><td class="B">+61.92%</td></tr>
+          <tr><td>AUC</td><td>B</td><td>−</td><td>−1.54%</td><td>+7.74%</td><td>+6.16%</td><td>+8.76%</td><td class="B">+9.78%</td></tr>
+          <tr><td>PCE</td><td>A</td><td>−</td><td>−38.38%</td><td>+36.58%</td><td>+41.80%</td><td>+39.30%</td><td class="B">+44.35%</td></tr>
+          <tr><td>PCE</td><td>B</td><td>−</td><td>−9.58%</td><td>+15.01%</td><td>+14.12%</td><td>+17.36%</td><td class="B">+19.04%</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表1　SBBM-U に対する相対改善（論文の Table 1 から転記）。SBBM-U は基準なので「−」。正の値ほど基準よりよい。（解説者の注）AUC と PCE の相対改善をどう計算したかは、論文に書かれていない。</p>
+    <p>論文の Figure 3a はランダムに額を配った利用者の集団で額ごとの平均の推定を比べたものである。偏ったデータを使って学んだモデルの中で PCAN だけが単調性をとらえ、多くの場合で実際の平均に最も近い、と著者らは述べる。Figure 3b は \(D_u\) の割合を 0.625% から 10% まで変えた結果で、割合が減るとすべての手法の性能が落ちる。それでも PCAN は他の手法より性能がよく、他の手法ほど AUC が \(D_u\) の大きさに左右されない（4.2 節）。偏りのない標本は集めるのに費用がかかるので、少ない割合で性能を保てることは費用の節約になる、と著者らは強調する。</p>
+    <figure>
+      <img src="assets/fig3_offline.png" width="1520" height="650" loading="lazy" alt="2つのグラフ。左の (a) は横軸が額、縦軸が支払確率で、実際の平均（REAL、青）は額とともに上がり、SBBM-U（橙）は右上がりで高め、SBBM-B（桃色）は平らにゆるく下がり、PCAN（紫）はゆるやかに右上がりになる。右の (b) は横軸がランダムなデータの割合（0.625% から 10%）、縦軸が AUC で、PCAN（紫）はどの割合でもほぼ平らで最も高く、SBBM-U（青）は割合が小さいほど大きく下がる。">
+      <figcaption>図3　(a) 手法ごとの、額に対する平均の支払確率の推定。(b) ランダムな配分のデータの割合を変えたときの AUC（論文の Figure 3、CC BY 4.0）。</figcaption>
+    </figure>
+    <p class="note">（解説者の注）本文は「以上の結果はすべて \(|D_u| : |D_b| = 19 : 1\) で評価した」と書いている。データの説明（ランダム 5%、偏り 95%）や Figure 3b の横軸と合わせると、\(1 : 19\) の誤記と思われる。</p>
+  </section>
+
+  <section id="online">
+    <div class="kicker">本番の A/B テスト</div>
+    <h2>同じ予算の A/B テストで、2つのキャンペーンとも支払いの件数が 3% を超えて増えた</h2>
+    <p>候補の利用者をランダムに2つのバケットに分け、同じ予算のもとで、ベースラインの SBBM-Softplus と PCAN がそれぞれの反応モデルにもとづいて額を配った。2つのキャンペーンのどちらでも、モバイル決済の支払件数が 3% を超えて増えた（4.3 節）。</p>
+    <p>（解説者の注）論文は5ページの短い論文で、A/B テストの期間、規模、信頼区間、実際に使った予算は書かれていない。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">予算制約つきアップリフトの研究の中での位置づけ</div>
+    <h2>二段階の配分のうち反応モデルの偏りを、少量のランダム配分データを手本にして補正する実務の手法</h2>
+    <ul class="def">
+      <li><strong>解く問題と前提</strong>：11 または 16 種類の額から1つを選んで利用者に配り、配る額の重みつき平均を予算 \(B\) 以下に抑える。学習には、大量の偏った配分履歴と少量（5%）のランダム配分データの両方が要る。反応モデルが推定するのは処置効果ではなく、額ごとの支払確率の水準である。</li>
+      <li><strong>先行研究との違い</strong>：二段階の手順と半ブラックボックスの反応モデルは <a href="../unified-budget-allocation/">Zhao ら（KDD 2019）</a>と Liu ら（CIKM 2019）にならい、その反応モデルを SBBM-U、SBBM-B、SBBM-Sp としてベースラインにする。第2段の線形計画には手を加えない。偏りのないデータを少量使う点は CausE（Bonner &amp; Vasile, 2018）と同じだが、CausE が2つのモデルの重みの差を正則化するのに対し、PCAN は表現の分布を敵対的学習で揃える。（解説者の注）同じリストの <a href="../dfcl/">DFCL</a> などの決定重視の学習が配分の結果を損失に入れるのに対し、PCAN は推定の精度（AUC と PCE）を改善の対象にし、配分は従来どおり線形計画で解く。</li>
+      <li><strong>限界と今後の課題</strong>：より少ないランダム配分データで正確な反応モデルに近づく方法を、著者らは今後の課題に挙げている（5 節）。（解説者の注）同じ利用者の集団なら表現の分布は同じという仮定は検証されておらず、理論的な保証もない。結果は相対値だけなので、AUC や PCE の絶対的な水準は分からない。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <p class="src">このページの数式・表・数値は arXiv 2112.15434v1（2021 年 12 月 28 日）の LaTeX 原稿と PDF にもとづく。arXiv のコメントと PDF の書誌情報から CIKM 2021 に採録された論文で、Crossref で DOI 10.1145/3459637.3482052（2940〜2944 ページ）を確認したが、掲載版の本文とは照合していない。図は arXiv 版の図を CC BY 4.0 のもとで転載した。</p>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@inproceedings{chen2021adversarial,
+  title     = {Adversarial Learning for Incentive Optimization in Mobile Payment Marketing},
+  author    = {Chen, Xuanying and Liu, Zhining and Yu, Li and Li, Sen and Gu, Lihong and Zeng, Xiaodong and Tan, Yize and Gu, Jinjie},
+  booktitle = {Proceedings of the 30th ACM International Conference on Information \&amp; Knowledge Management},
+  pages     = {2940--2944},
+  year      = {2021},
+  publisher = {ACM},
+  doi       = {10.1145/3459637.3482052}
+}</pre>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>
