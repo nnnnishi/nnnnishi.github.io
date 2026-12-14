@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Xiong ら（2024）：段階導入の実験で処置開始時期を最適化する（論文解説）</title>
+<meta name="description" content="Optimal Experimental Design for Staggered Rollouts（Management Science, 2024）の非公式の解説。GLS 推定量の精度を最大にする処置開始時期の設計で、処置割合が S 字形に増えることと、途中で打ち切れる適応的な実験 PGAE を紹介する。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = benchmark designs (fifty-fifty, before-after, simultaneous adoption); --b (blue) = optimal staggered rollout / PGAE
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+@media (max-width: 760px) { .notice a { white-space: normal; } }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+html[data-lang="en"] .lead { line-height: 1.45; letter-spacing: -0.005em; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-en); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+html[data-lang="ja"] .tb { font-family: var(--font-ja); }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.5rem/1.15 var(--font-en); letter-spacing: -0.02em; }
+html[data-lang="ja"] .points .k { font-family: var(--font-ja); font-size: 1.3rem; letter-spacing: 0; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+html[data-lang="ja"] .kicker { letter-spacing: 0.08em; }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 30ch; }
+html[data-lang="en"] h2 { line-height: 1.2; letter-spacing: -0.018em; }
+html[data-lang="ja"] h2 { max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.75rem; }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- interactive figure (optional; markup in the example page) ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: minmax(14rem, 18rem) 1fr; gap: 1.6rem; background: var(--paper); }
+.ctrl { display: flex; flex-direction: column; gap: 1.1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl .mix { height: 10px; border-radius: 999px; overflow: hidden; display: flex; background: var(--a); }
+.ctrl .mix i { display: block; background: var(--b); height: 100%; }
+.ctrl .legend { display: flex; justify-content: space-between; font-size: 0.82rem; color: var(--muted); }
+.grid { display: grid; grid-template-columns: auto 1fr 1fr; gap: 0.5rem 0.75rem; align-items: stretch; font-size: 0.92rem; }
+.grid .h { font-weight: 600; color: var(--muted); font-size: 0.82rem; align-self: end; }
+.cell { border: 1px solid var(--hair); border-radius: 10px; padding: 0.65rem 0.75rem; display: flex; flex-direction: column; gap: 0.4rem; }
+.cell .bar { height: 8px; background: var(--panel); border-radius: 999px; overflow: hidden; display: flex; }
+.cell .bar i { display: block; height: 100%; }
+.cell .bar i.fa { background: var(--a); } .cell .bar i.fb { background: var(--b); }
+.cell .nums { display: flex; justify-content: space-between; font: 500 0.85rem var(--font-mono); gap: 0.5rem; }
+.cell.bad { border-color: var(--a); background: var(--a-soft); }
+.rowlab { display: flex; flex-direction: column; justify-content: center; font-weight: 600; font-size: 0.88rem; line-height: 1.35; }
+.rowlab small { font-weight: 400; color: var(--muted); }
+.note { font-size: 0.88rem; color: var(--muted); grid-column: 1 / -1; line-height: 1.6; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+.points .k .katex { font-size: 1.1em; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  .lab { grid-template-columns: 1fr; padding: 1rem; }
+  .cell .nums { flex-direction: column; gap: 0; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.4rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { max-width: var(--prose); overflow-x: auto; }
+</style>
+
+
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。読んだのは arXiv 版（v6、2023年9月）で、Management Science の掲載版とは細部が違うかもしれません。正確な内容は論文本文を確認してください。<a href="../../">← エリアA/Bテスト（地域単位の実験）の設計と分析 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">Management Science · 2024</div>
+  <h1>Optimal Experimental Design for Staggered Rollouts</h1>
+  <p class="subtitle">段階導入（staggered rollout）の実験の最適設計</p>
+
+  <ul class="authors">
+    <li><b>Ruoxuan Xiong</b><span>Emory University</span></li>
+    <li><b>Susan Athey</b><span>Stanford University</span></li>
+    <li><b>Mohsen Bayati</b><span>Stanford University</span></li>
+    <li><b>Guido Imbens</b><span>Stanford University</span></li>
+  </ul>
+
+  <p class="lead">都市などの単位に施策を少しずつ導入するパネル実験で、各単位の処置開始時期を、効果の推定精度が最大になるように決める。<span class="A">全期間で半々に分ける設計や前後で一斉に切り替える設計</span>に比べ、<span class="B">処置する単位の割合を時間とともに段階的に（遅れの効果があれば S 字形に）増やす設計</span>は、同じ精度に必要な単位数を半分以下にする。さらに、途中で打ち切れる適応的な実験の手順 PGAE を示す。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://doi.org/10.1287/mnsc.2023.4928">論文（INFORMS）</a>
+    <a class="btn" href="https://arxiv.org/abs/1911.03764">arXiv</a>
+    <a class="btn" href="https://github.com/ruoxuanxiong/staggered_rollout_design">コード</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。単位ごとに処置開始時期をずらす段階導入、最適な処置割合の曲線、適応的な実験 PGAE の3つの単位集合と早期終了、実データに基づく比較の結果、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">S 字形の導入割合</span><span class="d">遅れの効果があるとき、処置中の単位の割合は最初と最後でゆっくり、中盤で速く増やすのが最適になる。共変量があれば層ごとに同じ割合で導入する。</span></li>
+    <li><span class="k">標本は半分で足りる</span><span class="d">インフルエンザ受診率のパネルを使ったシミュレーションで、最適設計は 25 単位で、後半に半々で導入する比較設計の 50 単位より推定誤差が小さかった。</span></li>
+    <li><span class="k">PGAE で早期終了</span><span class="d">精度が目標に達したら実験を止め、残りの導入速度を動的計画法で更新する。初期設計のままより精度が 20% を超えて改善した（最長期間 14 期以上）。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>処置を戻せない実験では、いつ誰を処置するかが精度を決める</h2>
+    <p>配車サービスが運転手向けの新機能を試す場合、運転手どうしの干渉を避けるために都市単位でランダム化し、都市ごとに導入時期をずらすことがある。公衆衛生の施策でも、波及を避けるために都市などの集計単位で実験し、累積的な効果を測るために開始時期を変える。論文はこのような、単位ごとに処置開始時期が異なり、一度処置した単位は対照に戻らない実験（段階導入、臨床試験の stepped wedge デザイン）を扱う。</p>
+    <p>関心は、処置した期の効果（瞬時効果 \(\tau_0\)）と、それが後の期に及ぶ効果（遅れの効果 \(\tau_1, \dots, \tau_\ell\)）の両方である。stepped wedge の最適設計の先行研究は、効果が時間で変わらず瞬時効果だけの場合を扱っていた。論文は、効果が時間とともに変わり、観測された共変量や潜在的な共変量がある場合に、推定量の精度を最大にする開始時期の決め方を示す。</p>
+  </section>
+
+  <section id="method">
+    <div class="kicker">手法</div>
+    <h2>GLS 推定量の精度を目的関数にして、処置開始時期を最適化する</h2>
+    <p>\(N\) 単位・\(T\) 期間の実験で、処置変数を \(z_{it} \in \{-1, +1\}\) とし、処置は戻せない（\(z_{it} \le z_{i,t+1}\)）とする。推定には、2方向の固定効果、観測された共変量 \(X_i\)、潜在的な因子 \(u_i^\top v_t\) をもつ次のモデルの一般化最小二乗（GLS）推定量を使う。</p>
+    <div class="eq">\[ Y_{it} = \alpha_i + \beta_t + X_i^\top \theta_t + \tau_0 z_{it} + \tau_1 z_{i,t-1} + \cdots + \tau_\ell z_{i,t-\ell} + u_i^\top v_t + \varepsilon_{it} \]</div>
+    <p>この推定量の分散は \(z_{it}\) の明示的な式で書けるので、設計問題を扱いやすい。論文は、精度行列のトレースを最大にする T 最適設計 \(\max_A \operatorname{tr} \mathrm{Prec}(\hat\tau; A)\) を解く。\(A_i\) は単位 \(i\) が処置を始める期である。</p>
+    <ul class="def">
+      <li><strong>固定効果だけで \(\ell = 0\)（例 3.2）</strong>：精度は期ごとの平均 \(\omega_t = N^{-1}\sum_i z_{it}\) の凹な2次関数になり、最適解では処置中の割合が時間に比例して増える（\(\omega_t^* = (2t - 1 - T)/T\)）。時間効果だけなら全期間で半々、単位効果だけなら中間で全単位を一斉に処置するのが最適で、両方あるときはその中間になる。</li>
+      <li><strong>遅れの効果がある場合（定理 3.1）</strong>：最適な割合は5段階の S 字形になる（全単位が対照、非線形に増加、線形に増加、再び非線形に増加、全単位が処置）。各 \(\tau_j\) 単独の最適解が両端で 0 か 1 に切り詰められ、その凸結合になるためである。</li>
+      <li><strong>共変量がある場合</strong>：同じ期に処置を始める単位の集団どうしで、観測された共変量と潜在的な共変量の平均がそろうこと（共変量のバランス）が追加の条件になる。共変量が離散なら、層ごとに同じ S 字形で導入すればよい。潜在的な共変量は過去の対照期間のデータから特異値分解で推定する。</li>
+      <li><strong>計算量</strong>：一般にはこの整数計画は NP 困難である（\(T = 1\) では MAX-CUT と同値）。論文の選び方は、最適な精度に対して \(1 + O(1/N^2)\) 倍以内に近づく。</li>
+    </ul>
+<svg class="fig" viewBox="0 0 640 230" role="img" aria-label="模式図。16単位×10期間の4つの割当。全期間で半々、前後で全切替、後半に半々の3つの比較設計と、処置中の単位が期間ごとに0から16へ段階的に増える、遅れの効果が2期あるときの最適設計。">
+  <text x="85" y="26" font-size="13" font-weight="600" fill="#C2410C" text-anchor="middle">全期間で半々</text>
+  <rect x="20" y="40" width="130" height="128" fill="#FFFFFF" stroke="#D9DEE6"/>
+  <rect x="20" y="104.75" width="130" height="6.5" fill="#C2410C"/>
+  <rect x="20" y="112.75" width="130" height="6.5" fill="#C2410C"/>
+  <rect x="20" y="120.75" width="130" height="6.5" fill="#C2410C"/>
+  <rect x="20" y="128.75" width="130" height="6.5" fill="#C2410C"/>
+  <rect x="20" y="136.75" width="130" height="6.5" fill="#C2410C"/>
+  <rect x="20" y="144.75" width="130" height="6.5" fill="#C2410C"/>
+  <rect x="20" y="152.75" width="130" height="6.5" fill="#C2410C"/>
+  <rect x="20" y="160.75" width="130" height="6.5" fill="#C2410C"/>
+  <text x="85" y="186" font-size="12" fill="#5B6676" text-anchor="middle">期間 1〜10</text>
+  <text x="240" y="26" font-size="13" font-weight="600" fill="#C2410C" text-anchor="middle">前後で全切替</text>
+  <rect x="175" y="40" width="130" height="128" fill="#FFFFFF" stroke="#D9DEE6"/>
+  <rect x="240" y="40.75" width="65" height="6.5" fill="#C2410C"/>
+  <rect x="240" y="48.75" width="65" height="6.5" fill="#C2410C"/>
+  <rect x="240" y="56.75" width="65" height="6.5" fill="#C2410C"/>
+  <rect x="240" y="64.75" width="65" height="6.5" fill="#C2410C"/>
+  <rect x="240" y="72.75" width="65" height="6.5" fill="#C2410C"/>
+  <rect x="240" y="80.75" width="65" height="6.5" fill="#C2410C"/>
+  <rect x="240" y="88.75" width="65" height="6.5" fill="#C2410C"/>
+  <rect x="240" y="96.75" width="65" height="6.5" fill="#C2410C"/>
+  <rect x="240" y="104.75" width="65" height="6.5" fill="#C2410C"/>
+  <rect x="240" y="112.75" width="65" height="6.5" fill="#C2410C"/>
+  <rect x="240" y="120.75" width="65" height="6.5" fill="#C2410C"/>
+  <rect x="240" y="128.75" width="65" height="6.5" fill="#C2410C"/>
+  <rect x="240" y="136.75" width="65" height="6.5" fill="#C2410C"/>
+  <rect x="240" y="144.75" width="65" height="6.5" fill="#C2410C"/>
+  <rect x="240" y="152.75" width="65" height="6.5" fill="#C2410C"/>
+  <rect x="240" y="160.75" width="65" height="6.5" fill="#C2410C"/>
+  <text x="240" y="186" font-size="12" fill="#5B6676" text-anchor="middle">期間 1〜10</text>
+  <text x="395" y="26" font-size="13" font-weight="600" fill="#C2410C" text-anchor="middle">後半に半々</text>
+  <rect x="330" y="40" width="130" height="128" fill="#FFFFFF" stroke="#D9DEE6"/>
+  <rect x="395" y="104.75" width="65" height="6.5" fill="#C2410C"/>
+  <rect x="395" y="112.75" width="65" height="6.5" fill="#C2410C"/>
+  <rect x="395" y="120.75" width="65" height="6.5" fill="#C2410C"/>
+  <rect x="395" y="128.75" width="65" height="6.5" fill="#C2410C"/>
+  <rect x="395" y="136.75" width="65" height="6.5" fill="#C2410C"/>
+  <rect x="395" y="144.75" width="65" height="6.5" fill="#C2410C"/>
+  <rect x="395" y="152.75" width="65" height="6.5" fill="#C2410C"/>
+  <rect x="395" y="160.75" width="65" height="6.5" fill="#C2410C"/>
+  <text x="395" y="186" font-size="12" fill="#5B6676" text-anchor="middle">期間 1〜10</text>
+  <text x="550" y="26" font-size="13" font-weight="600" fill="#1D4ED8" text-anchor="middle">段階導入（ℓ = 2）</text>
+  <rect x="485" y="40" width="130" height="128" fill="#FFFFFF" stroke="#D9DEE6"/>
+  <rect x="602" y="40.75" width="13" height="6.5" fill="#1D4ED8"/>
+  <rect x="589" y="48.75" width="26" height="6.5" fill="#1D4ED8"/>
+  <rect x="589" y="56.75" width="26" height="6.5" fill="#1D4ED8"/>
+  <rect x="576" y="64.75" width="39" height="6.5" fill="#1D4ED8"/>
+  <rect x="576" y="72.75" width="39" height="6.5" fill="#1D4ED8"/>
+  <rect x="563" y="80.75" width="52" height="6.5" fill="#1D4ED8"/>
+  <rect x="563" y="88.75" width="52" height="6.5" fill="#1D4ED8"/>
+  <rect x="550" y="96.75" width="65" height="6.5" fill="#1D4ED8"/>
+  <rect x="550" y="104.75" width="65" height="6.5" fill="#1D4ED8"/>
+  <rect x="537" y="112.75" width="78" height="6.5" fill="#1D4ED8"/>
+  <rect x="537" y="120.75" width="78" height="6.5" fill="#1D4ED8"/>
+  <rect x="524" y="128.75" width="91" height="6.5" fill="#1D4ED8"/>
+  <rect x="524" y="136.75" width="91" height="6.5" fill="#1D4ED8"/>
+  <rect x="511" y="144.75" width="104" height="6.5" fill="#1D4ED8"/>
+  <rect x="511" y="152.75" width="104" height="6.5" fill="#1D4ED8"/>
+  <rect x="498" y="160.75" width="117" height="6.5" fill="#1D4ED8"/>
+  <text x="550" y="186" font-size="12" fill="#5B6676" text-anchor="middle">期間 1〜10</text>
+  <text x="620" y="222" font-size="12" fill="#5B6676" text-anchor="end">模式図（行 = 単位、色 = 処置中）</text>
+</svg>
+    <p class="src">模式図（解説者による）。右端は遅れの効果が2期（\(\ell = 2\)）で \(T = 10\) のときの最適な割合（例 3.7 の式）を16単位に丸めたもの。左の3つは論文が比較に使う設計である。</p>
+    <p><strong>適応的な実験（PGAE）</strong>。最長 \(T_{\max}\) 期まで実施できるが、推定精度が目標 \(c\) を超えた時点で打ち切りたい場合を扱う（主に \(\ell = 0\) の2方向固定効果モデル）。打ち切り時期が事前に分からないので、最適な導入速度も事前には決まらない。Precision-Guided Adaptive Experiment（PGAE）は、単位を互いに素な3つの集合に分ける。</p>
+    <ul class="def">
+      <li><strong>NTU（非適応の処置単位、少数）</strong>：\(T_{\max}\) 期の最適設計のまま進め、そのデータから誤差分散 \(\sigma_\varepsilon^2\) の信念分布を作る。それを使って打ち切り時期の分布を求め、動的計画法で次の期に処置する割合を決める。</li>
+      <li><strong>ATU 1（適応的な処置単位）</strong>：更新された割合で処置し、\(\sigma_\varepsilon^2\) を推定して打ち切りの判定に使う。判定は保守的に精度を見積もるので、打ち切ったときに本当の精度が \(c\) を超えている確率が高い。</li>
+      <li><strong>ATU 2</strong>：同じく適応的に処置し、事後の推論のための \(\sigma_\varepsilon^2\) の推定だけに使う。</li>
+    </ul>
+    <p>効果 \(\tau\) は3つの集合のすべてのデータで推定するので、同じ設計を最初から知っていた場合と比べて効率の損失はない。割当と打ち切りがデータに依存していても、推定量は一致性をもち、\(\sqrt N\) の速さで正規分布に近づく（定理 4.1）。標本分割で、打ち切りの判定と推論に使う分散の推定を切り離していることが要点である。</p>
+  </section>
+
+  <section id="experiments">
+    <div class="kicker">実験</div>
+    <h2>実データに処置効果を加えたシミュレーションで、比較設計と比べる</h2>
+    <p>主な結果は MarketScan のデータから作った、185 の都市圏（MSA）の56か月分の月次インフルエンザ受診率のパネルによる。実際の実験は行われていないデータなので、これを対照のデータとみなし、仮想の瞬時効果と遅れの効果を加えて実験を再現する。頑健性の確認として、61都市の144週の在宅医療の受診、7,130世帯の97週の食料品支出、956地域の139か月の Lending Club の融資の3つのデータでも同じ比較をしている。</p>
+    <ul class="def">
+      <li><strong>非適応の実験</strong>（\(\ell = 2\)、\(T = 7\)、2,000回の仮想実験）：段階導入の最適設計は、全期間で半々や前後で全切替の設計より一貫して誤差が小さく、後半に半々で導入する設計に対しても、25単位で50単位のときより誤差が小さかった。割合を直線的に増やす設計（従来の stepped wedge の最適設計に相当）は、同じ誤差に約 10% 多くの単位を必要とした。潜在的な共変量で層を作る設計では、さらに約 20% 少ない単位で同じ誤差になった。</li>
+      <li><strong>遅れの効果がない場合</strong>：\(\ell = 0\) では直線的な設計が最適であり、実際に直線的な設計のほうが必要な単位が約 5% 少なかった。S 字形の利点は遅れの効果があることから来る。</li>
+      <li><strong>適応的な実験</strong>（50単位、NTU 10、ATU 各20、\(T_{\max} \in \{7, 14, 21, 28\}\)、10,000回）：\(T_{\max} &gt; 7\) では常に \(T_{\max}/2\) より早く打ち切られ、そのときの誤差は分散の目標 \(1/c = 0.072\) を下回った。初期設計のまま続けた場合より誤差が小さく、改善は \(T_{\max} \ge 14\) で 20% を超えた。打ち切り時期を最初から知っている理想の設計には及ばない。</li>
+      <li>抄録は、これらを合わせて実験の機会費用を静的な比較設計に対して 50% 超減らせるとまとめている。</li>
+    </ul>
+  </section>
+
+  <section id="position">
+    <div class="kicker">エリアA/Bテスト（地域単位の実験）の研究の中での位置づけ</div>
+    <h2>少数の地域に順に施策を展開するときの、展開スケジュールの設計</h2>
+    <ul class="def">
+      <li><strong>ジオ実験との関係</strong>：論文の例そのものが、干渉を避けて都市単位でランダム化し導入時期をずらす実験である。地域数が少なく、一度始めた施策を戻しにくいジオ実験で、どの地域にいつ展開するかを過去のパネルデータとモデルから決める手順になる。干渉は単位を集計して避ける前提で、単位間の干渉そのものは扱わない。</li>
+      <li><strong>合成コントロールによる設計との対比</strong>：処置する単位を選び1つの期に一斉に処置して合成の処置群と対照群を作る設計（<a href="../doudchenko-2019/">Doudchenko ら（2019）</a>、<a href="../doudchenko-2021/">Doudchenko ら（2021）</a>、<a href="../abadie-zhao-2021/">Abadie と Zhao（2021）</a>）や、1つの単位で処置と対照を切り替えるスイッチバック実験（<a href="../bojinov-2023/">Bojinov ら（2023）</a>）に対し、論文は単位ごとの開始時期の違いを使って検出力を上げる。開始時期を変えるランダム化設計をミニマックスの枠組みで扱う <a href="../basse-2023/">Basse ら（2023）</a>も関連研究として挙げている。</li>
+      <li><strong>パネルデータの推定</strong>：段階導入（staggered adoption）の語は行列補完によるパネルの因果推論（<a href="../athey-2021/">Athey ら（2021）</a>）から引いている。共変量のバランスを離散最適化で取る研究（<a href="../bertsimas-2015/">Bertsimas ら（2015）</a>など）とも、層ごとに導入する点でつながる。</li>
+      <li><strong>干渉を直接扱う設計</strong>：二面市場の実験（<a href="../johari-2022/">Johari ら（2022）</a>）や均衡の近くで処置を摂動する設計（<a href="../wager-xu-2021/">Wager と Xu（2021）</a>）とは補い合う関係にあると位置づけている。このリストでは、スイッチバック実験の再ランダム化を扱う <a href="../zeng-2026/">Zeng ら（2026）</a>がこの論文を受ける研究として整理されている。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@article{xiong2024optimal,
+  title   = {Optimal Experimental Design for Staggered Rollouts},
+  author  = {Xiong, Ruoxuan and Athey, Susan and Bayati, Mohsen and Imbens, Guido},
+  journal = {Management Science},
+  volume  = {70},
+  number  = {8},
+  pages   = {5317--5336},
+  year    = {2024},
+  doi     = {10.1287/mnsc.2023.4928}
+}</pre>
+    </div>
+    <p class="src">ページの記述は arXiv 版 1911.03764v6（2023年9月26日、査読後の版と思われる）の本文による。本文（第1〜6節）は通読したが、付録（EC 節）は必要な箇所しか読んでいない。Management Science の掲載版の本文は読めていない。巻・号・ページは RePEc の書誌情報による。数値はすべて本文に書かれたもので、図からの読み取りはしていない。論文の図は使っていない。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

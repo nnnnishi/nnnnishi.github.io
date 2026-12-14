@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Holtz ら（2025）：クラスタ単位のランダム化でマーケットプレイス実験の干渉バイアスを減らす（論文解説）</title>
+<meta name="description" content="Reducing Interference Bias in Online Marketplace Experiments Using Cluster Randomization（Management Science, 2025）の非公式の解説。Airbnb で出品単位とクラスタ単位のランダム化を無作為に併置するメタ実験を行い、出品単位の推定値の約2〜3割が干渉バイアスであることを測った研究を紹介する。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = listing-level (Bernoulli) randomization biased by interference, fee-up listings; --b (blue) = cluster randomization
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+@media (max-width: 760px) { .notice a { white-space: normal; } }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+html[data-lang="en"] .lead { line-height: 1.45; letter-spacing: -0.005em; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-en); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+html[data-lang="ja"] .tb { font-family: var(--font-ja); }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.5rem/1.15 var(--font-en); letter-spacing: -0.02em; }
+html[data-lang="ja"] .points .k { font-family: var(--font-ja); font-size: 1.3rem; letter-spacing: 0; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+html[data-lang="ja"] .kicker { letter-spacing: 0.08em; }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 30ch; }
+html[data-lang="en"] h2 { line-height: 1.2; letter-spacing: -0.018em; }
+html[data-lang="ja"] h2 { max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.75rem; }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- interactive figure (optional; markup in the example page) ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: minmax(14rem, 18rem) 1fr; gap: 1.6rem; background: var(--paper); }
+.ctrl { display: flex; flex-direction: column; gap: 1.1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl .mix { height: 10px; border-radius: 999px; overflow: hidden; display: flex; background: var(--a); }
+.ctrl .mix i { display: block; background: var(--b); height: 100%; }
+.ctrl .legend { display: flex; justify-content: space-between; font-size: 0.82rem; color: var(--muted); }
+.grid { display: grid; grid-template-columns: auto 1fr 1fr; gap: 0.5rem 0.75rem; align-items: stretch; font-size: 0.92rem; }
+.grid .h { font-weight: 600; color: var(--muted); font-size: 0.82rem; align-self: end; }
+.cell { border: 1px solid var(--hair); border-radius: 10px; padding: 0.65rem 0.75rem; display: flex; flex-direction: column; gap: 0.4rem; }
+.cell .bar { height: 8px; background: var(--panel); border-radius: 999px; overflow: hidden; display: flex; }
+.cell .bar i { display: block; height: 100%; }
+.cell .bar i.fa { background: var(--a); } .cell .bar i.fb { background: var(--b); }
+.cell .nums { display: flex; justify-content: space-between; font: 500 0.85rem var(--font-mono); gap: 0.5rem; }
+.cell.bad { border-color: var(--a); background: var(--a-soft); }
+.rowlab { display: flex; flex-direction: column; justify-content: center; font-weight: 600; font-size: 0.88rem; line-height: 1.35; }
+.rowlab small { font-weight: 400; color: var(--muted); }
+.note { font-size: 0.88rem; color: var(--muted); grid-column: 1 / -1; line-height: 1.6; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+.points .k .katex { font-size: 1.1em; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  .lab { grid-template-columns: 1fr; padding: 1rem; }
+  .cell .nums { flex-direction: column; gap: 0; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.4rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { max-width: var(--prose); overflow-x: auto; }
+</style>
+
+
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。通読したのは arXiv の初版（2004.12489v1、2020年4月、題名は “Reducing Interference Bias in Online Marketplace Pricing Experiments”）で、Management Science（2025）の掲載版は著者や分析の対象、数値が変わっています。掲載版の本文は一部しか確かめられていません。正確な内容は論文本文を確認してください。<a href="../../">← エリアA/Bテスト（地域単位の実験）の設計と分析 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">Management Science · 2025</div>
+  <h1>Reducing Interference Bias in Online Marketplace Experiments Using Cluster Randomization: Evidence from a Pricing Meta-experiment on Airbnb</h1>
+  <p class="subtitle">クラスタ単位のランダム化でオンライン・マーケットプレイス実験の干渉バイアスを減らす：Airbnb の価格のメタ実験から</p>
+
+  <ul class="authors">
+    <li><b>David Holtz</b><span>UC Berkeley（Haas）</span></li>
+    <li><b>Felipe Lobel</b><span>UC Berkeley</span></li>
+    <li><b>Ruben Lobel</b><span>Airbnb</span></li>
+    <li><b>Inessa Liskovich</b><span>Airbnb</span></li>
+    <li><b>Sinan Aral</b><span>MIT Sloan</span></li>
+  </ul>
+
+  <p class="lead">マーケットプレイスで出品単位の A/B テストをすると、<span class="A">処置群と対照群の出品が同じ客を奪い合い、総平均処置効果（TATE）の推定が偏る</span>。論文は Airbnb で、出品のクラスタを<span class="A">出品単位で割り当てる群</span>と<span class="B">クラスタ単位で割り当てる群</span>に無作為に分けるメタ実験を行い、2つの推定値の差から干渉バイアスを測る。手数料の実験では、出品単位の推定値の3割前後（初版 32.60%、掲載版では少なくとも約 20%）が干渉バイアスで、クラスタ化で取り除けたとする。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://doi.org/10.1287/mnsc.2020.01157">論文（INFORMS）</a>
+    <a class="btn" href="https://arxiv.org/abs/2004.12489">arXiv（初版）</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。出品単位の割当で客が対照の出品へ流れる様子、需要の埋め込みによる出品のクラスタ、層ごとに2クラスタを出品単位、6クラスタをクラスタ単位に割り当てるメタ実験、2つの群の推定値の比較、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">設計を無作為化するメタ実験</span><span class="d">似たクラスタ8個の層ごとに、2個を出品単位のベルヌーイ割当、6個をクラスタ単位の割当に回し、同じ処置を2つの設計で同時に評価する。</span></li>
+    <li><span class="k">32.60%（初版）</span><span class="d">手数料の実験で、出品単位の TATE \(-0.207\) のうち \(-0.067\) が干渉バイアスと推定された（予約数は定数倍で秘匿）。掲載版では約 20% とする。</span></li>
+    <li><span class="k">検索行動からクラスタを作る</span><span class="d">同じ検索セッションで見られた出品の並びから 16 次元の需要の埋め込みを学習し、再帰的な2分割で最大 1,000 出品程度のクラスタにまとめる。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>マーケットプレイスでは出品どうしが代替し合い、出品単位の実験は効果を過大に見せる</h2>
+    <p>A/B テストの推定が偏らないためには、ある単位の結果がほかの単位の割当に依存しないこと（SUTVA）が必要である。しかしマーケットプレイスでは、ある出品が値上げすれば客は近くの似た出品へ移り、出品者は競合の価格を見て自分の価格を変える。値上げした出品（処置）の予約が減る一方で、対照の出品は流れてきた客で予約が増えるので、処置群と対照群の差は、全出品を処置したときと全出品を対照にしたときの差（TATE）より大きくなる。先行研究はシミュレーションや事後の分析でこの偏りが大きいことを示していたが、実験の設計で偏りを減らした実地の検証はまだなかった。</p>
+    <p>ネットワーク実験の分野では、グラフをクラスタに分けてクラスタ単位で割り当てる設計（<a href="../ugander-2013/">Ugander ら（2013）</a>、<a href="../eckles-2017/">Eckles ら（2017）</a>）と、2つの設計を無作為に併置して干渉を検出するメタ実験（LinkedIn での Saveski ら（2017））が提案されている。論文はこれをマーケットプレイスの価格実験に持ち込む。</p>
+  </section>
+
+  <section id="method">
+    <div class="kicker">手法</div>
+    <h2>出品をクラスタにまとめ、層ごとに割当の設計そのものを無作為化する</h2>
+    <ul class="def">
+      <li><strong>クラスタの作り方</strong>：出品どうしの代替関係を示すネットワークは明示的にはない。そこで、同じ検索セッションで閲覧された出品の列を文の単語の列とみなし、word2vec と同様の skip-gram モデルで各出品の 16 次元の「需要の埋め込み」を推定する。その空間を再帰的な分割木で2分割し続け（深さ 20 まで、20 出品未満になる分割はしない）、しきい値以上の出品を含む最小の部分木をクラスタとする。しきい値は手数料の実験で 1,000 出品、価格提案の実験で 250 出品である（効果が大きいと見込んだ実験ほど大きなクラスタにした）。</li>
+      <li><strong>層化と割当</strong>：処置前の期間の出品あたりの予約数・宿泊数・予約金額と、実験対象の出品数をクラスタ単位で集計し、標準化したうえでマハラノビス距離が近いクラスタを貪欲法で 8 個ずつの層にまとめる。各層で 2 クラスタを出品単位の群（その中で出品ごとに 50% で処置）、残り 6 クラスタをクラスタ単位の群（3 クラスタを処置、3 クラスタを対照）に無作為に割り当てる。</li>
+      <li><strong>分析</strong>：まず各群で、結果を処置指標・層の固定効果・処置前の共変量に回帰して TATE を推定する。次に両群をまとめて次の式を推定する。</li>
+    </ul>
+    <div class="eq">\[ Y_i = \alpha + (\beta + \nu M_i)\,T_i + \xi M_i + \sum_l \gamma_l \mathbf 1(B_i = l) + \delta X_i + \epsilon_i \]</div>
+    <p>\(M_i\) は出品単位の群なら 1、\(T_i\) は処置、\(B_i\) は層、\(X_i\) は処置前の共変量である。\(\beta\) がクラスタ単位の群での効果、\(\nu\) が出品単位の群との差で、クラスタ化で取り除かれた干渉バイアスを表す。標準誤差は出品のクラスタ単位でクラスタ化する。クラスタは干渉する出品を完全には捉えないので、クラスタ単位の推定値にもバイアスが残りうる。そのため \(\nu\) は干渉バイアスの下限とみなされる。</p>
+    <svg class="fig" viewBox="0 0 640 260" role="img" aria-label="模式図。似たクラスタ8個の層のうち、2個は出品ごとに処置と対照が混ざり、6個はクラスタごとに全体が処置か対照になる。">
+      <text x="20" y="30" font-size="15" fill="#16202E">1つの層（似たクラスタ 8 個）</text>
+      <rect x="20" y="60" width="64" height="150" rx="12" fill="#F2F4F7" stroke="#D9DEE6"/>
+      <circle cx="40" cy="82" r="8" fill="#C2410C"/>
+      <circle cx="64" cy="82" r="8" fill="#CBD2DC"/>
+      <circle cx="40" cy="116" r="8" fill="#C2410C"/>
+      <circle cx="64" cy="116" r="8" fill="#C2410C"/>
+      <circle cx="40" cy="150" r="8" fill="#CBD2DC"/>
+      <circle cx="64" cy="150" r="8" fill="#CBD2DC"/>
+      <circle cx="40" cy="184" r="8" fill="#C2410C"/>
+      <circle cx="64" cy="184" r="8" fill="#CBD2DC"/>
+      <rect x="96" y="60" width="64" height="150" rx="12" fill="#F2F4F7" stroke="#D9DEE6"/>
+      <circle cx="116" cy="82" r="8" fill="#CBD2DC"/>
+      <circle cx="140" cy="82" r="8" fill="#C2410C"/>
+      <circle cx="116" cy="116" r="8" fill="#CBD2DC"/>
+      <circle cx="140" cy="116" r="8" fill="#C2410C"/>
+      <circle cx="116" cy="150" r="8" fill="#C2410C"/>
+      <circle cx="140" cy="150" r="8" fill="#CBD2DC"/>
+      <circle cx="116" cy="184" r="8" fill="#CBD2DC"/>
+      <circle cx="140" cy="184" r="8" fill="#C2410C"/>
+      <rect x="186" y="60" width="64" height="150" rx="12" fill="#F2F4F7" stroke="#D9DEE6"/>
+      <circle cx="206" cy="82" r="8" fill="#C2410C"/>
+      <circle cx="230" cy="82" r="8" fill="#C2410C"/>
+      <circle cx="206" cy="116" r="8" fill="#C2410C"/>
+      <circle cx="230" cy="116" r="8" fill="#C2410C"/>
+      <circle cx="206" cy="150" r="8" fill="#C2410C"/>
+      <circle cx="230" cy="150" r="8" fill="#C2410C"/>
+      <circle cx="206" cy="184" r="8" fill="#C2410C"/>
+      <circle cx="230" cy="184" r="8" fill="#C2410C"/>
+      <rect x="262" y="60" width="64" height="150" rx="12" fill="#F2F4F7" stroke="#D9DEE6"/>
+      <circle cx="282" cy="82" r="8" fill="#CBD2DC"/>
+      <circle cx="306" cy="82" r="8" fill="#CBD2DC"/>
+      <circle cx="282" cy="116" r="8" fill="#CBD2DC"/>
+      <circle cx="306" cy="116" r="8" fill="#CBD2DC"/>
+      <circle cx="282" cy="150" r="8" fill="#CBD2DC"/>
+      <circle cx="306" cy="150" r="8" fill="#CBD2DC"/>
+      <circle cx="282" cy="184" r="8" fill="#CBD2DC"/>
+      <circle cx="306" cy="184" r="8" fill="#CBD2DC"/>
+      <rect x="338" y="60" width="64" height="150" rx="12" fill="#F2F4F7" stroke="#D9DEE6"/>
+      <circle cx="358" cy="82" r="8" fill="#C2410C"/>
+      <circle cx="382" cy="82" r="8" fill="#C2410C"/>
+      <circle cx="358" cy="116" r="8" fill="#C2410C"/>
+      <circle cx="382" cy="116" r="8" fill="#C2410C"/>
+      <circle cx="358" cy="150" r="8" fill="#C2410C"/>
+      <circle cx="382" cy="150" r="8" fill="#C2410C"/>
+      <circle cx="358" cy="184" r="8" fill="#C2410C"/>
+      <circle cx="382" cy="184" r="8" fill="#C2410C"/>
+      <rect x="414" y="60" width="64" height="150" rx="12" fill="#F2F4F7" stroke="#D9DEE6"/>
+      <circle cx="434" cy="82" r="8" fill="#CBD2DC"/>
+      <circle cx="458" cy="82" r="8" fill="#CBD2DC"/>
+      <circle cx="434" cy="116" r="8" fill="#CBD2DC"/>
+      <circle cx="458" cy="116" r="8" fill="#CBD2DC"/>
+      <circle cx="434" cy="150" r="8" fill="#CBD2DC"/>
+      <circle cx="458" cy="150" r="8" fill="#CBD2DC"/>
+      <circle cx="434" cy="184" r="8" fill="#CBD2DC"/>
+      <circle cx="458" cy="184" r="8" fill="#CBD2DC"/>
+      <rect x="490" y="60" width="64" height="150" rx="12" fill="#F2F4F7" stroke="#D9DEE6"/>
+      <circle cx="510" cy="82" r="8" fill="#C2410C"/>
+      <circle cx="534" cy="82" r="8" fill="#C2410C"/>
+      <circle cx="510" cy="116" r="8" fill="#C2410C"/>
+      <circle cx="534" cy="116" r="8" fill="#C2410C"/>
+      <circle cx="510" cy="150" r="8" fill="#C2410C"/>
+      <circle cx="534" cy="150" r="8" fill="#C2410C"/>
+      <circle cx="510" cy="184" r="8" fill="#C2410C"/>
+      <circle cx="534" cy="184" r="8" fill="#C2410C"/>
+      <rect x="566" y="60" width="64" height="150" rx="12" fill="#F2F4F7" stroke="#D9DEE6"/>
+      <circle cx="586" cy="82" r="8" fill="#CBD2DC"/>
+      <circle cx="610" cy="82" r="8" fill="#CBD2DC"/>
+      <circle cx="586" cy="116" r="8" fill="#CBD2DC"/>
+      <circle cx="610" cy="116" r="8" fill="#CBD2DC"/>
+      <circle cx="586" cy="150" r="8" fill="#CBD2DC"/>
+      <circle cx="610" cy="150" r="8" fill="#CBD2DC"/>
+      <circle cx="586" cy="184" r="8" fill="#CBD2DC"/>
+      <circle cx="610" cy="184" r="8" fill="#CBD2DC"/>
+      <line x1="175" y1="50" x2="175" y2="220" stroke="#16202E" stroke-width="1.5" stroke-dasharray="5 4"/>
+      <text x="20" y="245" font-size="14" fill="#5B6676">左2個：出品単位の割当　右6個：クラスタ単位の割当（3 処置・3 対照）</text>
+    </svg>
+    <p class="src">模式図（解説者による）。橙 = 手数料を上げた出品、灰 = 手数料を下げた出品。</p>
+  </section>
+
+  <section id="experiments">
+    <div class="kicker">実験</div>
+    <h2>手数料の実験では有意な干渉バイアスが見つかり、価格提案の実験では検出力が足りなかった</h2>
+    <p>以下の数値は arXiv 初版による。予約数などの値は秘匿のため定数倍されている。</p>
+    <ul class="def">
+      <li><strong>手数料のメタ実験</strong>：2019年3月16〜21日、4,578,028 出品。出品単位の群に 1,146,537 出品、クラスタ単位の群に 3,431,491 出品（処置・対照それぞれ 2,982 クラスタ）。処置群では一定の日付より前からある出品の客側の手数料を上げ、対照群では下げた（新しい出品はどちらも変えない。変更幅は非公開）。実験後に、処置と対照を入れ替える逆転実験を行っている。</li>
+    </ul>
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead><tr><th>手数料の実験（予約数／出品）</th><th>推定値</th></tr></thead>
+        <tbody>
+          <tr><td class="A">出品単位の群の TATE</td><td class="A">\(-0.207\)</td></tr>
+          <tr><td class="B">クラスタ単位の群の TATE</td><td class="B">\(-0.142\)</td></tr>
+          <tr><td>合同分析の \(\beta\)（クラスタ単位での効果）</td><td>\(-0.139\)</td></tr>
+          <tr><td>合同分析の \(\nu\)（干渉バイアス）</td><td>\(-0.067\)</td></tr>
+          <tr><td>出品単位の推定値に占める干渉バイアス</td><td>32.60%（±12.93%）</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <ul class="def">
+      <li><strong>市場の状態による違い</strong>：需要が供給を上回る市場と下回る市場に分けると、どちらも有意ではないが、点推定では需要側が制約された市場で干渉バイアスが推定値の 15.09% を水増しし、供給側が制約された市場ではむしろ推定値の大きさを 27.41% 小さくしていた。論文はこれを弱い証拠として扱う。</li>
+      <li><strong>価格提案のメタ実験（初版のみ）</strong>：2018年9月28日〜10月31日、4,557,234 出品、クラスタは 250 出品程度で、処置・対照それぞれ 11,631 クラスタ。新しい価格提案アルゴリズムは提案価格を上げる（制約のないスマートプライシングの夜で平均 4%）。出品者が提案に従うかは自由なので ITT 分析になる。出品単位の群の TATE は \(-0.106\)（有意）、クラスタ単位の群は \(-0.051\)（有意でない）。合同分析の干渉バイアスの点推定は 54.16%（±65.05%）で有意でない。干渉バイアスを検出するには、出品単位の推定値と同じくらいの大きさが必要で、約 3.45 倍の標本が要ると見積もる。</li>
+      <li><strong>掲載版での変更</strong>：掲載版では著者に Felipe Lobel が加わり、題名も変わった。分析は手数料が変わった長く掲載されている出品（2,602,782 出品）に絞られ、抄録では干渉バイアスを「少なくとも約 20%」（本文の点推定 19.76%）とする。価格提案の実験は本文の結果から外れている。クラスタ単位の割当が差の平均の推定量のバイアスの絶対値を増やさないことを、直接効果と波及効果の符号が逆の場合に広げた命題（Eckles らの結果の拡張）と、クラスタの質の定義も加わっている。</li>
+    </ul>
+  </section>
+
+  <section id="position">
+    <div class="kicker">エリアA/Bテスト（地域単位の実験）の研究の中での位置づけ</div>
+    <h2>干渉バイアスの大きさを、2つの設計の同時実施で実測する</h2>
+    <ul class="def">
+      <li><strong>ジオ実験との関係</strong>：地域単位で割り当てるジオ実験は、利用者単位の実験で起こる干渉を地域でまとめて避けるクラスタ化設計の一種とみなせる。論文は、個体単位の割当がどれだけ偏るかと、クラスタ化でどれだけ取り除けるかを同じ処置で実測した例で、地域や似た商品の集まりで割り当てるコストに見合う利得があるかを判断する材料になる。クラスタ化で検出力が落ちること、効果が小さい処置では差の検出に大きな標本が要ることも同時に示している。</li>
+      <li><strong>ネットワーク実験からの流れ</strong>：<a href="../ugander-2013/">Ugander ら（2013）</a>のグラフクラスタ化と <a href="../eckles-2017/">Eckles ら（2017）</a>のバイアス削減の議論を、明示的なネットワークのないマーケットプレイスに移し、検索行動から作ったクラスタで実地に検証する。今後の方向として、<a href="../aronow-samii-2017/">Aronow と Samii</a>の曝露モデルなど、分析側で干渉を扱う方法の導入を挙げる。</li>
+      <li><strong>両側市場の設計</strong>：掲載版は、需要側と供給側の割当によるバイアスを市場モデルで解析した <a href="../johari-2022/">Johari ら（2022）</a>を引き、クラスタ単位の割当と並ぶ選択肢として両側のランダム化やスイッチバック設計を挙げている（初版は Johari らを引用していない）。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@article{holtz2025reducing,
+  title   = {Reducing Interference Bias in Online Marketplace Experiments Using Cluster Randomization: Evidence from a Pricing Meta-experiment on {Airbnb}},
+  author  = {Holtz, David and Lobel, Felipe and Lobel, Ruben and Liskovich, Inessa and Aral, Sinan},
+  journal = {Management Science},
+  volume  = {71},
+  number  = {1},
+  pages   = {390--406},
+  year    = {2025},
+  doi     = {10.1287/mnsc.2020.01157}
+}</pre>
+    </div>
+    <p class="src">本文の手法・実験の記述と数値は arXiv の初版（<code>https://arxiv.org/abs/2004.12489</code>、v1、2020年4月26日、著者4名、題名 “Reducing Interference Bias in Online Marketplace Pricing Experiments”）の通読による。掲載版（Management Science 71(1):390–406、2024年4月オンライン公開）は、著者が公開している PDF を要約ツールを通して一部だけ確かめた。題名・著者・巻号ページ、抄録の「少なくとも約 20%」、19.76%、対象の出品数、価格提案の実験が外れたこと、命題とクラスタの質の定義が加わったこと、Johari らの引用はこの確認による。掲載版の表の数値（標準誤差を含む）や付録は読めていない。著者の所属は掲載版の記載による。論文の図は使っていない。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

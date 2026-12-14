@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chen ら（2023）：複数の地域を束ねた supergeo どうしをマッチさせるジオ実験の設計（論文解説）</title>
+<meta name="description" content="Supergeo Design: Generalized Matching for Geographic Experiments（arXiv:2301.12044）の非公式の解説。地域を束ねた supergeo のペアを混合整数計画で選び、ペアの中でランダム化する設計が、通常のペア設計より iROAS の推定誤差を下げ、効果が不均一なときに刈り込み（trimming）が生む偏りを避けられることを紹介する。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = standard matched pairs (and trimming that can bias); --b (blue) = supergeo design
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+@media (max-width: 760px) { .notice a { white-space: normal; } }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+html[data-lang="en"] .lead { line-height: 1.45; letter-spacing: -0.005em; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-en); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+html[data-lang="ja"] .tb { font-family: var(--font-ja); }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.5rem/1.15 var(--font-en); letter-spacing: -0.02em; }
+html[data-lang="ja"] .points .k { font-family: var(--font-ja); font-size: 1.3rem; letter-spacing: 0; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+html[data-lang="ja"] .kicker { letter-spacing: 0.08em; }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 30ch; }
+html[data-lang="en"] h2 { line-height: 1.2; letter-spacing: -0.018em; }
+html[data-lang="ja"] h2 { max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.75rem; }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- interactive figure (optional; markup in the example page) ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: minmax(14rem, 18rem) 1fr; gap: 1.6rem; background: var(--paper); }
+.ctrl { display: flex; flex-direction: column; gap: 1.1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl .mix { height: 10px; border-radius: 999px; overflow: hidden; display: flex; background: var(--a); }
+.ctrl .mix i { display: block; background: var(--b); height: 100%; }
+.ctrl .legend { display: flex; justify-content: space-between; font-size: 0.82rem; color: var(--muted); }
+.grid { display: grid; grid-template-columns: auto 1fr 1fr; gap: 0.5rem 0.75rem; align-items: stretch; font-size: 0.92rem; }
+.grid .h { font-weight: 600; color: var(--muted); font-size: 0.82rem; align-self: end; }
+.cell { border: 1px solid var(--hair); border-radius: 10px; padding: 0.65rem 0.75rem; display: flex; flex-direction: column; gap: 0.4rem; }
+.cell .bar { height: 8px; background: var(--panel); border-radius: 999px; overflow: hidden; display: flex; }
+.cell .bar i { display: block; height: 100%; }
+.cell .bar i.fa { background: var(--a); } .cell .bar i.fb { background: var(--b); }
+.cell .nums { display: flex; justify-content: space-between; font: 500 0.85rem var(--font-mono); gap: 0.5rem; }
+.cell.bad { border-color: var(--a); background: var(--a-soft); }
+.rowlab { display: flex; flex-direction: column; justify-content: center; font-weight: 600; font-size: 0.88rem; line-height: 1.35; }
+.rowlab small { font-weight: 400; color: var(--muted); }
+.note { font-size: 0.88rem; color: var(--muted); grid-column: 1 / -1; line-height: 1.6; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); overflow-wrap: anywhere; }
+.points .k .katex { font-size: 1.1em; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  .lab { grid-template-columns: 1fr; padding: 1rem; }
+  .cell .nums { flex-direction: column; gap: 0; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.4rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { max-width: var(--prose); overflow-x: auto; }
+</style>
+
+
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。読んだのは arXiv の第1版（2023年1月）です。正確な内容は論文本文を確認してください。<a href="../../">← エリアA/Bテスト（地域単位の実験）の設計と分析 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">arXiv · 2023</div>
+  <h1>Supergeo Design: Generalized Matching for Geographic Experiments</h1>
+  <p class="subtitle">Supergeo 設計：ジオ実験のためのマッチングの一般化</p>
+
+  <ul class="authors">
+    <li><b>Aiyou Chen</b><span>Google</span></li>
+    <li><b>Nick Doudchenko</b><span>Google</span></li>
+    <li><b>Shunhua Jiang</b><span>Columbia</span></li>
+    <li><b>Cliff Stein</b><span>Google</span></li>
+    <li><b>Bicheng Ying</b><span>Google</span></li>
+  </ul>
+
+  <p class="lead">米国の DMA は210しかなく、大きさもばらばらなので、似た地域どうしのペアを作ろうとしても、<span class="A">釣り合う相手のいない地域が残る</span>。そうしたペアを除く刈り込み（trimming）は分散を下げるが、効果が地域で違うと偏りを生む。論文は、<span class="B">複数の地域を足し合わせた supergeo どうしをペアにする</span>設計を提案し、この問題が NP 困難であることを示したうえで混合整数計画で解く。実際の広告データに効果を注入した評価では、通常のペア設計より iROAS の推定誤差が大きく下がり、刈り込みのような偏りも生じなかった。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://arxiv.org/abs/2301.12044">論文（arXiv）</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。大きさの違う地域をペアにすると釣り合わない問題、小さい地域を束ねて大きい地域と釣り合わせる supergeo、損失と混合整数計画、通常のペア設計との RMSE の比較、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">ペアを supergeo のペアに</span><span class="d">各ペアの片側を複数の地域の和にしてよいとし、ペアの中で処置と対照を無作為に決める。すべての大きさが1なら通常のペア設計に戻る。</span></li>
+    <li><span class="k">NP 困難、混合整数計画で解く</span><span class="d">通常の最適なペア化は多項式時間で解けるが、supergeo のペアの大きさを3にしただけで NP 困難になる。被覆の形の混合整数計画と発見的な工夫で210地域を扱う。</span></li>
+    <li><span class="k">RMSE が半分以下に</span><span class="d">効果が一様な半合成の評価で、単純な推定量の RMSE は、データ A で 0.97 から 0.42、データ B で 2.03 から 0.30 に下がった。どの地域も除かない。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>地域の数が少なく大きさがばらばらだと、良いペアが作れない</h2>
+    <p>広告効果のジオ実験では、干渉や制度上の理由から割当の単位が地域になり、米国ならテレビ広告の単位である DMA の210地域しかない。地域どうしの違いも大きいので、大標本の性質だけには頼れない。よく使われるのが、似た地域のペアを作り、ペアの中で処置を無作為に決めるペア設計である。観測した共変量で処置群と対照群を釣り合わせ、ペアごとに効果を推定でき、並べ替え検定などの厳密な推論もできる。最適なペアは最小重みマッチングとして多項式時間で求まる。</p>
+    <p>しかし、似た相手のいない地域はどうしても残る。そうしたペアは、設計の段階（<a href="../chen-2021/">Chen ら（2021）</a>）か分析の段階（<a href="../chen-au-2022/">Chen と Au（2022）</a>の Trimmed Match）で除くと推定が精密になることが多い。ただし除くと標本が減り、効果が地域によって違う場合は、残った地域の平均効果がもとの母集団と違ってしまう。除いた地域で実験期間中に広告を止める必要があれば、売上も失う。論文は、データを捨てずに釣り合いを良くする方法として、地域を束ねてからペアにすることを考える。</p>
+  </section>
+
+  <section id="method">
+    <div class="kicker">手法</div>
+    <h2>推定量の分散を損失とし、supergeo のペアへの分割を混合整数計画で選ぶ</h2>
+    <p>地域 \(g\) の広告費を \(S_g\)、売上などの反応を \(R_g\) とする。推定したいのは全体の iROAS（広告費の増分あたりの反応の増分）\(\theta = \sum_g (R^{(t)}_g - R^{(c)}_g) / \sum_g (S^{(t)}_g - S^{(c)}_g)\) で、処置群 \(\mathcal{T}\) と対照群 \(\mathcal{C}\) の差の比 \(\hat\theta = (\sum_{\mathcal{T}} R_g - \sum_{\mathcal{C}} R_g) / (\sum_{\mathcal{T}} S_g - \sum_{\mathcal{C}} S_g)\) で推定する。<a href="../chen-au-2022/">Chen と Au（2022）</a>にならい、反応が広告費に線形 \(R_g = Z_g + \theta_g S_g\)（\(Z_g\) は広告がないときの反応）で、処置群と対照群の広告費の差が予算 \(B\) に固定されると仮定する。</p>
+    <p>supergeo の設計は、地域の互いに素な集合の組 \((G_{k,+}, G_{k,-})\)、\(k = 1, \dots, K\) を作り、各組で一方を確率 \(1/2\) で処置にする（\(A_k = \pm 1\)）。集合の反応は地域の和 \(Z_G = \sum_{g \in G} Z_g\) とする。効果が一様（\(\theta_g = \theta\)）なら推定量は偏らず、分散は組の中の差だけで決まる。</p>
+    <div class="eq">\[ \hat\theta = \theta + \frac{1}{B}\sum_{k} A_k \bigl(Z_{G_{k,+}} - Z_{G_{k,-}}\bigr), \qquad \mathrm{Var}[\hat\theta] = \frac{1}{B^2} \sum_{k} \bigl(Z_{G_{k,+}} - Z_{G_{k,-}}\bigr)^2 \]</div>
+    <ul class="def">
+      <li><strong>効果が不均一なとき</strong>：広告費を事前の水準に比例して増やすと、\(\theta\) は事前の広告費で重みづけた \(\theta_g\) の平均になり、誤差は3つの項に分かれる。3つ目の項 \(\frac1B \sum_{g \in \mathcal{T}} (\theta_g - \theta) \Delta S_g\) は、すべての地域が処置に入る確率 \(1/2\) を持つなら期待値がほぼ 0 だが、地域を除くと 0 にならない。除いた地域の \(\theta_g\) が極端に大きいか小さいとき、偏りは大きくなる。</li>
+      <li><strong>損失と大きさの制約</strong>：上の分散に比例する \(\sum_k (Z_{G_{k,+}} - Z_{G_{k,-}})^2\) を最小にする。\(Z_g\) は観測できないので、事前期間の反応で代用する。制約がなければ全体を2つに分けるのが最適になってしまうため、組の大きさを \(\ell \le |G_{k,+}| + |G_{k,-}| \le u\) に制限する。事前データへの過学習、組の数が少ないと推論が難しくなること、敵対的な交絡に対する頑健さ、計算量が理由である。評価では \(\ell = 2\)、\(u = 4\) とした。</li>
+      <li><strong>NP 困難（定理5）</strong>：組の大きさを3に固定し、各組の中の差を 0 にできるかを問う判定問題だけでも NP 困難である。</li>
+      <li><strong>混合整数計画</strong>：大きさが \([\ell, u]\) の地域の集合すべてを候補とし、各集合に「最もうまく2つに分けたときの差の2乗」を score として付ける。各地域がちょうど1つの集合に入る（正確な被覆）という制約のもとで、選んだ集合の score の和を最小にする。SCIP で解き、地域が約50で大きさの上限が4なら1時間以内に解ける。210地域には付録の発見的な工夫を使う。</li>
+    </ul>
+    <svg class="fig" viewBox="0 0 640 250" role="img" aria-label="模式図。左は通常のペア設計で、大きい地域が中くらいの地域と組まれて差が大きい。右は supergeo 設計で、大きい地域と2つの小さい地域の和を組ませて差が小さい。">
+      <text x="160" y="28" font-size="14" font-weight="650" fill="#C2410C" text-anchor="middle">通常のペア設計</text>
+      <rect x="60" y="60" width="70" height="150" fill="#C2410C"/>
+      <rect x="150" y="120" width="70" height="90" fill="#E8956B"/>
+      <text x="95" y="230" font-size="13" fill="#16202E" text-anchor="middle">大きい地域</text>
+      <text x="185" y="230" font-size="13" fill="#16202E" text-anchor="middle">相手</text>
+      <line x1="140" y1="60" x2="230" y2="60" stroke="#C2410C" stroke-width="1.5" stroke-dasharray="4 4"/>
+      <text x="240" y="96" font-size="13" fill="#C2410C">差が大きい</text>
+      <text x="480" y="28" font-size="14" font-weight="650" fill="#1D4ED8" text-anchor="middle">supergeo 設計</text>
+      <rect x="380" y="60" width="70" height="150" fill="#1D4ED8"/>
+      <rect x="470" y="120" width="70" height="90" fill="#6B8FE8"/>
+      <rect x="470" y="66" width="70" height="54" fill="#A9BFF2"/>
+      <text x="415" y="230" font-size="13" fill="#16202E" text-anchor="middle">大きい地域</text>
+      <text x="505" y="230" font-size="13" fill="#16202E" text-anchor="middle">2地域の和</text>
+      <text x="550" y="100" font-size="13" fill="#1D4ED8">差が小さい</text>
+    </svg>
+    <p class="src">模式図（解説者による）。棒の高さは事前期間の反応の大きさを表すつもりで、値は架空である。</p>
+  </section>
+
+  <section id="experiments">
+    <div class="kicker">評価</div>
+    <h2>実際の広告データに効果を注入した評価で、刈り込みなしに誤差を下げた</h2>
+    <p>米国の210 DMA の日次の広告費と反応からなる2つの実データ（A と B）を使い、事前期間と試験期間をそれぞれ4週間とする。処置群の地域の試験期間の広告費を \((1+r)\) 倍にし、反応に \(\theta_g r S_g\) を足す「半合成」の評価を、割当を変えて10,000回繰り返した。比べるのは、通常のペア設計と supergeo 設計に、単純な推定量 \(\hat\theta\) と Trimmed Match の推定量 \(\hat\theta^{\mathrm{trim}}\) を組み合わせた4通りである。</p>
+    <div class="tblwrap">
+    <table class="tbl">
+      <thead>
+        <tr><th>推定量・設計</th><th>一様 A</th><th>一様 B</th><th>不均一 A</th><th>不均一 B</th></tr>
+      </thead>
+      <tbody>
+        <tr><td class="A">\(\hat\theta\)・ペア</td><td class="A">0.97</td><td class="A">2.03</td><td class="A">1.01</td><td class="A">2.17</td></tr>
+        <tr><td class="B">\(\hat\theta\)・supergeo</td><td class="B">0.42</td><td class="B">0.30</td><td class="B">0.38</td><td class="B">0.47</td></tr>
+        <tr><td>\(\hat\theta^{\mathrm{trim}}\)・ペア</td><td>0.33</td><td>0.42</td><td>0.58</td><td>0.65</td></tr>
+        <tr><td>\(\hat\theta^{\mathrm{trim}}\)・supergeo</td><td>0.34</td><td>0.37</td><td>0.54</td><td>0.52</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="src">論文の表1（一様、\(\theta_g = 1\)）と表2（不均一）の RMSE。</p>
+    <ul class="def">
+      <li><strong>効果が一様なとき</strong>：同じ推定量どうしでは、supergeo 設計がほぼ一貫してペア設計を上回った（例外は Trimmed Match を使ったデータ A で、わずかに劣った）。supergeo 設計と単純な推定量の組は、ペア設計と Trimmed Match の組と同程度の RMSE を、地域を1つも除かずに達成した（B では良く、A では劣る）。A で劣るのは、試験期間に入ると事前期間のマッチの良さが時間的なノイズで崩れ、その崩れ方が A で大きいためと推測している。</li>
+      <li><strong>効果が不均一なとき</strong>：人口の多い地域ほど広告が効くという想定で \(\theta_g = 1 + c\, Z_g / \bar Z\)（A で \(c = 0.2\)、B で \(c = 0.07\)）とした。supergeo 設計と単純な推定量の組は偏りがほぼなく（0.003、0.004）、RMSE も最小だった。Trimmed Match は分散を減らすが、偏りが 0.429（A）、0.507（B）と大きく、supergeo 設計に組み合わせても改善しなかった。除かれる地域が \(\theta_g\) と無関係でないからである。\(\theta_g\) を一様乱数で揺らしただけの場合（付録 B）は、刈り込んでも大きな偏りは出なかった。</li>
+      <li><strong>supergeo の大きさ（付録 C）</strong>：40地域の合成データでは、大きさの上限を増やすと事前期間の損失は下がり続けるが、試験期間の損失は上限4で最小になり、それ以上は下がらなかった。反応に敵対的なノイズを加えると、上限を大きくしすぎると RMSE が上がった。</li>
+      <li><strong>推論</strong>：新しい推論の方法は提案しておらず、付録で Chen と Au（2022）の t 分布による近似と、並べ替え検定（とその反転による信頼区間）を使えると述べるにとどまる。</li>
+    </ul>
+    <p>今後の課題として、処置に回す割合を半分より小さくするための supergeo の3つ組や4つ組、人口統計や地域間の距離などマッチングの変数の追加、近い地域どうしの干渉を考えた supergeo の作り方を挙げている。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">エリアA/Bテスト（地域単位の実験）の研究の中での位置づけ</div>
+    <h2>Google のペア化と刈り込みの系列を、地域を束ねる方向に一般化する</h2>
+    <ul class="def">
+      <li><strong>先行研究</strong>：iROAS の推定と仮定（線形の反応、固定予算）は <a href="../chen-au-2022/">Chen と Au（2022）</a>の Trimmed Match に従い、評価でもその推定量と比べる。設計段階での刈り込みとして <a href="../chen-2021/">Chen ら（2021）</a>の Trimmed Match Design を挙げ、刈り込みの代わりに地域を束ねることで、データを捨てずに釣り合いを良くする。広告効果のジオ実験の例として <a href="../vaver-koehler-2011/">Vaver と Koehler（2011）</a>、地域単位の研究の例として <a href="../rolnick-2019/">Rolnick ら（2019）</a>を引く。</li>
+      <li><strong>最適化による設計</strong>：混合整数計画を実験の設計に使う先行例として、<a href="../doudchenko-2021/">Doudchenko ら（2021）</a>や <a href="../abadie-zhao-2021/">Abadie と Zhao（2021）</a>の合成コントロールによる設計を挙げ、被覆の形の定式化は新しいと述べる。</li>
+      <li><strong>その後</strong>：厳密な混合整数計画は地域が増えると解けなくなるため、埋め込みとクラスタリングで候補を絞る <a href="../shaw-2025/">Shaw（2025）</a>の Optimized Supergeo Design が大規模化を図っている。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@misc{chen2023supergeo,
+  title         = {Supergeo Design: Generalized Matching for Geographic Experiments},
+  author        = {Chen, Aiyou and Doudchenko, Nick and Jiang, Shunhua and Stein, Cliff and Ying, Bicheng},
+  year          = {2023},
+  eprint        = {2301.12044},
+  archivePrefix = {arXiv},
+  primaryClass  = {stat.ME}
+}</pre>
+    </div>
+    <p class="src">ページの記述は arXiv の第1版（2301.12044v1、2023年1月28日）の本文と付録による（NP 困難の証明と付録 E の発見的な工夫の細部は読み飛ばした）。所属は論文の表記に従った。数値は本文の表1〜5によるもので、図からは読んでいない。論文の図は使っていない。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

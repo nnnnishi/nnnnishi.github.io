@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lei と Sudijono（2024）：leave-two-out で合成コントロールの placebo 検定を細かくする（論文解説）</title>
+<meta name="description" content="Inference for Synthetic Controls via Refined Placebo Tests（arXiv, 2024）の非公式の解説。placebo 検定の p 値が 1/N 刻みになる問題を、3単位ずつ除く leave-two-out の手続きで解き、有限標本の第1種の誤りの保証を保つことを紹介する。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = standard placebo test with coarse 1/N p-values; --b (blue) = leave-two-out (LTO) placebo test
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+@media (max-width: 760px) { .notice a { white-space: normal; } }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+html[data-lang="en"] .lead { line-height: 1.45; letter-spacing: -0.005em; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-en); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+html[data-lang="ja"] .tb { font-family: var(--font-ja); }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.5rem/1.15 var(--font-en); letter-spacing: -0.02em; }
+html[data-lang="ja"] .points .k { font-family: var(--font-ja); font-size: 1.3rem; letter-spacing: 0; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+html[data-lang="ja"] .kicker { letter-spacing: 0.08em; }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 30ch; }
+html[data-lang="en"] h2 { line-height: 1.2; letter-spacing: -0.018em; }
+html[data-lang="ja"] h2 { max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.75rem; }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- interactive figure (optional; markup in the example page) ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: minmax(14rem, 18rem) 1fr; gap: 1.6rem; background: var(--paper); }
+.ctrl { display: flex; flex-direction: column; gap: 1.1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl .mix { height: 10px; border-radius: 999px; overflow: hidden; display: flex; background: var(--a); }
+.ctrl .mix i { display: block; background: var(--b); height: 100%; }
+.ctrl .legend { display: flex; justify-content: space-between; font-size: 0.82rem; color: var(--muted); }
+.grid { display: grid; grid-template-columns: auto 1fr 1fr; gap: 0.5rem 0.75rem; align-items: stretch; font-size: 0.92rem; }
+.grid .h { font-weight: 600; color: var(--muted); font-size: 0.82rem; align-self: end; }
+.cell { border: 1px solid var(--hair); border-radius: 10px; padding: 0.65rem 0.75rem; display: flex; flex-direction: column; gap: 0.4rem; }
+.cell .bar { height: 8px; background: var(--panel); border-radius: 999px; overflow: hidden; display: flex; }
+.cell .bar i { display: block; height: 100%; }
+.cell .bar i.fa { background: var(--a); } .cell .bar i.fb { background: var(--b); }
+.cell .nums { display: flex; justify-content: space-between; font: 500 0.85rem var(--font-mono); gap: 0.5rem; }
+.cell.bad { border-color: var(--a); background: var(--a-soft); }
+.rowlab { display: flex; flex-direction: column; justify-content: center; font-weight: 600; font-size: 0.88rem; line-height: 1.35; }
+.rowlab small { font-weight: 400; color: var(--muted); }
+.note { font-size: 0.88rem; color: var(--muted); grid-column: 1 / -1; line-height: 1.6; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+.points .k .katex { font-size: 1.1em; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  .lab { grid-template-columns: 1fr; padding: 1rem; }
+  .cell .nums { flex-direction: column; gap: 0; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.4rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { max-width: var(--prose); overflow-x: auto; }
+</style>
+
+
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。読んだのは arXiv 版（v3、2025年4月）です。正確な内容は論文本文を確認してください。<a href="../../">← エリアA/Bテスト（地域単位の実験）の設計と分析 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">arXiv · 2024</div>
+  <h1>Inference for Synthetic Controls via Refined Placebo Tests</h1>
+  <p class="subtitle">改良した placebo 検定による合成コントロールの推論</p>
+
+  <ul class="authors">
+    <li><b>Lihua Lei</b><span>Stanford University</span></li>
+    <li><b>Timothy Sudijono</b><span>Stanford University</span></li>
+  </ul>
+
+  <p class="lead">処置単位が1つで対照単位が少ないとき、合成コントロールの placebo 検定の \(p\) 値は \(1/N\) 刻みにしかならず、<span class="A">\(N\) が小さいと \(\alpha = 0.05\) で有意にすること自体ができない</span>。論文は、<span class="B">3単位ずつ取り除いて合成コントロールを作り直す leave-two-out（LTO）の手続き</span>で \(O(N^2)\) 個の参照値を作り、実務で多い範囲の \(N\) で placebo 検定と同じ有限標本の第1種の誤りの保証を保ったまま、\(p\) 値の刻みを細かくする。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://arxiv.org/abs/2401.07152">論文（arXiv）</a>
+    <a class="btn" href="https://github.com/tsudijon/LeaveTwoOutSCI">コード</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。placebo 検定の順位と 1/N 刻みの p 値、3単位ずつの対戦で比べる LTO の手続き、p 値がとりうる値の刻みの比較、実データでの p 値、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">\(N\) 個から \(O(N^2)\) 個へ</span><span class="d">処置単位と対照の2単位を組にした3単位の「対戦」を全組で行い、参照値の数を増やして \(p\) 値の刻みを細かくする。</span></li>
+    <li><span class="k">同じ保証を保つ</span><span class="d">\(N &gt; 6\) で \(N\alpha &lt; 4(1 - 2/((N-1)(N-2)))\) なら、第1種の誤りの上界は近似 placebo 検定と同じになる。\(\alpha = 0.05\) なら \(N \le 79\) が含まれる。</span></li>
+    <li><span class="k">0.059 から 0.042 へ</span><span class="d">西ドイツ統一の事例（\(N = 17\)）では、厳密な placebo の \(p\) 値 0.059 に対し LTO は 0.042 で、5% 水準で有意になる。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>placebo 検定は有限標本で正しいが、\(p\) 値が粗すぎる</h2>
+    <p>合成コントロール法の代表的な応用は、処置単位が1つ、対照単位が十数から数十、期間も短いデータである（バスク地方の分析で \(N = 17\)、カリフォルニア州の煙草税で \(N = 39\)）。論文の付録は、合成コントロールを使った31本の応用研究を調べ、小さなデータが多いことを示している。因子モデルなどを仮定する漸近的な推論は、標本が小さいと近似が当てにならず、実務で使う手順（データから選ぶ重み行列など）を簡略化して扱うことも多い。</p>
+    <p>もう1つの方法は、処置単位 \(I\) が \(N\) 単位から一様に選ばれたとみなす設計に基づく推論で、その代表が placebo 検定である。各単位を順に処置単位とみなして合成コントロールを作り、当てはまりの統計量 \(R_i\)（処置後と処置前の予測誤差の比 RMSPE など）を比べる。</p>
+    <div class="eq">\[ p_{\text{exact-placebo}} = \frac{1}{N} \sum_{i=1}^{N} \mathbf{1}\{R_I \le R_i\} \]</div>
+    <p>この \(p\) 値は \(\{1/N, 2/N, \dots, 1\}\) の値しかとらないので、\(\alpha &lt; 1/N\) では検出力が0になる。処置単位自身を除いた近似版 \(p_{\text{app-placebo}} = p_{\text{exact-placebo}} - 1/N\) は第1種の誤りが \((\lfloor N\alpha \rfloor + 1)/N\) で \(\alpha\) を超え、一様乱数で刻みを埋める乱択版は乱数の種を選ぶことで \(p\) 値を操作できてしまう。</p>
+  </section>
+
+  <section id="method">
+    <div class="kicker">手法</div>
+    <h2>3単位ずつ取り除いて合成コントロールを作り直し、処置単位が「勝つ」割合を数える</h2>
+    <p>帰無仮説は、すべての単位と処置後の期で処置の効果がないという鋭い帰無仮説 \(H_0: Y_{it}(1) = Y_{it}(0)\) である。LTO placebo 検定は次の手順で \(p\) 値を作る。</p>
+    <ul class="def">
+      <li><strong>1. 3単位の対戦</strong>：処置単位 \(I\) 以外の異なる2単位 \(i, j\) のすべての組について、\(\{i, j, I\}\) を除いた残りの単位で \(i, j, I\) それぞれの合成コントロールを作り、統計量 \(R_{i,j,I;k}\)（\(k \in \{i, j, I\}\)）を計算する。</li>
+      <li><strong>2. 勝敗</strong>：\(I\) の統計量が \(i, j\) の大きいほうを上回れば \(I\) の勝ち（\(I \succ i, j\)）とする。</li>
+      <li><strong>3. \(p\) 値</strong>：\(I\) が勝たなかった対戦の割合を \(p\) 値とする。</li>
+    </ul>
+    <div class="eq">\[ p_{\text{naive-LTO}} = \frac{1}{(N-1)(N-2)} \sum_{\substack{i, j \in [N] \setminus I \\ i \ne j}} \mathbf{1}\{I \not\succ i, j\} \]</div>
+    <p>刻みは \(1/((N-1)(N-2))\) になる。この \(p\) 値は条件付きの妥当性（データを固定したときの第1種の誤りの保証）を少し手放す代わりに、潜在的な結果を確率的とみなした無条件の妥当性を狙う。論文は、条件付きでも妥当で非乱択な \(p\) 値は \(\alpha &lt; 1/N\) で検出力をもてないことを示している（命題 B.1）。</p>
+    <ul class="def">
+      <li><strong>第1種の誤りの上界（定理 2.1・2.2）</strong>：一様な割当のもとで、\(\alpha \le 1/(N-1)\) なら \(P_{H_0}(p_{\text{naive-LTO}} \le \alpha) \le 1/N\)、\(N &gt; 6\) かつ \(N\alpha &lt; 4(1 - 2/((N-1)(N-2)))\) なら上界は \((\lfloor N\alpha \rfloor + 1)/N\) で近似 placebo 検定と同じになる。\(N\) が大きいときの上界は \((3 - \sqrt{9 - 12\alpha})/2\) に近く、\(\alpha = 0.05\) で約 0.0508 である。証明はトーナメントの組合せ構造の解析で、Jackknife+ の被覆の証明を広げたものである。</li>
+      <li><strong>実際の誤りは上界より小さい</strong>：近似 placebo 検定の第1種の誤りは上界と常に一致するが、LTO はデータによって0になることが多く、無条件の第1種の誤りが \(\alpha\) を下回りうる。</li>
+      <li><strong>検出力を上げた版（定理 2.3）</strong>：上界が段階的な値をとることを使い、上界を変えない範囲で \(p\) 値から定数 \(c(N, \alpha)\) を引く。カリフォルニア州の例（\(N = 39\)）では \(c(N, 0.05) = 0.002\)、バスクの例（\(N = 17\)）では \(c(N, 0.05) = 0.0125\) である。</li>
+      <li><strong>一様でない割当と感度分析（第3節）</strong>：割当確率 \(\pi_k\) で重みをつけた LTO の \(p\) 値を定義し、第1種の誤りの上界を整数計画の値で与える。\(\pi_i \in [1/(\Gamma N), \Gamma/N]\) の範囲で \(p\) 値の最大値を求め、有意の結論が覆る最小の \(\Gamma\) を二分探索で探す（<a href="../firpo-possebom-2018/">Firpo と Possebom（2018）</a>の感度分析の拡張）。</li>
+      <li><strong>拡張</strong>：順位和を使う版、\(r\) 単位を取り除く leave-r-out 版、期間方向の placebo、鋭くない帰無仮説と信頼領域、少数クラスタの推論への応用も論じる。処置効果を大きくしていくと、\(\alpha &lt; 1/N\) で LTO の検出力は1に近づくが、近似 placebo 検定はそうならない例があることも示す（定理 6.1）。</li>
+    </ul>
+    <svg class="fig" viewBox="0 0 640 210" role="img" aria-label="模式図。N = 17 のとき、厳密な placebo 検定の p 値は 1/17 刻みで、0.05 の線より左には値がない。LTO の p 値は 1/240 刻みで、0.05 より左に多くの値をとりうる。">
+      <line x1="40" y1="70" x2="600" y2="70" stroke="#16202E" stroke-width="1.2"/>
+      <line x1="40" y1="150" x2="600" y2="150" stroke="#16202E" stroke-width="1.2"/>
+      <text x="40" y="40" font-size="14" font-weight="600" fill="#C2410C">厳密な placebo 検定：1/17 ≈ 0.059 刻み（最小値も 1/17）</text>
+      <text x="40" y="120" font-size="14" font-weight="600" fill="#1D4ED8">LTO：1/(16·15) = 1/240 ≈ 0.004 刻み</text>
+      <g fill="#C2410C"><circle cx="177.3" cy="70" r="5"/><circle cx="314.5" cy="70" r="5"/><circle cx="451.8" cy="70" r="5"/><circle cx="589.0" cy="70" r="5"/></g>
+      <g stroke="#1D4ED8" stroke-width="1.5"><line x1="40.0" y1="142" x2="40.0" y2="158"/><line x1="49.7" y1="142" x2="49.7" y2="158"/><line x1="59.4" y1="142" x2="59.4" y2="158"/><line x1="69.2" y1="142" x2="69.2" y2="158"/><line x1="78.9" y1="142" x2="78.9" y2="158"/><line x1="88.6" y1="142" x2="88.6" y2="158"/><line x1="98.3" y1="142" x2="98.3" y2="158"/><line x1="108.1" y1="142" x2="108.1" y2="158"/><line x1="117.8" y1="142" x2="117.8" y2="158"/><line x1="127.5" y1="142" x2="127.5" y2="158"/><line x1="137.2" y1="142" x2="137.2" y2="158"/><line x1="146.9" y1="142" x2="146.9" y2="158"/><line x1="156.7" y1="142" x2="156.7" y2="158"/><line x1="166.4" y1="142" x2="166.4" y2="158"/><line x1="176.1" y1="142" x2="176.1" y2="158"/><line x1="185.8" y1="142" x2="185.8" y2="158"/><line x1="195.6" y1="142" x2="195.6" y2="158"/><line x1="205.3" y1="142" x2="205.3" y2="158"/><line x1="215.0" y1="142" x2="215.0" y2="158"/><line x1="224.7" y1="142" x2="224.7" y2="158"/><line x1="234.4" y1="142" x2="234.4" y2="158"/><line x1="244.2" y1="142" x2="244.2" y2="158"/><line x1="253.9" y1="142" x2="253.9" y2="158"/><line x1="263.6" y1="142" x2="263.6" y2="158"/><line x1="273.3" y1="142" x2="273.3" y2="158"/><line x1="283.1" y1="142" x2="283.1" y2="158"/><line x1="292.8" y1="142" x2="292.8" y2="158"/><line x1="302.5" y1="142" x2="302.5" y2="158"/><line x1="312.2" y1="142" x2="312.2" y2="158"/><line x1="321.9" y1="142" x2="321.9" y2="158"/><line x1="331.7" y1="142" x2="331.7" y2="158"/><line x1="341.4" y1="142" x2="341.4" y2="158"/><line x1="351.1" y1="142" x2="351.1" y2="158"/><line x1="360.8" y1="142" x2="360.8" y2="158"/><line x1="370.6" y1="142" x2="370.6" y2="158"/><line x1="380.3" y1="142" x2="380.3" y2="158"/><line x1="390.0" y1="142" x2="390.0" y2="158"/><line x1="399.7" y1="142" x2="399.7" y2="158"/><line x1="409.4" y1="142" x2="409.4" y2="158"/><line x1="419.2" y1="142" x2="419.2" y2="158"/><line x1="428.9" y1="142" x2="428.9" y2="158"/><line x1="438.6" y1="142" x2="438.6" y2="158"/><line x1="448.3" y1="142" x2="448.3" y2="158"/><line x1="458.1" y1="142" x2="458.1" y2="158"/><line x1="467.8" y1="142" x2="467.8" y2="158"/><line x1="477.5" y1="142" x2="477.5" y2="158"/><line x1="487.2" y1="142" x2="487.2" y2="158"/><line x1="496.9" y1="142" x2="496.9" y2="158"/><line x1="506.7" y1="142" x2="506.7" y2="158"/><line x1="516.4" y1="142" x2="516.4" y2="158"/><line x1="526.1" y1="142" x2="526.1" y2="158"/><line x1="535.8" y1="142" x2="535.8" y2="158"/><line x1="545.6" y1="142" x2="545.6" y2="158"/><line x1="555.3" y1="142" x2="555.3" y2="158"/><line x1="565.0" y1="142" x2="565.0" y2="158"/><line x1="574.7" y1="142" x2="574.7" y2="158"/><line x1="584.4" y1="142" x2="584.4" y2="158"/><line x1="594.2" y1="142" x2="594.2" y2="158"/></g>
+      <line x1="156.7" y1="30" x2="156.7" y2="175" stroke="#5B6676" stroke-width="1.5" stroke-dasharray="5 4"/>
+      <text x="156.7" y="194" font-size="13" fill="#5B6676" text-anchor="middle">α = 0.05</text>
+      <text x="40" y="194" font-size="13" fill="#5B6676" text-anchor="middle">0</text>
+      <text x="600" y="194" font-size="13" fill="#5B6676" text-anchor="end">0.24</text>
+    </svg>
+    <p class="src">模式図（解説者による）。横軸は \(p\) 値（0〜0.24 を表示）。下の段の目盛りは LTO の \(p\) 値がとりうる値で、刻みは論文の式から計算した。</p>
+  </section>
+
+  <section id="experiments">
+    <div class="kicker">実験</div>
+    <h2>代表的な3つの事例で、半合成のシミュレーションと再分析を行う</h2>
+    <p>カリフォルニア州の煙草税（Proposition 99）、バスク地方のテロと経済、西ドイツ統一と GDP の3つのデータを使う。半合成のシミュレーションでは、元の処置単位を除いたデータから \(N\) 単位（それぞれ 30、15、14）を抜き出し、一様に選んだ単位に処置後の一定の効果 \(\tau\)（結果変数の標準偏差の 0、−1、−2、−3 倍程度）を加え、20回の部分標本で第1種の誤りと検出力を平均する。統計量は RMSPE の比で、合成コントロールは R パッケージ Synth で元の分析にならって作る。</p>
+    <ul class="def">
+      <li><strong>第1種の誤り</strong>：\(\alpha &lt; 1/N\) の設定で、LTO の無条件の第1種の誤りはすべての場合に \(\alpha\) を下回った。近似 placebo 検定では常に \(1/N\) である。</li>
+      <li><strong>検出力</strong>：効果が大きいときは LTO が placebo 系の \(p\) 値より検出力が高く、中程度の効果では元の LTO は同程度か低めだが、検出力を上げた版は近似 placebo 検定とほぼ同じになる。乱択版の placebo 検定は第1種の誤りを守るが検出力がかなり低い。</li>
+      <li><strong>再分析</strong>（\(\alpha = 0.05\)）：本文の表 1 の値は次のとおりである。</li>
+    </ul>
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead><tr><th></th><th>Proposition 99</th><th>バスク地方</th><th>西ドイツ統一</th></tr></thead>
+        <tbody>
+          <tr><td>\(N\)</td><td>39</td><td>17</td><td>17</td></tr>
+          <tr><td class="A">厳密な placebo</td><td class="A">0.026</td><td class="A">0.41</td><td class="A">0.059</td></tr>
+          <tr><td>近似 placebo</td><td>0</td><td>0.35</td><td>0</td></tr>
+          <tr><td class="B">LTO</td><td class="B">0.024</td><td class="B">0.67</td><td class="B">0.042</td></tr>
+          <tr><td>LTO（検出力を上げた版）</td><td>0.022</td><td>0.66</td><td>0.03</td></tr>
+          <tr><td>結論が覆る \(\Gamma\)</td><td>1.4</td><td>（有意でない）</td><td>1.1</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>西ドイツ統一では厳密な placebo の \(p\) 値は 5% 水準で有意にならないが、LTO では有意になる。バスク地方は LTO でも有意にならず、著者は元の分析が当てはまりの悪い地域を除いていたことを理由の候補に挙げている。\(\Gamma\) の値は感度分析の図から著者が読んだ概数である。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">エリアA/Bテスト（地域単位の実験）の研究の中での位置づけ</div>
+    <h2>対照地域が少ないジオ実験で、有限標本で正しい有意性検定を可能にする</h2>
+    <ul class="def">
+      <li><strong>ジオ実験との関係</strong>：処置する地域を一様に選ぶという仮定は、実験では設計によって成り立つ。論文もその例として、合成コントロールを使う実験設計（<a href="../doudchenko-2019/">Doudchenko ら（2019）</a>、<a href="../abadie-zhao-2021/">Abadie と Zhao（2021）</a>）を挙げている。地域数が数十に満たないジオ実験では、placebo 検定の刻み \(1/N\) が 5% 水準に届かないことが多く、LTO はその場合の有意性検定の選択肢になる。ただし合成コントロールを \(O(N^2)\) 回作るので計算量は増える。</li>
+      <li><strong>placebo 検定の系譜</strong>：<a href="../abadie-gardeazabal-2003/">Abadie と Gardeazabal（2003）</a>と <a href="../abadie-2010/">Abadie ら（2010）</a>の placebo 検定、それを並べ替え検定として定式化し非一様な割当と感度分析に広げた <a href="../firpo-possebom-2018/">Firpo と Possebom（2018）</a>を直接受け継ぐ。設計に基づく見方は <a href="../bottmer-2024/">Bottmer ら</a>、段階的な導入でのランダム化検定は <a href="../shaikh-toulis-2021/">Shaikh と Toulis（2021）</a>を引く。シミュレーションでは <a href="../abadie-2011/">Synth</a> と <a href="../abadie-2015/">Abadie ら（2015）</a>のデータを使う。</li>
+      <li><strong>モデルに基づく推論との対比</strong>：時間方向の並べ替えを使う <a href="../chernozhukov-2021/">Chernozhukov ら（2021）</a>や予測区間の <a href="../cattaneo-2021/">Cattaneo ら（2021）</a>は時系列の仮定や大きな \(N, T\) に頼る。LTO は一様な割当だけを仮定し、合成コントロールの手順を簡略化せずにそのまま使える。少数クラスタの推論（<a href="../conley-taber-2011/">Conley と Taber（2011）</a>など）にも同じ考え方を使えると述べている。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@article{lei2024inference,
+  title   = {Inference for Synthetic Controls via Refined Placebo Tests},
+  author  = {Lei, Lihua and Sudijono, Timothy},
+  journal = {arXiv preprint arXiv:2401.07152},
+  year    = {2024}
+}</pre>
+    </div>
+    <p class="src">ページの記述は arXiv 版 2401.07152v3（2025年4月19日）の本文による。本文（第1〜6節）は通読し、付録は応用研究の一覧（付録 A）の存在と命題 B.1 の主張だけを確認した。v1 は2024年1月の投稿（脚注によれば最初の版は2023年1月）。査読つきの掲載先は見つからなかった。\(p\) 値の表は本文の表 1 の値、\(\Gamma\) は著者が本文で述べた値（図からの概数）である。論文の図は使っていない。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>
