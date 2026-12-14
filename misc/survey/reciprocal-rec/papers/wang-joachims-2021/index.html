@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wang と Joachims（2021）：二面市場の順位づけで、利用者の公平性・項目の公平性・多様性を同時に満たす（論文解説）</title>
+<meta name="description" content="User Fairness, Item Fairness, and Diversity for Rankings in Two-Sided Markets（ICTIR 2021）の非公式の解説。3 つの目標が互いに別物で、1 つだけを最適化すると残りを損ねうることを示し、凸最適化と多様性を高める Birkhoff–von Neumann 分解の 2 段階で 3 つを満たす TSFD Rank を紹介する。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = policies that optimise only one goal (utility, user fairness, item fairness or diversity), and the groups they leave out
+            --b (blue)   = TSFD Rank: user and item fairness by convex optimisation, then diversity by a greedy BvN decomposition
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+html[data-lang="en"] .lead { line-height: 1.45; letter-spacing: -0.005em; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-en); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+html[data-lang="ja"] .tb { font-family: var(--font-ja); }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.5rem/1.15 var(--font-en); letter-spacing: -0.02em; }
+html[data-lang="ja"] .points .k { font-family: var(--font-ja); font-size: 1.3rem; letter-spacing: 0; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+html[data-lang="ja"] .kicker { letter-spacing: 0.08em; }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 30ch; }
+html[data-lang="en"] h2 { line-height: 1.2; letter-spacing: -0.018em; }
+html[data-lang="ja"] h2 { max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.75rem; }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- interactive figure (optional; markup in the example page) ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: minmax(14rem, 18rem) 1fr; gap: 1.6rem; background: var(--paper); }
+.ctrl { display: flex; flex-direction: column; gap: 1.1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl .mix { height: 10px; border-radius: 999px; overflow: hidden; display: flex; background: var(--a); }
+.ctrl .mix i { display: block; background: var(--b); height: 100%; }
+.ctrl .legend { display: flex; justify-content: space-between; font-size: 0.82rem; color: var(--muted); }
+.grid { display: grid; grid-template-columns: auto 1fr 1fr; gap: 0.5rem 0.75rem; align-items: stretch; font-size: 0.92rem; }
+.grid .h { font-weight: 600; color: var(--muted); font-size: 0.82rem; align-self: end; }
+.cell { border: 1px solid var(--hair); border-radius: 10px; padding: 0.65rem 0.75rem; display: flex; flex-direction: column; gap: 0.4rem; }
+.cell .bar { height: 8px; background: var(--panel); border-radius: 999px; overflow: hidden; display: flex; }
+.cell .bar i { display: block; height: 100%; }
+.cell .bar i.fa { background: var(--a); } .cell .bar i.fb { background: var(--b); }
+.cell .nums { display: flex; justify-content: space-between; font: 500 0.85rem var(--font-mono); gap: 0.5rem; }
+.cell.bad { border-color: var(--a); background: var(--a-soft); }
+.rowlab { display: flex; flex-direction: column; justify-content: center; font-weight: 600; font-size: 0.88rem; line-height: 1.35; }
+.rowlab small { font-weight: 400; color: var(--muted); }
+.note { font-size: 0.88rem; color: var(--muted); grid-column: 1 / -1; line-height: 1.6; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+.points .k .katex { font-size: 1.1em; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  .lab { grid-template-columns: 1fr; padding: 1rem; }
+  .cell .nums { flex-direction: column; gap: 0; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.4rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { max-width: var(--prose); overflow-x: auto; }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← 双方向市場の推薦 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">ACM ICTIR · 2021</div>
+  <h1>User Fairness, Item Fairness, and Diversity for Rankings in Two-Sided Markets</h1>
+  <p class="subtitle">二面市場の順位づけにおける利用者の公平性、項目の公平性、多様性</p>
+
+  <ul class="authors">
+    <li><b>Lequn Wang</b><span>Cornell University</span></li>
+    <li><b>Thorsten Joachims</b><span>Cornell University</span></li>
+  </ul>
+
+  <p class="lead">二面市場の順位づけには、少数派の利用者の集団も十分に満足させること（利用者の公平性）、項目の集団に露出を公平に配ること（項目の公平性）、利用者の意図が分からなくても外さないこと（多様性）が求められる。多様化で公平性も満たせると考えられがちだったが、Wang と Joachims は、<span class="A">3 つのどれか 1 つだけを最適化すると、残りの 2 つの集団の効用が 0 になる例がある</span>ことを示した。そのうえで、<span class="B">利用者と項目の公平性を凸最適化で満たしてから、多様性が高くなるように順位をくじに分解する TSFD Rank</span> を提案した。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://arxiv.org/abs/2010.01470">arXiv</a>
+    <a class="btn" href="https://doi.org/10.1145/3471158.3472260">論文（ACM）</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。利用者の集団ごとに意図の分布が違い項目にも集団があるという設定と3つの目標、1つの目標だけを最適化すると別の集団の効用が0になりうることをまとめた論文Table 1、TSFD Rankの2段階、映画のデータでの論文Table 3の数値、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">3 つの目標は別物</span><span class="d">効用、利用者の公平性、項目の公平性、多様性のどれか 1 つを最適化する方策は、ほかの目標の集団や意図に効用 0 を与えうる（論文 Table 1）。</span></li>
+    <li><span class="k">凸最適化と BvN 分解の 2 段階</span><span class="d">順位の周辺確率の二重確率行列の上で、項目の公平性を制約に利用者の公平性を最大化する。その行列を、多様性が高い順位から貪欲に取り出す形で順列の混合に分解する。</span></li>
+    <li><span class="k">項目の不公平 0、利用者の公平性は 2 位</span><span class="d">映画 100 本のデータで、TSFD Rank は効用 1.489（最大 1.518）で項目の公平性の違反を 0 にし、利用者の公平性は 1.466 で 2 番目だった（論文 Table 3）。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>平均の効用を最大化すると少数派の利用者と項目が取り残され、多様化がそれを直すとは限らない</h2>
+    <p>動画配信の制作者と視聴者、職務経歴書のデータベースの求職者と採用担当者、ニュースの配信元と読者のように、順位づけは二面市場の仲立ちをする。ふつうの順位づけは関連度の高い順に並べ（確率順位づけの原理）、利用者の平均の効用を最大化する。しかし、平均を最大化すると多数派の利用者の集団に合わせて少数派の集団の効用が下がりうるし、項目の側では露出が勝者総取りになりうる。</p>
+    <p>こうした問題には検索結果の多様化がよく使われてきたが、多様性の標準的な定式化が公平性を満たすのか、その逆はどうかは分かっていなかった。論文は、利用者が観測されない意図（映画のジャンルなど）を持つ意図つきの設定で 3 つの目標を定式化し、その関係を理論的に調べる初めての研究だとする。二面市場の公平性を論じた先行研究（<a href="../multisided-fairness/">Burke 2017</a> など）は数学的な定義や理論の性質を示していないこと、相互推薦（<a href="../recon/">RECON</a> など）と違い項目の側には利用者への選好も容量の制約もない問題を扱うことも述べる。</p>
+  </section>
+
+  <section id="model">
+    <div class="kicker">問題設定</div>
+    <h2>意図の分布が違う利用者の集団と、関連度が違う項目の集団を、順位の周辺確率の行列で結ぶ</h2>
+    <p>クエリ \(q\) に対して項目を並べる。利用者は意図 \(i\) を持ち、項目 \(d\) の意図 \(i\) への関連度を \(r(d,i)\) とする。方策 \(\pi\) は順位の確率分布で、\(\Sigma_{m,n}\) を項目 \(d_m\) が \(n\) 位に置かれる確率とすると \(\Sigma\) は二重確率行列になる。\(n\) 位の露出を \(e(n)\) とすると、利用者全体の効用は \(U(\pi|q) = (\mathbf{r}^{U_q})^{\top} \Sigma\, \mathbf{e}\) と書ける（式 3）。</p>
+    <ul class="def">
+      <li><strong>利用者の公平性</strong>：利用者の集団 \(UG\)（例：男性と女性）ごとに意図の分布が違う。集団の効用 \(U(\pi|UG,q)\) を増加する凹関数 \(f\)（例：対数）に通し、集団の割合 \(\rho_{UG}\) で重みづけて足した社会厚生を目標にする（式 5）。効用の小さい集団を上げるほうが得になるので、集団の間の効用が平等に近づく。</li>
+      <li><strong>項目の公平性</strong>：<a href="../fairness-exposure/">Singh と Joachims（2018）</a>の制約を意図つきの設定に合わせ、項目の集団 \(DG\) が受ける平均の露出を、集団のメリット（平均の関連度）に比例させる（式 6）。</li>
+      <li><strong>多様性</strong>：1 つの順位 \(\sigma\) が意図 \(i\) にもたらす効用を凹関数 \(g\) に通し、意図について平均する（式 11、12）。利用者の公平性は確率 \(\Sigma\) で平均してから凹関数に通すのに対し、多様性は順位ごとに凹関数に通してから平均する。そのため多様性は \(\Sigma\) だけでは決まらず、同じ \(\Sigma\) を持つ方策でも違いうる。</li>
+    </ul>
+    <p>論文は 2 種類の理論を示す。1 つ目は効用 0 の分析で、全体の効用を最大化するとある利用者の集団の効用が必ず 0 になる問題があり（定理 1）、利用者の公平性を最大化すればどの集団の効用も正にできる（定理 2）。同じように、項目の公平性、利用者の公平性、多様性のどれか 1 つだけを最適化すると、ほかの目標の集団や意図に効用 0 を与える例を作れる（論文 Table 1、Figure 1）。2 つ目は効用の効率の分析で、利用者の公平性を最大化する方策は利用者の集団についてパレート効率だが（定理 3）、項目の集団の中で項目を関連度の順に並べるとは限らない（定理 4）。全体の効用の最大化だけがすべての集団について効率的だが、公平性や多様性は損なう。</p>
+  </section>
+
+  <section id="method">
+    <div class="kicker">手法</div>
+    <h2>TSFD Rank：利用者と項目の公平性を凸最適化で決め、その範囲で多様性が高い順位の混合を選ぶ</h2>
+    <ul class="def">
+      <li><strong>1 段目（凸最適化）</strong>：二重確率行列 \(\Sigma\) の上で、項目の公平性の制約（\(\Sigma\) について線形）のもとで利用者の公平性 \(UF(\Sigma|q)\)（\(\Sigma\) について凹）を最大化する（式 13）。大域的な最適解が効率よく求まる。</li>
+      <li><strong>2 段目（多様性を高める分解）</strong>：\(\Sigma\) を周辺確率に持つ方策の中から多様性が最大のものを選びたい（式 14）。Birkhoff の分解は、\(\Sigma\) の非零の成分が作る二部グラフから完全マッチング（順位）を 1 つ取り出し、その最小の成分を確率として差し引くことを繰り返す。論文はこの各回で、まず効用が最大の完全マッチングを求め、2 つの項目を入れ替えて多様性が上がる限り入れ替える局所探索で順位を選ぶ（Algorithm 1、2）。</li>
+      <li><strong>多様性の上限</strong>：イェンセンの不等式から、多様性は \(\Sigma\) だけで決まる上限 \(D^{\Sigma}_{UB}\) を超えない（式 15）。等号は、同じ意図の利用者がどの順位を引いても効用が同じとき、つまり自分の引いた順位をほかの順位とくらべてうらやまないときに成り立つ。2 段目はこの上限に近づける操作であり、利用者の嫉妬を減らすとも読める。</li>
+    </ul>
+    <p>公平性を先に決め、多様性を後回しにするのは設計上の価値判断である。そのため TSFD Rank は利用者と項目の集団に正の効用を保証するが、意図を最大限に覆うことまでは保証しない（論文 Table 1）。</p>
+  </section>
+
+  <section id="results">
+    <div class="kicker">実験の結果</div>
+    <h2>映画のデータで、TSFD Rank は少しの効用と引き換えに、項目の公平性を完全に満たし、利用者の公平性と多様性も上位に保った</h2>
+    <p>論文は、意図・利用者の集団・項目の集団の注釈がそろった初めてのベンチマークとして、5 つのジャンル（意図）の映画 100 本を集めた。主演俳優が黒人の映画 20 本と白人の映画 80 本を項目の集団とし、関連度は IMDB の平均評価から 6 を引いた値（そのジャンルに属さなければ 0）とする。利用者の集団は男性と女性で、男性の割合 0.6、2 つの集団の意図の分布は、論文が人工的に作った 2 つの分布を係数 \(s\)（既定 0.5）で混ぜる。1 回に 15 本を無作為に選んで並べ、表は 50,000 回の平均である。</p>
+    <div class="tblwrap">
+    <table class="tbl">
+      <thead><tr><th>最適化する目標</th><th>効用</th><th>項目の不公平</th><th>利用者の公平性</th><th>多様性</th></tr></thead>
+      <tbody>
+        <tr><td class="A">効用</td><td>1.518</td><td>0.186</td><td>1.447</td><td>1.016</td></tr>
+        <tr><td class="A">項目の公平性</td><td>1.509</td><td>0.000</td><td>1.437</td><td>1.010</td></tr>
+        <tr><td class="A">利用者の公平性</td><td>1.498</td><td>0.193</td><td>1.476</td><td>1.052</td></tr>
+        <tr><td class="A">多様性</td><td>1.428</td><td>0.185</td><td>1.390</td><td>1.214</td></tr>
+        <tr><td class="B">TSFD Rank</td><td>1.489</td><td class="B">0.000</td><td class="B">1.466</td><td class="B">1.045</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="src">表1　論文 Table 3（既定の設定）。項目の不公平は片側の露出の制約の違反量で小さいほど良く、ほかは大きいほど良い。利用者の公平性と多様性は、効用と同じ尺度に戻した値。標準誤差はどれも 0.001 未満。</p>
+    <ul class="def">
+      <li><strong>多様性の上限</strong>：TSFD Rank の多様性 1.045 は、1 段目の \(\Sigma\) で決まる上限 1.055 に近く、貪欲な分解がほぼ上限まで多様性を引き出せていた。</li>
+      <li><strong>利用者の公平性</strong>：2 つの集団の意図が似ていないほど、また男性の割合が大きいほど、少数派の女性の効用の比は下がった。TSFD Rank は利用者の公平性だけを最大化した方策とほぼ同じ比を保ち、効用や項目の公平性だけを最適化した方策は女性の集団の効用の低下を広げた（論文 Figure 2）。</li>
+      <li><strong>項目の公平性</strong>：黒人主演の映画の関連度を偏らせて推定した場合や、露出が上位に集中する場合でも、TSFD Rank は項目の公平性だけを最適化した方策と同じように露出の比を保ち、ほかの方策は偏りを広げた（論文 Figure 2。値は図だけなので書かない）。</li>
+    </ul>
+  </section>
+
+  <section id="position">
+    <div class="kicker">双方向市場の推薦の研究の中での位置づけ</div>
+    <h2>利用者の側と項目の側の公平性を同じ順位づけの中で定式化し、多様性と区別した</h2>
+    <ul class="def">
+      <li><strong>目的</strong>：利用者の集団への効用の平等（凹関数の社会厚生）、項目の集団への露出の公平（メリットへの比例）、意図の多様性の 3 つを満たすこと。</li>
+      <li><strong>解き方</strong>：二重確率行列の上の凸最適化と、多様性を高める貪欲な Birkhoff–von Neumann 分解。</li>
+      <li><strong>限界</strong>：関連度の推定値と意図の分布、集団の所属が分かっていることを前提にする（論文は、データの偏りのような外から来る不公平とは別の問題として扱う）。項目の側は利用者を選ばず、容量の制約もないので、双方が応じて初めて成立するマッチングは扱わない。実験は自作の小さな映画のデータで、利用者の意図の分布も作ったものである。</li>
+      <li><strong>つながり</strong>：項目の公平性の定義は、同じグループの <a href="../fairness-exposure/">Singh と Joachims（2018）</a>から取った。二面市場の公平性の先行研究として <a href="../multisided-fairness/">Burke（2017）</a>や、配車サービスの運転手の公平性を扱う <a href="../suhr-2019/">Sühr ら（2019）</a>を挙げる。その後、<a href="../lorenz-fairness/">Do ら（2021）</a>は、利用者の効用の凹関数で利用者の側の公平性を表す点が自分たちと同じ先行研究としてこの論文を挙げている。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@inproceedings{wang2021user,
+  title     = {User Fairness, Item Fairness, and Diversity for Rankings in Two-Sided Markets},
+  author    = {Wang, Lequn and Joachims, Thorsten},
+  booktitle = {Proceedings of the 2021 ACM SIGIR International Conference on the Theory of Information Retrieval},
+  year      = {2021},
+  doi       = {10.1145/3471158.3472260}
+}</pre>
+    </div>
+    <p class="src">ページの数式と数値は arXiv 版（2010.01470v3）の本文を通読して確認した。付録（定理の証明、Table 1・2 の残りの結果の詳細）は読んでいない。ICTIR 2021 の書誌と DOI は arXiv 版の 1 ページ目の ACM Reference Format による。出版版のページ番号は確認できていない。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

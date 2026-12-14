@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lykouris et al.：買い手が異質な場合の特徴量つき動的価格（論文解説）</title>
+<meta name="description" content="Contextual Dynamic Pricing with Heterogeneous Buyers（NeurIPS 2025、arXiv:2512.09513）の非公式の解説。買い手の評価のタイプが台の大きさ K* の未知の分布から引かれる特徴量つき動的価格で、楽観的な事後サンプリングにより Õ(K*√(dT)) の regret を示し、下界 Ω(√(K* dT)) で d と T への依存が最適であることを示す。特徴量のない場合は分散を考慮した zooming で Õ(√(K* T)) を得る。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE — Japanese-only unofficial explainer
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Section: kicker label -> one-sentence claim (h2) -> short prose -> one figure.
+   Colour : two semantic accents only, used consistently in text, maths, figures and the teaser.
+            --a  (orange) = homogeneous-buyer assumptions (single type theta*, i.i.d. noise) and the
+                            approaches that fail with heterogeneous types (regression, binary search,
+                            EXP4 with naive discretisation)
+            --b  (blue)   = heterogeneous model with K* types, optimistic posterior sampling (OPS / POPS),
+                            disagreement coefficient <= 2(K*+1), and the O~(K* sqrt(dT)) rate
+   Lang   : Japanese only (unofficial explainer). data-lang="ja" is fixed for shared teaser-engine.js.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.1rem); font-weight: 650; line-height: 1.12; letter-spacing: -0.022em; max-width: 26ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.22rem; line-height: 1.65; max-width: 42rem; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-ja); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.25rem/1.2 var(--font-ja); }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+.points .k .katex { font-size: 1.02em; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-ja); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 24em; }
+h2, .lead, .subtitle, .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.55rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 56rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+
+/* ---------- interactive figure ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: 1fr; gap: 1.4rem; background: var(--paper); }
+@media (min-width: 761px) {
+  .lab { grid-template-columns: minmax(15rem, 19rem) 1fr; gap: 1.6rem; }
+}
+.ctrl { display: flex; flex-direction: column; gap: 1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); color: var(--ink); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl .hint { font-size: 0.82rem; font-weight: 400; color: var(--muted); line-height: 1.5; }
+.lab-right { display: flex; flex-direction: column; gap: 0.85rem; }
+.lab-cards { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0.75rem; align-content: start; }
+.lcard { border: 1px solid var(--hair); border-radius: 10px; padding: 0.75rem 0.9rem; display: flex; flex-direction: column; gap: 0.25rem; background: #fff; }
+.lcard.ok { border-color: var(--b); background: var(--b-soft); }
+.lcard.bad { border-color: var(--a); background: var(--a-soft); }
+.lcard .lt { font-size: 0.82rem; font-weight: 600; color: var(--muted); }
+.lcard .lv { font: 650 1.08rem/1.3 var(--font-mono); color: var(--ink); }
+.lcard.ok .lv { color: var(--b); }
+.lcard.bad .lv { color: var(--a); }
+.lcard .ls { font-size: 0.83rem; color: var(--muted); line-height: 1.5; }
+.lab-plot { width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 10px; background: #fff; display: block; }
+.lab-plot text { font-family: var(--font-ja); }
+.lab .note { font-size: 0.88rem; color: var(--muted); grid-column: 1 / -1; line-height: 1.6; }
+
+/* ---------- tables ---------- */
+.tblwrap { max-width: var(--wide); overflow-x: auto; }
+table.tbl { border-collapse: collapse; font-size: 0.9rem; max-width: var(--wide); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.48rem 0.65rem; text-align: left; border-bottom: 1px solid var(--hair); vertical-align: top; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); white-space: nowrap; }
+table.tbl th.num, table.tbl td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+table.tbl th.ctr, table.tbl td.ctr { text-align: center; white-space: nowrap; }
+table.tbl th.A, table.tbl td.A { color: var(--a); font-weight: 600; }
+table.tbl th.B, table.tbl td.B { color: var(--b); font-weight: 600; }
+table.tbl tr.sep td { border-top: 1.5px solid var(--ink); font-weight: 600; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; font-family: var(--font-ja); }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .lab { padding: 1rem; }
+  .lab-cards { grid-template-columns: 1fr; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+table.tbl tr.hl td { background: var(--b-soft); }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではなく、論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← データ駆動の価格最適化 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">NeurIPS 2025 · arXiv:2512.09513</div>
+  <h1>Contextual Dynamic Pricing with Heterogeneous Buyers</h1>
+  <p class="subtitle">買い手が異質な場合の特徴量つき動的価格</p>
+
+  <ul class="authors">
+    <li><b>Thodoris Lykouris</b><span>MIT</span></li>
+    <li><b>Sloan Nietert</b><span>EPFL</span></li>
+    <li><b>Princewill Okoroafor</b><span>Harvard</span></li>
+    <li><b>Chara Podimata</b><span>MIT</span></li>
+    <li><b>Julian Zimmert</b><span>Google</span></li>
+  </ul>
+
+  <p class="lead">特徴量つき動的価格のこれまでの研究は、すべての買い手が<span class="A">1つのタイプ \(\theta^\star\)</span> に従い、評価額が特徴量の線形関数と i.i.d. の雑音の和で決まると仮定してきた。本論文は、買い手のタイプ \(\theta_t\) が<span class="B">台の大きさ \(K^\star\) の未知の分布 \(\mathcal{D}^\star\)</span> から毎回引かれる異質な買い手の設定を初めて定式化する。候補の分布の上に事後分布を持ち、収益の見込みが大きいモデルを優遇する<span class="B">楽観的な事後サンプリング</span>で \(\widetilde{O}(K^\star\sqrt{dT})\) の regret を示し、下界 \(\Omega(\sqrt{K^\star dT})\) により \(d\) と \(T\) への依存が対数因子を除いて最適であることを示した。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://papers.nips.cc/paper_files/paper/2025/hash/967980a5011d64fa5feb8825238121d0-Abstract-Conference.html">Paper (NeurIPS 2025)</a>
+    <a class="btn" href="https://arxiv.org/abs/2512.09513">arXiv</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。買い手のタイプが K* 個あり、特徴量を固定すると需要が K* 段の階段になること、回帰・二分探索・単純な離散化の EXP4 がそれぞれうまくいかない理由、候補の分布に事後の重みを持ち、ずれの罰と楽観のボーナスで更新する楽観的な事後サンプリング、需要の差を K*+1 個の単調な区間に分けて不一致係数を 2(K*+1) 以下に抑える証明の要点、regret の上界と下界のまとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">上界 \(\widetilde{O}(K^\star\sqrt{dT})\)</span><span class="d">摂動つきの楽観的な事後サンプリング（POPS）が、\(K^\star\) を知らなくても、敵対的に選ばれる特徴量のもとでこの regret を達成する（Theorem 3.8）。</span></li>
+    <li><span class="k">下界 \(\Omega(\sqrt{K^\star dT})\)</span><span class="d">\(K^\star\) が既知で特徴量が確率的でも、\(T \ge 8dK^{\star 3}\log(2d)\) ならどの方策もこれより小さくできない（Theorem 3.8）。\(d\) と \(T\) への依存は最適で、\(K^\star\) について \(\sqrt{K^\star}\) の差が残る。</span></li>
+    <li><span class="k">特徴量なしで \(\widetilde{O}(\sqrt{K^\star T})\)</span><span class="d">分散を考慮した zooming（ZoomV）が \(\widetilde{O}(\min\{\sqrt{K^\star T}, T^{2/3}\})\) を達成し、\(K^\star &gt; 1\) で対数因子を除いてミニマックス最適である（Theorem 4.1）。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>買い手のタイプが複数あると、回帰による推定も多次元の二分探索もそのままでは使えない</h2>
+    <p>各回 \(t\) に、敵対者が特徴量 \(u_t \in \mathcal{U} \subseteq \mathbb{S}^{d-1}\) を選ぶ。買い手のタイプ \(\theta_t \in \Theta \subseteq [0, 1]^d\) は固定された未知の分布 \(\mathcal{D}^\star\) から独立に引かれ、評価額は \(v_t = \langle u_t, \theta_t\rangle \in [0, 1]\) である。売り手は \(u_t\) を見て価格 \(p_t \in [0, 1]\) を出し、買ったかどうか \(y_t = \mathbb{1}\{v_t \ge p_t\}\) だけを観測して \(p_t y_t\) の収益を得る（2 節）。異質さの程度はタイプの数 \(K^\star = |\mathrm{supp}\,\mathcal{D}^\star|\) で測り、\(K^\star\) は売り手に知らされない。特徴量 \(u\) を固定すると、\(\mathcal{D}^\star\) は評価額の分布を決め、需要 \(\mathrm{dem}_\star(p, u)\) と収益 \(\mathrm{rev}_\star(p, u) = p\,\mathrm{dem}_\star(p, u)\) が定まる。regret は、\(\mathcal{D}^\star\) を知っていれば特徴量ごとに選べた最適な価格との収益の差である。</p>
+    <div class="eq">\[ R(T) = \sum_{t=1}^{T} \Bigl(\mathrm{rev}_\star\bigl(\mathrm{br}_\star(u_t), u_t\bigr) - \mathrm{rev}_\star(p_t, u_t)\Bigr) \]</div>
+    <p>著者らは既存の方法がそのままでは使えない理由を3つ挙げる（1.1 節）。</p>
+    <ul class="def">
+      <li><strong class="A">回帰による方法</strong>（<a href="../javanmard-nazerzadeh/">Javanmard &amp; Nazerzadeh, 2019</a>; Fan et al., 2024; Luo et al., 2024 など）は、線形の方策と競うか、特徴量と独立な i.i.d. の雑音を仮定する。異質な買い手では、最適な価格が特徴量ごとに違うタイプに合わせたものになり、タイプの違いによるばらつきも特徴量に依存する。</li>
+      <li><strong class="A">多次元の二分探索</strong>（Cohen et al., 2020; Lobel et al., 2018 など）は、観測と矛盾しない \(\theta^\star\) の集合を削っていく。タイプが観測できないので、ある観測がどのタイプの集合を削るべきかが分からない。</li>
+      <li><strong class="A">価格を単純に離散化した EXP4</strong> は、regret が行動の数とともに増えるので、連続な価格では最適な依存にならない。</li>
+    </ul>
+    <p>一方で、価格の問題には買わなかったらそれより高い価格でも買わず、買ったらそれより低い価格でも買うという豊かなフィードバックの構造がある。収益は価格について片側だけ Lipschitz で、\(p &lt; p'\) なら \(\mathrm{rev}_Q(p') - \mathrm{rev}_Q(p) \le p' - p\) が成り立つ（Lemma 2.1）。</p>
+  </section>
+
+  <section id="method">
+    <div class="kicker">提案手法</div>
+    <h2>候補の分布の上に事後の重みを持ち、予測のずれを罰しつつ収益の見込みが大きいモデルを優遇して探索する</h2>
+    <p>まず \(\mathcal{D}^\star\) が既知の有限のモデルクラス \(\mathcal{D}\) に入る場合を考える（3.1 節、Assumption 3.1）。<span class="B">楽観的な事後サンプリング（OPS）</span>は、Zhang（2022）が Feel-Good Thompson Sampling の名で文脈つきバンディットに提案した方法である。各回、事後分布 \(\mu_t\) からモデル \(D_t\) を1つ引き、その最適な価格 \(p_t = \mathrm{br}_{D_t}(u_t)\) を出す。観測 \(y_t\) のあと、各モデル \(D\) の重みを次の損失で更新する（Algorithm 1）。</p>
+    <div class="eq">\[ \ell_\lambda(Q, p, y) = \underbrace{\bigl(y - \mathrm{dem}_Q(p)\bigr)^2}_{\text{予測のずれ}} - \underbrace{\lambda\,\mathrm{rev}_Q(\mathrm{br}_Q)}_{\text{楽観のボーナス}}, \qquad \mu_{t+1}(D) \propto \mu_t(D)\exp\bigl(-\ell_\lambda(\mathrm{proj}(D, u_t), p_t, y_t)\bigr) \]</div>
+    <p>ずれの項は観測と予測が合わないモデルを罰し、ボーナスの項は高い収益を約束するモデルを残して探索を促す。通常の Thompson サンプリングとの違いはこのボーナスで、ベイズ的でない（頻度論の）regret の保証に必要だと著者らは述べる（Remark 3.6）。\(K = K^\star\) を与えると、regret は \(\widetilde{O}(\sqrt{K^\star T\log|\mathcal{D}|})\) になる（Theorem 3.2）。</p>
+    <p>証明の要は<span class="B">不一致係数（disagreement coefficient）</span>の評価である。Lemma 3.3 により、OPS の regret は \(\widetilde{O}(\lambda\,\mathrm{dis}(\mathcal{D}, \mathcal{D}^\star)\,T + \log|\mathcal{D}|/\lambda)\) で抑えられる。特徴量 \(u\) を固定すると、真の需要 \(\mathrm{dem}_\star(\cdot, u)\) はタイプの射影の位置でだけ跳ぶ \(K^\star + 1\) 段の階段関数である。どのモデルの需要も価格について単調に減るので、差 \(\mathrm{dem}_D - \mathrm{dem}_\star\) は \(K^\star + 1\) 個の区間のそれぞれで単調に減る。単調な関数のクラスの不一致係数は 2 以下（Lemma 3.4）、\(N\) 個に分けたクラスの係数は \(N\) 倍以下（Lemma 3.5）なので、\(\mathrm{dis}(\mathcal{D}, \mathcal{D}^\star) \le 2(K^\star + 1)\) となる。価格は連続でも、係数は行動が \(K^\star\) 個の場合と同じ大きさに収まる。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 880 300" role="img" aria-label="特徴量を固定したときの需要の模式図。K*=3 のタイプの射影の位置で真の需要が3回跳ぶ階段になり、価格の軸が4つの区間に分かれる。候補のモデルの需要との差は各区間で単調に減る。">
+        <rect x="14" y="14" width="852" height="272" rx="12" fill="#FFFFFF" stroke="#D9DEE6" stroke-width="1.4"/>
+        <text x="34" y="42" font-size="14.5" font-weight="700" fill="#16202E">特徴量 u を固定したときの需要（K* = 3 の例）</text>
+        <line x1="70" y1="240" x2="520" y2="240" stroke="#16202E" stroke-width="1.5"/>
+        <line x1="70" y1="240" x2="70" y2="60" stroke="#16202E" stroke-width="1.5"/>
+        <text x="62" y="76" font-size="12" fill="#5B6676" text-anchor="end">1</text>
+        <text x="62" y="244" font-size="12" fill="#5B6676" text-anchor="end">0</text>
+        <text x="526" y="244" font-size="12.5" fill="#5B6676">価格 p</text>
+        <text x="78" y="62" font-size="12.5" fill="#5B6676">購買確率</text>
+        <!-- intervals -->
+        <rect x="70" y="60" width="120" height="180" fill="#E7EEFC" opacity="0.55"/>
+        <rect x="290" y="60" width="110" height="180" fill="#E7EEFC" opacity="0.55"/>
+        <!-- true demand: steps at 190, 290, 400 ; levels 1, 0.7, 0.35, 0 -->
+        <path d="M70,72 L190,72 L190,122 L290,122 L290,181 L400,181 L400,240 L520,240" fill="none" stroke="#1D4ED8" stroke-width="3"/>
+        <!-- candidate model demand -->
+        <path d="M70,72 L150,72 L150,104 L250,104 L250,160 L360,160 L360,214 L450,214 L450,240 L520,240" fill="none" stroke="#5B6676" stroke-width="2" stroke-dasharray="6 4"/>
+        <text x="190" y="262" font-size="12.5" fill="#1D4ED8" text-anchor="middle">⟨u, θ⁽¹⁾⟩</text>
+        <text x="290" y="262" font-size="12.5" fill="#1D4ED8" text-anchor="middle">⟨u, θ⁽²⁾⟩</text>
+        <text x="400" y="262" font-size="12.5" fill="#1D4ED8" text-anchor="middle">⟨u, θ⁽³⁾⟩</text>
+        <text x="130" y="228" font-size="12" fill="#5B6676" text-anchor="middle">区間 1</text>
+        <text x="240" y="228" font-size="12" fill="#5B6676" text-anchor="middle">区間 2</text>
+        <text x="345" y="228" font-size="12" fill="#5B6676" text-anchor="middle">区間 3</text>
+        <text x="460" y="228" font-size="12" fill="#5B6676" text-anchor="middle">区間 4</text>
+        <!-- legend & explanation -->
+        <line x1="560" y1="78" x2="590" y2="78" stroke="#1D4ED8" stroke-width="3"/>
+        <text x="598" y="83" font-size="12.5" fill="#16202E">真の需要 dem★(p, u)：K* 回跳ぶ階段</text>
+        <line x1="560" y1="104" x2="590" y2="104" stroke="#5B6676" stroke-width="2" stroke-dasharray="6 4"/>
+        <text x="598" y="109" font-size="12.5" fill="#16202E">候補のモデルの需要 dem_D(p, u)</text>
+        <text x="560" y="150" font-size="13" font-weight="700" fill="#1D4ED8">差 dem_D − dem★ は各区間で単調に減る</text>
+        <text x="560" y="176" font-size="12.5" fill="#16202E">単調な関数の不一致係数は 2 以下（Lemma 3.4）</text>
+        <text x="560" y="198" font-size="12.5" fill="#16202E">K* + 1 個に分けると (K* + 1) 倍（Lemma 3.5）</text>
+        <text x="560" y="228" font-size="13" font-weight="700" fill="#1D4ED8">dis(𝒟, 𝒟★) ≤ 2(K* + 1)</text>
+        <text x="856" y="276" font-size="12" fill="#5B6676" text-anchor="end">模式図（論文 3.1 節の Theorem 3.2 の証明を整理）</text>
+      </svg>
+      <figcaption>図1　不一致係数の評価の考え方（模式図）。真の需要はタイプの射影の位置でだけ跳ぶので、価格の軸は \(K^\star + 1\) 個の区間に分かれ、その上では候補との差が単調になる。</figcaption>
+    </figure>
+    <p>一般の場合（3.2 節）は、\(\mathcal{D}^\star\) が有限のクラスに入るとは限らず、\(K^\star\) も分からない。そこで \(\Delta(\Theta)\) の有限の被覆を \(\mathcal{D}\) とし、台の大きいモデルほど重みの小さい事前分布を使う。さらに、出す価格を \(\varepsilon\) 刻みに丸め、一様な乱数 \(\delta_t \sim \mathrm{Unif}([0, \varepsilon])\) だけ下げる<span class="B">摂動つき OPS（POPS、Algorithm 2）</span>にする。摂動を自然が行うものとみなすと、POPS はなめらかにした需要 \(\mathrm{dem}^\varepsilon_Q(p) = \mathbb{E}_{\delta}[\mathrm{dem}_Q(p - \delta)]\) に対する OPS になる。Lévy 距離で \(\varepsilon^2/2\) 以内のモデルはなめらかにした需要が \(\varepsilon\) 以内で一致し（Lemma 3.11）、その場合は2つの軌跡を確率 \(1 - \varepsilon T\) で一致させる結合が作れる（Lemma 3.10）。台が \(K\) 以下の分布の被覆の対数の大きさは \(\widetilde{O}(dK\log(1/\varepsilon))\) である。</p>
+  </section>
+
+  <section id="results">
+    <div class="kicker">理論の結果（数値実験はない）</div>
+    <h2>regret は \(d\) と \(T\) について最適で、特徴量がなければ \(K^\star\) についても最適になる</h2>
+    <p>本論文は理論の論文で、数値実験は含まない。主な結果を表1にまとめる。</p>
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead><tr><th>設定</th><th>方法</th><th>regret</th><th>根拠</th></tr></thead>
+        <tbody>
+          <tr><td>有限のモデルクラス、\(K^\star\) 既知</td><td>OPS</td><td>\(\widetilde{O}(\sqrt{K^\star T\log|\mathcal{D}|})\)</td><td>Theorem 3.2</td></tr>
+          <tr class="hl"><td>一般、\(K^\star\) 未知</td><td class="B">POPS</td><td class="B">\(\widetilde{O}(K^\star\sqrt{dT})\)</td><td>Theorem 3.8</td></tr>
+          <tr><td>下界（\(K^\star &gt; 1\) 既知、特徴量は確率的）</td><td>任意の方策</td><td>\(\Omega(\sqrt{K^\star dT})\)</td><td>Theorem 3.8</td></tr>
+          <tr><td>特徴量なし（\(d = 1\)）</td><td class="B">ZoomV</td><td>\(\widetilde{O}(\min\{\sqrt{K^\star T}, T^{2/3}\})\)</td><td>Theorem 4.1</td></tr>
+          <tr><td>到着したタイプの番号を事後に観測</td><td>Algorithm 5</td><td>\(\widetilde{O}(K^\star\sqrt{dT})\)、1 回あたり多項式時間</td><td>Theorem 5.1</td></tr>
+          <tr><td>到着したタイプのベクトルを事後に観測</td><td>経験分布への最適応答</td><td>\(\widetilde{O}(\sqrt{\min\{K^\star, d\}T})\)</td><td>Theorem 5.2</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表1　本論文の主な regret の保証（論文の Theorem 3.2・3.8・4.1・5.1・5.2 にもとづく）。</p>
+    <p>下界は、Cesa-Bianchi et al.（2019）の特徴量のない場合の構成を、直交する特徴量の間で情報が漏れないように \(d\) 次元に並べて作る。下界は \(\Omega(\min\{\sqrt{K^\star dT}, d^{1/3}T^{2/3}\})\) とも書け、\(K^\star\) が \((T/d)^{1/3}\) 程度より大きいと POPS は単純に離散化した EXP4 より有利でなくなる（Remark 3.14）。\(K^\star\) について \(\sqrt{K^\star}\) の差が残るので、特徴量のない場合に限って ZoomV でこれを詰める。ZoomV は zooming（Kleinberg et al., 2008）に、Podimata &amp; Slivkins（2021）にならった片側 Lipschitz のための価格の選び方と、経験分散を使う信頼区間（Audibert et al., 2009）を組み合わせる。需要が小さい価格では収益の分散も小さいことを使い、分散で重みをつけた zooming 次元が 0 になることを示す。</p>
+    <p>Cesa-Bianchi et al.（2019）の方法はタイプの間隔に依存する項 \(V(V+1)\) を持ち、最悪の場合に発散しうるのに対し、ZoomV の保証は分布によらない（Remark 4.2）。同時期の Bacchiocchi et al.（2025）も \(\widetilde{O}(\sqrt{K^\star T})\) を独立に得ているが、二分探索にもとづく方法で、ZoomV は一般の片側 Lipschitz バンディットの方法である点が違うと著者らは述べる。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">価格最適化の研究の中での位置づけ</div>
+    <h2>特徴量つき動的価格の「買い手は1つのタイプ」という前提を外し、異質な買い手の regret の基準を与えた</h2>
+    <ul class="def">
+      <li><strong>解く問題と前提</strong>：評価額が特徴量とタイプの内積で決まり、タイプが台の大きさ \(K^\star\) の未知の分布から毎回独立に引かれる特徴量つき動的価格。購買の有無だけを観測する。特徴量は敵対的に（適応的にも）選ばれてよい。評価額に雑音は入れないが、小さな雑音や誤指定には頑健だと述べる（Remark 3.13）。</li>
+      <li><strong>先行研究との違い</strong>：<a href="../javanmard-nazerzadeh/">Javanmard &amp; Nazerzadeh（2019）</a>、Fan et al.（2024）、Luo et al.（2024）の回帰にもとづく方法や、Cohen et al.（2020）、Lobel et al.（2018）の二分探索にもとづく方法は、いずれも同質な買い手を仮定する。\(K^\star = 1\) の場合が従来の設定にあたる。少数の外れた応答への頑健性を扱う研究（Krishnamurthy et al., 2023 など）は異質さへの第一歩だが、本当に異質な集団には広がらないとする。特徴量のない場合は Kleinberg &amp; Leighton（2003）と Cesa-Bianchi et al.（2019）が先行研究で、タイプが \(K^\star\) 個に集まっているので前者の下界 \(\Omega(T^{2/3})\) は当てはまらない。</li>
+      <li><strong>限界と今後の課題</strong>：POPS の計算時間は離散化したモデルクラスの大きさに比例し、\(K^\star\) と \(d\) について指数的である（6 節）。特徴量つきの場合の \(K^\star\) への最適な依存、\(\varepsilon\) 球の損失などほかの文脈つき探索への拡張も未解決とする。（解説者の注）理論だけの論文で、数値実験や実データでの検証はない。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@inproceedings{lykouris2025contextual,
+  title     = {Contextual Dynamic Pricing with Heterogeneous Buyers},
+  author    = {Lykouris, Thodoris and Nietert, Sloan and Okoroafor, Princewill and Podimata, Chara and Zimmert, Julian},
+  booktitle = {Advances in Neural Information Processing Systems},
+  volume    = {38},
+  pages     = {104218--104256},
+  year      = {2025},
+  doi       = {10.52202/085713-3481},
+  url       = {https://papers.nips.cc/paper_files/paper/2025/hash/967980a5011d64fa5feb8825238121d0-Abstract-Conference.html},
+  note      = {arXiv:2512.09513}
+}</pre>
+    </div>
+    <p class="src">本文の要約と数値は arXiv:2512.09513v1（2025 年 12 月 10 日公開、付録を含む 38 ページ）の PDF にもとづく。NeurIPS 2025 の会議録版の PDF とは照合していない（会議録のページでは題名、著者、巻、ページ、DOI だけを確認した）。付録の証明の細部は追っていない。論文中の図は使わず、模式図と論文本文の記載だけで構成した。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、論文を読んでまとめた非公式の解説です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+if (window.renderMathInElement) renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

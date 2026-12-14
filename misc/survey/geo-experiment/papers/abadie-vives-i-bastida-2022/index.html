@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Abadie と Vives-i-Bastida（2022）：合成コントロールを実際に使うための原則（論文解説）</title>
+<meta name="description" content="Synthetic Controls in Action（arXiv, 2022）の非公式の解説。合成コントロールの偏りの上界から実務の7つの原則を引き出し、ノイズ・介入前期間・ドナープールの大きさ・重みの制約・共変量が過学習と精度にどう効くかをシミュレーションで示し、介入時期を前倒しする検証を紹介する。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = post-treatment error / over-fitting; --b (blue) = pre-treatment fit and the principled design
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+@media (max-width: 760px) { .notice a { white-space: normal; } }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+html[data-lang="en"] .lead { line-height: 1.45; letter-spacing: -0.005em; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-en); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+html[data-lang="ja"] .tb { font-family: var(--font-ja); }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.5rem/1.15 var(--font-en); letter-spacing: -0.02em; }
+html[data-lang="ja"] .points .k { font-family: var(--font-ja); font-size: 1.3rem; letter-spacing: 0; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+html[data-lang="ja"] .kicker { letter-spacing: 0.08em; }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 30ch; }
+html[data-lang="en"] h2 { line-height: 1.2; letter-spacing: -0.018em; }
+html[data-lang="ja"] h2 { max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.75rem; }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- interactive figure (optional; markup in the example page) ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: minmax(14rem, 18rem) 1fr; gap: 1.6rem; background: var(--paper); }
+.ctrl { display: flex; flex-direction: column; gap: 1.1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl .mix { height: 10px; border-radius: 999px; overflow: hidden; display: flex; background: var(--a); }
+.ctrl .mix i { display: block; background: var(--b); height: 100%; }
+.ctrl .legend { display: flex; justify-content: space-between; font-size: 0.82rem; color: var(--muted); }
+.grid { display: grid; grid-template-columns: auto 1fr 1fr; gap: 0.5rem 0.75rem; align-items: stretch; font-size: 0.92rem; }
+.grid .h { font-weight: 600; color: var(--muted); font-size: 0.82rem; align-self: end; }
+.cell { border: 1px solid var(--hair); border-radius: 10px; padding: 0.65rem 0.75rem; display: flex; flex-direction: column; gap: 0.4rem; }
+.cell .bar { height: 8px; background: var(--panel); border-radius: 999px; overflow: hidden; display: flex; }
+.cell .bar i { display: block; height: 100%; }
+.cell .bar i.fa { background: var(--a); } .cell .bar i.fb { background: var(--b); }
+.cell .nums { display: flex; justify-content: space-between; font: 500 0.85rem var(--font-mono); gap: 0.5rem; }
+.cell.bad { border-color: var(--a); background: var(--a-soft); }
+.rowlab { display: flex; flex-direction: column; justify-content: center; font-weight: 600; font-size: 0.88rem; line-height: 1.35; }
+.rowlab small { font-weight: 400; color: var(--muted); }
+.note { font-size: 0.88rem; color: var(--muted); grid-column: 1 / -1; line-height: 1.6; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+.points .k .katex { font-size: 1.1em; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  .lab { grid-template-columns: 1fr; padding: 1rem; }
+  .cell .nums { flex-direction: column; gap: 0; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.4rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { max-width: var(--prose); overflow-x: auto; }
+</style>
+
+
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← エリアA/Bテスト（地域単位の実験）の設計と分析 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">arXiv · 2022</div>
+  <h1>Synthetic Controls in Action</h1>
+  <p class="subtitle">実際に使うときの合成コントロール：過学習を避け、結果を検証するための原則</p>
+
+  <ul class="authors">
+    <li><b>Alberto Abadie</b><span>MIT</span></li>
+    <li><b>Jaume Vives-i-Bastida</b><span>MIT</span></li>
+  </ul>
+
+  <p class="lead">合成コントロールは介入前の当てはまりがよいほど信頼できるとされるが、<span class="A">ノイズの大きい系列や短い介入前期間、大きすぎるドナープールでは、当てはまりのよさが過学習の結果にすぎないことがある</span>。論文は偏りの上界から<span class="B">実務のための7つの原則</span>を引き出し、シミュレーションでそれぞれの効き方を見せ、介入時期を前にずらす検証の方法を示す。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://arxiv.org/abs/2203.06279">論文（arXiv）</a>
+    <a class="btn" href="https://arxiv.org/pdf/2203.06279">PDF</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。ノイズの大きさと当てはまり、短い介入前期間と大きなドナープールによる過学習、重みの制約を緩めたときの過学習、介入時期の後ろ倒しによる検証、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">7つの原則</span><span class="d">低いノイズ、長い介入前期間、小さいドナープール、疎な重み、共変量、当てはまり、標本外の検証。原則1〜6は Abadie ら（2010）の偏りの上界から導かれる。</span></li>
+    <li><span class="k">当てはまり ≠ 精度</span><span class="d">介入前期間4、ドナー199のシミュレーションでは介入前の RMSE が 0.057 なのに、介入後の RMSE は 3.305 になる（1万回の平均）。</span></li>
+    <li><span class="k">介入時期の後ろ倒し</span><span class="d">介入前の途中までで重みを推定し、残りの期間の予測誤差を見る。介入後のデータを見る前に設計の判断に使える。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>広く使われるようになった合成コントロールを、機械的に当てはめると偏る</h2>
+    <p>合成コントロールは、処置を受けた1つの集計単位（州や国など）の介入がなかった場合の結果を、処置を受けていない単位（ドナープール）の重みつき平均で作る方法である。重みは非負で和が1になるように、介入前の予測変数を合わせるように選ぶ。経済学などで応用が増え、どういう状況なら信頼できる推定になり、どういう状況ではならないかを理解することが重要になった。</p>
+    <p>論文は、合成コントロール推定量の形式的な性質から実務の原則を引き出し、さまざまなデータ生成過程のシミュレーションでその原則が実際の性能にどう表れるかを見せる。とくに、介入前の当てはまりのよさが過学習によって作られる場合の偏りと、その防ぎ方に焦点を当てる。</p>
+  </section>
+
+  <section id="method">
+    <div class="kicker">手法</div>
+    <h2>偏りの上界を3つの要因に分け、そこから7つの原則を導く</h2>
+    <p>単位 \(j = 1, \dots, J+1\)、期間 \(t = 1, \dots, T\) で、単位1だけが \(T_0 + 1\) 期から処置を受ける。処置効果 \(\tau_t = Y_{1t}^I - Y_{1t}^N\) を、ドナーの重みつき平均 \(\hat Y_{1t}^N = \sum_{j=2}^{J+1} W_j Y_{jt}\) で推定する。重み \(W^*\) は予測変数のベクトル \(X_1\) と \(X_0 W\) の距離を、\(W_j \ge 0\)、\(\sum_j W_j = 1\) のもとで最小にして選ぶ。解は \(X_0\) の列の凸包への \(X_1\) の射影になり、多くの場合に疎になる（ゼロでない重みは予測変数の次元以下）。</p>
+    <p>結果の生成モデルとして、Abadie ら（2010）の線形因子モデルを置く。</p>
+    <div class="eq">\[ Y_{jt}^N = \delta_t + \boldsymbol\theta_t \mathbf{Z}_j + \boldsymbol\lambda_t \boldsymbol\mu_j + \varepsilon_{jt} \]</div>
+    <p>\(\mathbf{Z}_j\) は観測される共変量、\(\boldsymbol\mu_j\) は観測されない因子負荷、\(\varepsilon_{jt}\) は一時的なショックである。合成コントロールが \(\mathbf{Z}_1\) と介入前の結果を完全に再現するとき、偏りの上界は (i) 一時的なショックの大きさと介入前期間 \(T_0\) の比、(ii) ドナープールの単位数 \(J\)、(iii) 観測されない因子の次元、のそれぞれとともに大きくなる。介入前の結果を合わせることは観測されない因子を合わせることの代わりだが、ノイズが大きいと、因子ではなくノイズに合わせてしまう（過学習）。ドナーが多いとその機会が増え、予測変数の空間で遠い単位を平均すると内挿の偏りも生じる。</p>
+    <ul class="def">
+      <li><strong>1. ノイズが小さいこと</strong>：ノイズの大きい系列を、とくに短い介入前期間で密に合わせているなら過学習を疑う。合成コントロールは集計によってノイズが小さくなった系列のための方法である。</li>
+      <li><strong>2. 介入前期間が長いこと</strong>：よい対照は長い介入前期間にわたって処置単位の軌跡を再現する。未観測の因子への反応が一致しているなら、その一致は時間を通じて続くはずである。</li>
+      <li><strong>3. ドナープールが小さいこと</strong>：大きいドナープールがよいとは限らない。予測変数が処置単位に近い単位だけに絞ると、過学習と内挿の偏りが減る。</li>
+      <li><strong>4. 疎な重みは解釈しやすい</strong>：どの単位がどれだけ寄与しているかが分かり、その単位に固有のショックがあったときの偏りの向きも考えやすい。</li>
+      <li><strong>5. 共変量が重要</strong>：予測変数に入れなかった共変量は実質的に \(\boldsymbol\mu_j\) の側に入る。\(\mathbf{Z}_j\) を合わせる方が \(\boldsymbol\mu_j\) を合わせるより易しい。</li>
+      <li><strong>6. 当てはまりが重要</strong>：偏りの上界は密な当てはまりを前提にしている。当てはまりが悪ければ妥当性に懸念が生じる（例外と条件は Ferman と Pinto などを参照とする）。</li>
+      <li><strong>7. 標本外の検証が鍵</strong>：重みの推定に使わなかった介入前の期間で予測力を測って、合成コントロールの質を評価する。</li>
+    </ul>
+    <p>原則の効き方を見るため、シミュレーションには Ferman の群つき因子モデル \(Y_{it}^N = \delta_t + \lambda_{f(i)t} + \varepsilon_{it}\) を使う。単位は2つずつ組になって同じ因子に乗り、処置単位と同じ因子に乗るのは単位2だけである。したがって偏りのない合成コントロールは \(W_2^* = 1\)、ほかは0になる。因子は自己回帰係数 \(\rho\) の AR(1)、\(\varepsilon_{it}\) は分散 \(\sigma^2\) の正規分布で、\(T = 30\)、処置効果は0とする。</p>
+  </section>
+
+  <section id="experiments">
+    <div class="kicker">実験</div>
+    <h2>シミュレーションで、ノイズ・期間・ドナー数・柔軟さ・共変量の効き方を見せる</h2>
+    <p>本文の図は1回の乱数での結果、付録の表 A.1 は1万回のシミュレーションの平均である。以下の数値は表 A.1 から引く（RMSE は推定の誤差の2乗平均平方根、\(W_2\) は正しい単位に付いた重み）。</p>
+    <div class="tblwrap">
+    <table class="tbl">
+      <thead><tr><th>設定（表 A.1 の平均）</th><th>介入前 RMSE</th><th class="A">介入後 RMSE</th><th>\(W_2\)</th></tr></thead>
+      <tbody>
+        <tr><td>\(\sigma = 2\)（\(T_0 = 20\)、\(J = 19\)、\(\rho = 0.5\)）</td><td>1.782</td><td class="A">2.421</td><td>0.171</td></tr>
+        <tr><td>\(\sigma = 0.25\)（同上）</td><td>0.315</td><td class="A">0.365</td><td>0.890</td></tr>
+        <tr><td>\(T_0 = 20\)、\(J = 19\)（\(\sigma = 0.5\)、\(\rho = 1\)）</td><td>0.609</td><td class="A">0.921</td><td>0.799</td></tr>
+        <tr><td>\(T_0 = 4\)、\(J = 199\)（同上）</td><td>0.057</td><td class="A">3.305</td><td>0.080</td></tr>
+        <tr><td>標準の合成コントロール（\(T_0 = 15\)、\(\sigma = 0.25\)）</td><td>0.304</td><td class="A">0.381</td><td>0.874</td></tr>
+        <tr><td>定数シフトつき</td><td>0.289</td><td class="A">0.405</td><td>0.860</td></tr>
+        <tr><td>制約なしの回帰</td><td>0.000</td><td class="A">1.019</td><td>なし</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <ul class="def">
+      <li><strong>ノイズ</strong>：\(\sigma\) が小さくなるほど介入前の当てはまりも介入後の精度もよくなり、正しい単位への重みが 0.171 から 0.890 に増える。因子に確率的なトレンドを入れると、トレンドの違いが正しい単位の選択を助ける。</li>
+      <li><strong>期間とドナー数</strong>：介入前期間が短くドナーが多いと、介入前はほぼ完全に合うのに介入後の誤差が最大になり、正しい単位の重みはほぼ消える（1回の乱数の例では \(W_2^* = 0\)）。</li>
+      <li><strong>柔軟さ</strong>：定数シフト（Doudchenko と Imbens）や重みの制約をなくした回帰（Hsiao ら）は介入前の当てはまりを上げるが、介入後の誤差は増える。非負で和が1という制約そのものが正則化として働く。制約を緩める拡張は凸包の外まで適用範囲を広げる一方、解釈のしやすさを失い、データの外への外挿の危険を増やす。</li>
+      <li><strong>ドナーの刈り込み</strong>：\(J = 199\) でドナーを予測変数が近い 25%、10%、5% に絞ると、介入前の RMSE は 0.274 から 0.315 に悪化するが、介入後の RMSE は 0.637 から 0.495 に下がる。</li>
+      <li><strong>共変量</strong>：\(J = 1000\)、\(T_0 = 4\) の線形因子モデルで、5つの共変量を未観測から観測に1つずつ移すと、介入後の RMSE は 38.153 から 7.616 に下がる。介入前の結果の当てはまりは少し悪くなる（0.661 から 1.811）。</li>
+      <li><strong>検証</strong>：\(T_0 = 20\) の設定で介入時期を \(T_0^b = 10\) に前倒しして重みを推定すると、残した 11〜20 期の予測誤差が、本当の介入後 21〜30 期の誤差とよく対応する。効果がある場合は、前倒ししても効果がちょうど本当の介入時期から現れ、その大きさも前倒ししない推定と近いことが、推定の信頼性を高める。</li>
+      <li><strong>線形因子モデルの外</strong>：係数が時間と群で変わる AR(1) のモデルでも、全ドナーの単純平均では合わない処置単位の軌跡を合成コントロールが追えることを示す。</li>
+    </ul>
+    <svg class="fig" viewBox="0 0 640 260" role="img" aria-label="模式図。1期から30期の時間軸に、1〜10期の重み推定の期間、11〜20期の検証用に残した期間、21〜30期の介入後の期間が並ぶ。">
+      <line x1="40" y1="150" x2="610" y2="150" stroke="#16202E" stroke-width="1.5"/>
+      <rect x="40" y="80" width="190" height="60" rx="8" fill="#E7EEFC"/>
+      <rect x="230" y="80" width="190" height="60" rx="8" fill="#F2F4F7"/>
+      <rect x="420" y="80" width="190" height="60" rx="8" fill="#FCEBDF"/>
+      <text x="135" y="106" font-size="15" fill="#1D4ED8" text-anchor="middle" font-weight="600">重みの推定</text>
+      <text x="135" y="128" font-size="13" fill="#1D4ED8" text-anchor="middle">1〜10期</text>
+      <text x="325" y="106" font-size="15" fill="#16202E" text-anchor="middle" font-weight="600">検証用に残す</text>
+      <text x="325" y="128" font-size="13" fill="#5B6676" text-anchor="middle">11〜20期</text>
+      <text x="515" y="106" font-size="15" fill="#C2410C" text-anchor="middle" font-weight="600">介入後</text>
+      <text x="515" y="128" font-size="13" fill="#C2410C" text-anchor="middle">21〜30期</text>
+      <line x1="230" y1="60" x2="230" y2="160" stroke="#1D4ED8" stroke-width="2" stroke-dasharray="5 4"/>
+      <line x1="420" y1="60" x2="420" y2="160" stroke="#C2410C" stroke-width="2"/>
+      <text x="230" y="50" font-size="13" fill="#1D4ED8" text-anchor="middle">前倒しした介入時期</text>
+      <text x="420" y="50" font-size="13" fill="#C2410C" text-anchor="middle">本当の介入時期</text>
+      <text x="40" y="190" font-size="14" fill="#5B6676">検証用の期間の予測誤差が小さければ、介入後の推定も信頼しやすい。</text>
+      <text x="40" y="214" font-size="14" fill="#5B6676">効果が本当の介入時期から現れるかも確かめる。</text>
+    </svg>
+    <p class="src">模式図（解説者による）。期間の区切りは論文のシミュレーション（\(T_0 = 20\)、\(T_0^b = 10\)、\(T = 30\)）に合わせた。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">エリアA/Bテスト（地域単位の実験）の研究の中での位置づけ</div>
+    <h2>合成コントロールでジオ実験を分析するときの点検項目になる</h2>
+    <ul class="def">
+      <li><strong>ジオ実験への示唆</strong>：少数の地域に施策を入れて合成コントロールで効果を推定するとき、地域別の日次の売上のようなノイズの大きい系列、短い介入前期間、何百もの候補地域という条件は、論文が過学習の危険として挙げる状況そのものである。候補地域を似た地域に絞る、介入前を長くとる、集計の粒度を上げる、介入時期を前倒しした検証を報告する、といった点検が直接使える。なお、論文は推論（検定や信頼区間）は扱っていない。</li>
+      <li><strong>出発点</strong>：偏りの上界と線形因子モデルは <a href="../abadie-2010/">Abadie ら（2010）</a>による。実施の条件と方法論を整理した <a href="../abadie-2021/">Abadie（2021）</a>の総説の議論を、シミュレーションで目に見える形にしたものといえる。罰則つきの重みで内挿の偏りを抑える <a href="../abadie-lhour-2021/">Abadie と L'Hour（2021）</a>も引く。</li>
+      <li><strong>柔軟な拡張との関係</strong>：定数シフトや制約なしの重み（<a href="../doudchenko-imbens-2016/">Doudchenko と Imbens</a>、<a href="../hsiao-2012/">Hsiao ら（2012）</a>）を過学習の例として示し、正則化を組み合わせる拡張として <a href="../amjad-2018/">Amjad ら（2018）</a>、<a href="../arkhangelsky-2021/">Arkhangelsky ら</a>、<a href="../athey-2021/">Athey ら（2021）</a>、<a href="../ben-michael-2021/">Ben-Michael ら（2021）</a>、<a href="../chernozhukov-2021/">Chernozhukov ら（2021）</a>を挙げる。当てはまりが不完全な場合の性質は <a href="../ferman-pinto-2021/">Ferman と Pinto（2021）</a>を参照している。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@article{abadie2022synthetic,
+  title   = {Synthetic Controls in Action},
+  author  = {Abadie, Alberto and Vives-i-Bastida, Jaume},
+  journal = {arXiv preprint arXiv:2203.06279},
+  year    = {2022}
+}</pre>
+    </div>
+    <p class="src">ページの記述は arXiv 版 v1（2022年3月）の本文と付録の表 A.1 による（調べた時点で arXiv にあるのは v1 だけで、雑誌の掲載版は見つからなかった）。数値は表 A.1 の1万回の平均で、本文の図（1回の乱数）からの読み取りは使っていない。表 A.1 の図2の行はパネルの記号と \(\sigma\) の並びが図と逆になっているため、\(\sigma\) の値で対応させた。論文の図は使っていない。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kaul ら（2022）：処置前の全期の結果を予測変数にすると合成コントロールは共変量を無視する（論文解説）</title>
+<meta name="description" content="Standard Synthetic Control Methods: The Case of Using All Preintervention Outcomes Together With Covariates（Journal of Business &amp; Economic Statistics, 2022）の非公式の解説。処置前のすべての期の結果を予測変数に入れると、外側の最適化で共変量の重みが0になり共変量が無視されることと、結果の期を絞ると推定の結論が変わる再分析の例を紹介する。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = covariates silently dropped when all outcome lags are predictors; --b (blue) = restricted outcome lags (average / last)
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+@media (max-width: 760px) { .notice a { white-space: normal; } }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+html[data-lang="en"] .lead { line-height: 1.45; letter-spacing: -0.005em; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-en); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+html[data-lang="ja"] .tb { font-family: var(--font-ja); }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.5rem/1.15 var(--font-en); letter-spacing: -0.02em; }
+html[data-lang="ja"] .points .k { font-family: var(--font-ja); font-size: 1.3rem; letter-spacing: 0; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+html[data-lang="ja"] .kicker { letter-spacing: 0.08em; }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 30ch; }
+html[data-lang="en"] h2 { line-height: 1.2; letter-spacing: -0.018em; }
+html[data-lang="ja"] h2 { max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.75rem; }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- interactive figure (optional; markup in the example page) ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: minmax(14rem, 18rem) 1fr; gap: 1.6rem; background: var(--paper); }
+.ctrl { display: flex; flex-direction: column; gap: 1.1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl .mix { height: 10px; border-radius: 999px; overflow: hidden; display: flex; background: var(--a); }
+.ctrl .mix i { display: block; background: var(--b); height: 100%; }
+.ctrl .legend { display: flex; justify-content: space-between; font-size: 0.82rem; color: var(--muted); }
+.grid { display: grid; grid-template-columns: auto 1fr 1fr; gap: 0.5rem 0.75rem; align-items: stretch; font-size: 0.92rem; }
+.grid .h { font-weight: 600; color: var(--muted); font-size: 0.82rem; align-self: end; }
+.cell { border: 1px solid var(--hair); border-radius: 10px; padding: 0.65rem 0.75rem; display: flex; flex-direction: column; gap: 0.4rem; }
+.cell .bar { height: 8px; background: var(--panel); border-radius: 999px; overflow: hidden; display: flex; }
+.cell .bar i { display: block; height: 100%; }
+.cell .bar i.fa { background: var(--a); } .cell .bar i.fb { background: var(--b); }
+.cell .nums { display: flex; justify-content: space-between; font: 500 0.85rem var(--font-mono); gap: 0.5rem; }
+.cell.bad { border-color: var(--a); background: var(--a-soft); }
+.rowlab { display: flex; flex-direction: column; justify-content: center; font-weight: 600; font-size: 0.88rem; line-height: 1.35; }
+.rowlab small { font-weight: 400; color: var(--muted); }
+.note { font-size: 0.88rem; color: var(--muted); grid-column: 1 / -1; line-height: 1.6; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+.points .k .katex { font-size: 1.1em; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  .lab { grid-template-columns: 1fr; padding: 1rem; }
+  .cell .nums { flex-direction: column; gap: 0; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.4rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { max-width: var(--prose); overflow-x: auto; }
+</style>
+
+
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。読んだのは出版版ではなく、作業論文版（MPRA Paper No. 83790、2017年7月29日版、題名は「Synthetic Control Methods: Never Use All Pre-Intervention Outcomes Together With Covariates」）で、それも PDF を取得ツールで文字に直したものを通してしか読めていません。Journal of Business &amp; Economic Statistics の掲載版にあるモンテカルロ実験などは読めていません。正確な内容は論文本文を確認してください。<a href="../../">← エリアA/Bテスト（地域単位の実験）の設計と分析 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">Journal of Business &amp; Economic Statistics · 2022</div>
+  <h1>Standard Synthetic Control Methods: The Case of Using All Preintervention Outcomes Together With Covariates</h1>
+  <p class="subtitle">標準的な合成コントロール法で、処置前のすべての結果を共変量と一緒に使うとどうなるか</p>
+
+  <ul class="authors">
+    <li><b>Ashok Kaul</b><span>Saarland University</span></li>
+    <li><b>Stefan Klößner</b><span>Saarland University</span></li>
+    <li><b>Gregor Pfeifer</b><span>University of Hohenheim</span></li>
+    <li><b>Manuel Schieler</b><span>Saarland University</span></li>
+  </ul>
+
+  <p class="lead">標準的な合成コントロール法は、共変量と処置前の結果を予測変数とし、その重み \(V\) を処置前の結果の当てはまりが最もよくなるように選ぶ。このとき<span class="A">処置前のすべての期の結果を別々の予測変数に入れると、最適な \(V\) は共変量に重み0を与え、共変量はどれほど重要でも無視される</span>。論文はこれを示し、<span class="B">結果の期を平均などに絞ると共変量が重みを持ち、推定や政策上の結論が変わりうる</span>ことを既存の応用研究の再分析で示す。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://doi.org/10.1080/07350015.2021.1930012">論文（Taylor &amp; Francis）</a>
+    <a class="btn" href="https://ideas.repec.org/a/taf/jnlbes/v40y2022i3p1362-1376.html">書誌（IDEAS）</a>
+    <a class="btn" href="https://mpra.ub.uni-muenchen.de/83790/">作業論文版（MPRA）</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。予測変数と重み V の二重の最適化、全期の結果を入れると共変量の重みが0になること、その理由、結果の期を絞った場合との比較、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">共変量の重みは0</span><span class="d">処置前の全期の結果を別々の予測変数にすると、外側の最適化で共変量の重みを0にした \(V\) が最適になり、合成コントロールは結果だけに当てはめたものと同じになる。</span></li>
+    <li><span class="k">\(V\) の決め方によらない</span><span class="d">回帰で \(V\) を決める方法でも、結果の各期の重みは \(1/T\)、共変量の重みは0になる。データで \(V\) を決める方法なら同じことが起きる。</span></li>
+    <li><span class="k">結論が変わる例</span><span class="d">経済の自由化の効果の研究の再分析で、結果を平均に絞ると、ギニアビサウの負の効果はほぼ0に、バルバドスの有意な効果は有意でなくなる。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>予測変数に何を入れるかは、合成コントロールの使い手に任されている</h2>
+    <p>合成コントロール法（<a href="../abadie-gardeazabal-2003/">Abadie と Gardeazabal（2003）</a>、<a href="../abadie-2010/">Abadie ら（2010）</a>）は、処置単位の処置前の特徴に合うように対照単位の重みを決める。特徴（予測変数）には、人口や投資比率のような共変量と、処置前の結果の値を使う。どの変数を予測変数にするかに決まった規則はなく、応用研究の中には処置前のすべての期の結果を1つずつ予測変数にし、そこに共変量も加えるものがある。</p>
+    <p>論文はこの使い方を問題にする。共変量を入れたつもりでも実際には効いておらず、結果だけに当てはめた合成コントロールになっている。共変量が結果に大きく影響する場合、それを無視すると小標本での偏りを招きうる。作業論文版は、この使い方をしている公刊された研究として9本を挙げる。</p>
+  </section>
+
+  <section id="method">
+    <div class="kicker">手法</div>
+    <h2>外側の最適化が、共変量を消す \(V\) を選んでしまう</h2>
+    <p>処置単位の予測変数を \(X_1\)、対照単位の予測変数を並べた行列を \(X_0\)、処置前の結果を \(Z_1, Z_0\) とする。標準的な合成コントロールは二重の最適化で重みを決める。内側では予測変数の重み \(V\)（正定値の対角行列）を固定して対照の重み \(W\) を、外側では処置前の結果の当てはまりで \(V\) を選ぶ。</p>
+    <div class="eq">\[ W^*(V) = \arg\min_{W \ge 0,\ \mathbf{1}'W = 1} (X_1 - X_0 W)' V (X_1 - X_0 W), \qquad V^* = \arg\min_{V} \bigl(Z_1 - Z_0 W^*(V)\bigr)'\bigl(Z_1 - Z_0 W^*(V)\bigr) \]</div>
+    <p>予測変数を共変量の部分 \(C\) と結果の各期の部分 \(Z\) に分け、\(V = \mathrm{diag}(V_C, V_Z)\) と書く。ここで \(Z\) が処置前の全期の結果だとする。</p>
+    <ul class="def">
+      <li><strong>結果だけの最良の当てはまり</strong>：\(W^{**} = \arg\min_{W} (Z_1 - Z_0 W)'(Z_1 - Z_0 W)\)（同じ制約のもと）とする。外側の目的関数はどの \(V\) でもこの最小値より小さくならない。</li>
+      <li><strong>それを達成する \(V\)</strong>：\(V_C = 0\)、\(V_Z = I\) とすると、内側の問題は結果の当てはまりの最小化そのものになり、\(W^*(V) = W^{**}\) となる。したがってこの \(V\) は外側の問題の最適解であり、共変量は重みの決定に効かない。</li>
+      <li><strong>回帰で \(V\) を決める場合</strong>：予測変数の回帰係数から \(V\) を作る方法でも、結果の各期を説明変数にするとその係数は1になり、結果の期の重みは \(1/T\)、共変量は0になる。著者は、データで \(V\) を決めるどの方法でもこうなると述べる。</li>
+      <li><strong>見かけの重み</strong>：外側の最適解は1つとは限らないので、ソフトウェアが共変量に正の重みを報告しても、実際には結果だけの当てはまりと同じ合成コントロールになっていることがある。</li>
+    </ul>
+    <p>共変量を無視することが常に悪いわけではない。結果に当てはめることで観測されない交絡にも対応できるからである。論文は、害になるかどうかは処置前の期間の長さと、共変量と観測されない要因の相対的な重要さによるとする。そのうえで、結果の期を平均や最後の期などに絞った指定と比べ、結果が変わらなければ共変量は重要でないと判断できる、という確かめ方を勧める。</p>
+    <svg class="fig" viewBox="0 0 640 260" role="img" aria-label="模式図。左は全期の結果を入れた場合で、共変量4つの重みが0、結果の各期に同じ重み。右は結果を平均1つに絞った場合で、共変量が重みを持つ。">
+      <text x="30" y="30" font-size="15" font-weight="600" fill="#C2410C">全期の結果を入れる</text>
+      <text x="350" y="30" font-size="15" font-weight="600" fill="#1D4ED8">結果を平均1つに絞る</text>
+      <line x1="30" y1="200" x2="300" y2="200" stroke="#16202E" stroke-width="1.5"/>
+      <line x1="350" y1="200" x2="620" y2="200" stroke="#16202E" stroke-width="1.5"/>
+      <g fill="#C2410C"><rect x="40" y="198" width="16" height="2"/><rect x="62" y="198" width="16" height="2"/><rect x="84" y="198" width="16" height="2"/><rect x="106" y="198" width="16" height="2"/></g>
+      <g fill="#5B6676"><rect x="140" y="170" width="10" height="30"/><rect x="154" y="170" width="10" height="30"/><rect x="168" y="170" width="10" height="30"/><rect x="182" y="170" width="10" height="30"/><rect x="196" y="170" width="10" height="30"/><rect x="210" y="170" width="10" height="30"/><rect x="224" y="170" width="10" height="30"/><rect x="238" y="170" width="10" height="30"/><rect x="252" y="170" width="10" height="30"/><rect x="266" y="170" width="10" height="30"/><rect x="280" y="170" width="10" height="30"/></g>
+      <g fill="#1D4ED8"><rect x="360" y="190" width="16" height="10"/><rect x="382" y="196" width="16" height="4"/><rect x="404" y="80" width="16" height="120"/><rect x="426" y="175" width="16" height="25"/></g>
+      <rect x="470" y="150" width="30" height="50" fill="#5B6676"/>
+      <text x="81" y="222" font-size="13" fill="#5B6676" text-anchor="middle">共変量（重み0）</text>
+      <text x="215" y="222" font-size="13" fill="#5B6676" text-anchor="middle">結果の各期（1/T ずつ）</text>
+      <text x="403" y="222" font-size="13" fill="#5B6676" text-anchor="middle">共変量</text>
+      <text x="485" y="222" font-size="13" fill="#5B6676" text-anchor="middle">結果の平均</text>
+      <text x="30" y="250" font-size="13" fill="#5B6676">縦は予測変数の重み v（模式図。棒の高さは例示）</text>
+    </svg>
+    <p class="src">模式図（解説者による）。右の棒の高さは論文の数値ではない。</p>
+  </section>
+
+  <section id="experiments">
+    <div class="kicker">実証</div>
+    <h2>経済の自由化の効果の研究を3通りの予測変数で再推定する</h2>
+    <p>作業論文版は、経済の自由化が1人あたり GDP に与えた効果を合成コントロールで推定した Billmeier と Nannicini（2013）を再分析する。元の研究は4つの共変量（中等教育、人口成長率、投資比率、民主化の指標）と、処置前のすべての期の1人あたり GDP を予測変数にしている。再分析では次の3つの指定を比べる。</p>
+    <ul class="def">
+      <li><strong>All</strong>：元の研究どおり、共変量と全期の結果。共変量の重みは0になる。</li>
+      <li><strong>Av.</strong>：共変量と、処置前の結果の平均。</li>
+      <li><strong>Last</strong>：共変量と、処置前の最後の期の結果。</li>
+    </ul>
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead><tr><th>国（元の研究の設計）</th><th>元の研究（All）の結論</th><th class="B">結果の期を絞った場合</th></tr></thead>
+        <tbody>
+          <tr><td>ギニアビサウ（B）</td><td>負の効果があるように見える</td><td class="B">Av. では効果はほぼ0</td></tr>
+          <tr><td>バルバドス（A）</td><td>有意な正の効果</td><td class="B">Av. では差の大半がプラセボの帯の中に入り、有意でない</td></tr>
+          <tr><td>ガンビア（B）</td><td>（3つの指定で結果が大きく違う）</td><td class="B">安定した結論は出せない</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>ギニアビサウの Av. の指定では、予測変数の重みは投資比率に約85%（84.9756%）、民主化の指標に約7.4%が付き、対照の重みもブルンジ、チャド、中国、マラウイの組み合わせに変わる（元の研究はブルキナファソ、ブルンジ、中国、コンゴ、マラウイ、パキスタン）。設計の A は対照を同じ地域に限るもの、B は条件を満たす全ての国を候補にするものである。</p>
+    <p>出版版の抄録はモンテカルロ実験で偏りの大きさを調べたと述べるが、作業論文版にはなく、その結果は読めていない。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">エリアA/Bテスト（地域単位の実験）の研究の中での位置づけ</div>
+    <h2>合成コントロールの予測変数の選び方に、見落としやすい落とし穴があることを示した</h2>
+    <ul class="def">
+      <li><strong>対象の手法</strong>：<a href="../abadie-2010/">Abadie ら（2010）</a>や <a href="../abadie-2015/">Abadie ら（2015）</a>の標準的な合成コントロール（二重の最適化で \(V\) と \(W\) を選ぶもの）を、手法を変えずに使い方の面から検討する。</li>
+      <li><strong>ジオ実験への示唆</strong>：地域の売上などの処置前の系列をすべて予測変数にし、人口や店舗数などの共変量も入れて合成コントロールを作ると、共変量は効いていない。共変量を効かせたいなら結果の期を絞った指定と比べる必要がある。処置前の期間が長いジオ実験では、結果だけに当てはめることが悪いとは限らない点も論文の議論どおりである。</li>
+      <li><strong>同じ流れの研究</strong>：合成コントロールを使う条件と注意点を整理した実務指針 <a href="../abadie-2021/">Abadie（2021）</a>の、予測変数の選び方の論点につながる。推論と感度分析を扱う <a href="../firpo-possebom-2018/">Firpo と Possebom（2018）</a>とは、指定の選び方で結論が動くことへの注意という点で補い合う。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@article{kaul2022standard,
+  title   = {Standard Synthetic Control Methods: The Case of Using All Preintervention Outcomes Together With Covariates},
+  author  = {Kaul, Ashok and Kl{\"o}{\ss}ner, Stefan and Pfeifer, Gregor and Schieler, Manuel},
+  journal = {Journal of Business \&amp; Economic Statistics},
+  volume  = {40},
+  number  = {3},
+  pages   = {1362--1376},
+  year    = {2022},
+  doi     = {10.1080/07350015.2021.1930012}
+}</pre>
+    </div>
+    <p class="src">ページの記述は作業論文版（MPRA Paper No. 83790、2017年7月29日版、題名「Synthetic Control Methods: Never Use All Pre-Intervention Outcomes Together With Covariates」）による。この PDF は直接は取得できず、取得ツールが文字に直したものを通して読んだので、式の細部や図は確かめられていない。書誌（巻・号・頁・DOI）は IDEAS/RePEc の記載による。出版版の本文は読めておらず、出版版で加わったモンテカルロ実験や、作業論文版との違いは反映していない。所属は作業論文版のもの。論文の図は使っていない。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kawamura ら（2025）：表示の偏りを組ごとの逆傾向スコアと自己正規化で補正する相互推薦（論文解説）</title>
+<meta name="description" content="Counterfactual Reciprocal Recommender Systems for User-to-User Matching（KDD 2025 Workshop TSMO）の非公式の解説。利用者の組ごとの表示確率を推定し、その逆数の重みを重みの和で割る自己正規化の目的関数で学習して、人気の利用者に偏ったログを補正する CFRR を紹介する。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = learning on the biased log as it is (LFRR and other baselines) and the popular users it favours
+            --b (blue)   = CFRR: pair-level inverse propensity weights with self-normalisation, and its results
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+html[data-lang="en"] .lead { line-height: 1.45; letter-spacing: -0.005em; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-en); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+html[data-lang="ja"] .tb { font-family: var(--font-ja); }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.5rem/1.15 var(--font-en); letter-spacing: -0.02em; }
+html[data-lang="ja"] .points .k { font-family: var(--font-ja); font-size: 1.3rem; letter-spacing: 0; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+html[data-lang="ja"] .kicker { letter-spacing: 0.08em; }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 30ch; }
+html[data-lang="en"] h2 { line-height: 1.2; letter-spacing: -0.018em; }
+html[data-lang="ja"] h2 { max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.75rem; }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- interactive figure (optional; markup in the example page) ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: minmax(14rem, 18rem) 1fr; gap: 1.6rem; background: var(--paper); }
+.ctrl { display: flex; flex-direction: column; gap: 1.1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl .mix { height: 10px; border-radius: 999px; overflow: hidden; display: flex; background: var(--a); }
+.ctrl .mix i { display: block; background: var(--b); height: 100%; }
+.ctrl .legend { display: flex; justify-content: space-between; font-size: 0.82rem; color: var(--muted); }
+.grid { display: grid; grid-template-columns: auto 1fr 1fr; gap: 0.5rem 0.75rem; align-items: stretch; font-size: 0.92rem; }
+.grid .h { font-weight: 600; color: var(--muted); font-size: 0.82rem; align-self: end; }
+.cell { border: 1px solid var(--hair); border-radius: 10px; padding: 0.65rem 0.75rem; display: flex; flex-direction: column; gap: 0.4rem; }
+.cell .bar { height: 8px; background: var(--panel); border-radius: 999px; overflow: hidden; display: flex; }
+.cell .bar i { display: block; height: 100%; }
+.cell .bar i.fa { background: var(--a); } .cell .bar i.fb { background: var(--b); }
+.cell .nums { display: flex; justify-content: space-between; font: 500 0.85rem var(--font-mono); gap: 0.5rem; }
+.cell.bad { border-color: var(--a); background: var(--a-soft); }
+.rowlab { display: flex; flex-direction: column; justify-content: center; font-weight: 600; font-size: 0.88rem; line-height: 1.35; }
+.rowlab small { font-weight: 400; color: var(--muted); }
+.note { font-size: 0.88rem; color: var(--muted); grid-column: 1 / -1; line-height: 1.6; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+.points .k .katex { font-size: 1.1em; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  .lab { grid-template-columns: 1fr; padding: 1rem; }
+  .cell .nums { flex-direction: column; gap: 0; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.4rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { max-width: var(--prose); overflow-x: auto; }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← 双方向市場の推薦 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">KDD 2025 Workshop (TSMO) · 2025</div>
+  <h1>Counterfactual Reciprocal Recommender Systems for User-to-User Matching</h1>
+  <p class="subtitle">利用者どうしのマッチングのための反実仮想の相互推薦システム</p>
+
+  <ul class="authors">
+    <li><b>Kazuki Kawamura</b><span>Sony Group Corporation</span></li>
+    <li><b>Takuma Udagawa</b><span>Sony Group Corporation</span></li>
+    <li><b>Kei Tateno</b><span>Sony Group Corporation</span></li>
+  </ul>
+
+  <p class="lead">相互推薦の学習に使うログは、過去の推薦方策が見せた組だけからできている。人気の利用者ほど多く表示されるので、<span class="A">ログをそのまま学習すると人気の利用者がさらに推薦される</span>。Kawamura らは、組ごとの表示確率（傾向スコア）を推定し、その逆数で重みをつけて重みの和で割る自己正規化の目的関数で学習する CFRR を提案した。合成データでは、偏りを考えない潜在因子モデル（LFRR）に比べて、<span class="B">一度でも誰かの上位 10 件に入る利用者の割合が 0.504 から 0.763 に増え</span>、NDCG@10 も 0.299 から 0.307 に上がった。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://arxiv.org/abs/2508.01867">arXiv</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。過去の推薦方策が人気の利用者を多く見せるのでログが偏ること、組ごとの表示確率の逆数で重みをつけること、重みの上限と重みの和による正規化で学習を安定させること、合成データでの LFRR と CFRR の比較、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">組ごとの表示確率で重みをつける</span><span class="d">相互推薦では表示されるかどうかが両方の利用者に依存する。利用者の組 \((u,v)\) が表示される確率 \(\theta(u,v)\) を推定し、観測された組の損失を \(1/\hat\theta(u,v)\) で重みづけする。</span></li>
+    <li><span class="k">重みの和で割って安定させる</span><span class="d">めったに表示されない組の重みは極端に大きくなる。重みの和で割る SNIPS の目的関数に、重みの上限（\(c=50\)）と、任意で二重頑健（DR）の補正を組み合わせる。</span></li>
+    <li><span class="k">露出の広がりが大きく改善</span><span class="d">合成データで Coverage@10 は 0.504 から 0.763（相対 51%）、露出のジニ係数は 0.708 から 0.535（相対 24%）。DBLP の NDCG@10 は 0.459 から 0.475（論文 Table 1）。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>推薦が見せた組しか結果が分からないので、ログは人気の利用者に偏る</h2>
+    <p>オンラインデート、多人数のゲーム、人材のマッチングなどでは、推薦が成功するのは両方の利用者が受け入れたときだけである。こうした相互推薦システムは、過去に表示した組と、その結果（互いに受け入れたかどうか）のログから学習する。しかしログに残るのは過去の推薦方策が表示した組だけで、その方策は人気の利用者を多く表示する。ログをそのまま学習したモデルは人気の利用者をさらに推薦し、そのデータで次のモデルを学習する。論文はこの自己強化するループを露出の偏り（exposure bias）と呼び、表示の少ない利用者はそもそも相手の候補に現れなくなると指摘する。</p>
+    <p>アイテムの推薦では、表示された確率の逆数で重みをつける逆傾向スコア（IPS）や、その分散を抑える自己正規化 IPS（SNIPS）、安定化した二重頑健推定（StableDR）が使われてきた。著者らは、相互推薦の研究はこれらを十分に取り入れておらず、とくに表示確率が両方の利用者に依存すること、成功が両側の受け入れで決まること、目的関数の正規化や分散の抑え方といった実装上の点が見落とされてきたとする。</p>
+  </section>
+
+  <section id="model">
+    <div class="kicker">問題設定</div>
+    <h2>すべての組について均等に平均した損失を、表示された組だけから推定する</h2>
+    <p>利用者の集合を \(U\)（\(n\) 人）と \(V\)（\(m\) 人）とし、両者は同じでもよい。組の全体を \(\mathcal{P} = U\times V\) とする。</p>
+    <ul class="def">
+      <li><strong>表示と結果</strong>：組 \((u,v)\) を表示したかどうかを \(O(u,v)\in\{0,1\}\) とする。\(O(u,v)=1\) のときだけ結果 \(r(u,v)\in[0,1]\)（例：互いに受け入れたか）が観測される。</li>
+      <li><strong>表示確率（傾向スコア）</strong>：\(\theta(u,v) = P[O(u,v)=1\mid u,v]\)。過去の推薦方策で決まり、人気の利用者を含む組ほど大きい。</li>
+      <li><strong>目標</strong>：相性のスコア \(s(u,v;\Theta)\) を学習する。真の結果 \(R(u,v)\) に対する損失 \(\ell\)（例：ロジスティック損失）を、組の全体について均等に平均した \(\mathcal{L}(\Theta) = \mathbb{E}_{(u,v)\sim \mathrm{Unif}(\mathcal{P})}\big[\ell(R(u,v), s(u,v;\Theta))\big]\) を小さくしたい。</li>
+    </ul>
+    <p>論文は、アイテムの推薦の IPS との違いを 3 つ挙げる。成功が両側の受け入れで決まること、表示確率が \(u\) と \(v\) の両方の性質で決まること、学習したスコアが安定マッチングや公平性の制約つきの配分など下流の計算に使われることである。</p>
+    <p>表示確率は、利用者の特徴（ログイン頻度ややりとりの数、年齢や関心などのプロフィール、過去の人気）から \(\hat\theta(u,v) = \sigma\big(g(\phi(u), \psi(v); \beta)\big)\) の形で推定する（式 1）。\(\beta\) は表示のログ \(\{O(u,v)\}\) で最尤推定する。表示確率が 0 の組があると補正できないので、ε-greedy などの探索や、候補生成のあとの一部の無作為な表示で正の確率を保つことを前提にする。探索のログがない場合や方策が変わる場合は、推薦モデルを固定して \(\beta\) を推定し直すことを交互に繰り返す（Algorithm 1）。</p>
+  </section>
+
+  <section id="method">
+    <div class="kicker">手法</div>
+    <h2>IPS の重みを重みの和で割り、上限と二重頑健の補正で分散を抑える</h2>
+    <p>IPS は、観測された組の損失を表示確率の逆数で重みづけし、組の全体から均等に引いた場合の損失を推定する（式 2）。\(\mathcal{D}\) は表示されて結果が観測された組の集合、\(\Omega\) は正則化である。</p>
+    <div class="eq">\[ \hat{\mathcal{L}}_{\mathrm{IPS}}(\Theta) = \frac{1}{|\mathcal{P}_{\mathrm{target}}|}\sum_{(u_i,v_i,r_i)\in\mathcal{D}} \frac{\ell\big(r_i, s(u_i,v_i;\Theta)\big)}{\hat\theta(u_i,v_i)} + \lambda\,\Omega(\Theta) \]</div>
+    <p>表示確率が正しく、すべての関係する組で正であれば、この推定は真の損失について不偏である（式 3）。ただし相互推薦では、めったに表示されない組の重み \(w_i = 1/\hat\theta(u_i,v_i)\) が極端に大きくなり、分散が大きい。CFRR はこれを次のように扱う。</p>
+    <ul class="def">
+      <li><strong>SNIPS（式 4）</strong>：重みつきの損失の和を、組の数ではなく重みの和で割る。有限の標本では小さな偏りが入るが、分散が大きく下がり、標本が増えれば偏りは消える。論文は、この正規化が少数の重い標本に学習が引っ張られるのを防ぐ暗黙の正則化として働くと説明する。</li>
+      <li><strong>重みの上限</strong>：\(w_i = \min(1/\hat\theta(u_i,v_i),\ c)\)。論文は \(c\in[20,100]\) を調整の範囲とし、実験では \(c=50\) を使う。分散は下がるが、真の重みがもっと大きければ偏りが入る。</li>
+      <li><strong>二重頑健（DR）の補正（式 5）</strong>：組の特徴から \(\mathbb{E}[R(u,v)\mid u,v]\) を予測する結果モデル \(\hat m(u,v)\) を別に学習し、次の目的関数を使う。表示確率のモデルか結果モデルのどちらかが正しければ一致性がある。</li>
+    </ul>
+    <div class="eq">\[ \hat{\mathcal{L}}_{\mathrm{SNIPS}}(\Theta) = \frac{\sum_{i\in\mathcal{D}} w_i\, \ell\big(r_i, s(u_i,v_i;\Theta)\big)}{\sum_{i\in\mathcal{D}} w_i} + \lambda\,\Omega(\Theta) \]</div>
+    <div class="eq">\[ \hat{\mathcal{L}}_{\mathrm{SNIPS\text{-}DR}}(\Theta) = \frac{\sum_{i\in\mathcal{D}} w_i\, \ell(r_i, s_i)}{\sum_{i\in\mathcal{D}} w_i} - \frac{\sum_{i\in\mathcal{D}} w_i\, \ell(\hat m(u_i,v_i), s_i)}{\sum_{i\in\mathcal{D}} w_i} + \mathbb{E}_{(u,v)\sim\mathrm{Unif}(\mathcal{P})}\big[\ell(\hat m(u,v), s(u,v;\Theta))\big] + \lambda\,\Omega(\Theta) \]</div>
+    <p>式 5 の \(s_i\) は \(s(u_i,v_i;\Theta)\) の略で、第 3 項の期待値は \(\mathcal{P}\) からの一様な標本か重点抽出で近似する。学習はミニバッチごとに重みを計算して上限で切り、SNIPS（または SNIPS-DR）の目的関数で \(\Theta\) を更新する（Algorithm 1）。重みの計算の上乗せは学習時間の 5〜10% 程度、DR は結果モデルの学習で約 20% 増えると論文は述べる。</p>
+    <p>学習したスコア \(s(u,v;\Theta^\star)\) は、各利用者の上位 \(k\) 件の推薦にそのまま使えるほか、最大重みの二部マッチングの辺の重みや、Gale–Shapley の安定マッチングの選好の順位にも使える。偏りを除いたスコアの上で公平性の制約をかければ効用の損失が小さくて済むかもしれないが、それは今後の実証の課題だと論文は書く。</p>
+  </section>
+
+  <section id="results">
+    <div class="kicker">実験の結果</div>
+    <h2>3 つのデータすべてで NDCG@10 が最も高く、合成データでは露出の広がりが大きく改善した</h2>
+    <p>データは 3 つである。合成データは利用者 5,000 人で、16 次元の潜在因子の内積のシグモイドを真の受け入れ確率とし、人気の利用者を多く表示する既知の表示確率で約 5 万組のログを作る。DBLP-CoAuthor は最大 1 万人の研究者の共著関係、Epinions-Trust は最大 5,000 人の信頼関係で、互いに信頼している組をマッチとみなす。実データでは観測された関係を正例とし、同じ数の関係のない組を無作為に選んで負例にする。DBLP と Epinions は時間で、合成データは 70/10/20 の無作為で分割する。</p>
+    <p>比べたのは、偏りを考えない潜在因子モデルの相互推薦 LFRR（Neve と Palomares 2019）、アイテム推薦の因果的な埋め込み CausE、行列分解に IPS を使う IPW-MF、関心と同調を分ける DICE、StableDR である。どれも Adam（学習率 0.001）、埋め込み 16 次元、\(\ell_2\) 正則化 0.001、バッチ 512 で、最大 20 エポック、乱数の種 10 通りの平均と標準偏差を報告する。表示確率は LightGBM（木 100 本、学習率 0.1、深さ 6）で、利用者のやりとりの数や活動の頻度から推定する。評価は 1,500 人のテスト利用者についての NDCG@10、MRR、Coverage@10（誰かの上位 10 件に一度でも入る利用者の割合）、露出のジニ係数（Gini-Exposure、小さいほど平等）である。</p>
+    <div class="tblwrap">
+    <table class="tbl">
+      <thead><tr><th>データ・手法</th><th>NDCG@10</th><th>MRR</th><th>Coverage@10</th><th>Gini-Exposure</th></tr></thead>
+      <tbody>
+        <tr><td>合成：LFRR</td><td>0.299</td><td>0.511</td><td>0.504</td><td>0.708</td></tr>
+        <tr><td>合成：StableDR</td><td>0.301</td><td>0.515</td><td>0.492</td><td>0.719</td></tr>
+        <tr><td>合成：CausE</td><td>0.298</td><td>0.506</td><td>0.040</td><td>0.979</td></tr>
+        <tr><td class="B">合成：CFRR-SNIPS</td><td class="B">0.307</td><td class="B">0.527</td><td class="B">0.763</td><td class="B">0.535</td></tr>
+        <tr><td>DBLP：LFRR</td><td>0.459</td><td>0.666</td><td>0.419</td><td>0.688</td></tr>
+        <tr><td>DBLP：StableDR</td><td>0.458</td><td>0.669</td><td>0.420</td><td>0.685</td></tr>
+        <tr><td class="B">DBLP：CFRR-SNIPS</td><td class="B">0.475</td><td class="B">0.677</td><td class="B">0.449</td><td>0.686</td></tr>
+        <tr><td>Epinions：LFRR</td><td>0.468</td><td>0.678</td><td>0.432</td><td>0.695</td></tr>
+        <tr><td>Epinions：StableDR</td><td>0.461</td><td>0.669</td><td>0.420</td><td>0.685</td></tr>
+        <tr><td class="B">Epinions：CFRR-SNIPS</td><td class="B">0.472</td><td class="B">0.680</td><td class="B">0.448</td><td class="B">0.679</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="src">表1　論文 Table 1 の一部（乱数の種 10 通りの平均）。IPW-MF と DICE の行と標準偏差は省いた。合成データの DICE は Coverage@10 が 0.229、Gini-Exposure が 0.904。</p>
+    <ul class="def">
+      <li><strong>精度</strong>：CFRR-SNIPS の NDCG@10 は 3 つのデータすべてで最も高く、LFRR に比べて合成データで 2.7%、DBLP で 3.5%、Epinions で 0.9% 高い。NDCG@10 と MRR の改善は、次点の手法に対して対応のある t 検定（ボンフェローニ補正、\(p&lt;0.05\)）で有意だったと論文は述べる。</li>
+      <li><strong>露出の広がり</strong>：合成データでは Coverage@10 が LFRR の 0.504 から 0.763 に、ジニ係数が 0.708 から 0.535 になった。DBLP と Epinions の改善はこれより小さい。DBLP のジニ係数は StableDR（0.685）が CFRR-SNIPS（0.686）をわずかに下回り、論文もどの指標でも勝つ手法はないと認める。</li>
+      <li><strong>IPS と SNIPS（合成データ）</strong>：同じ CFRR で IPS を SNIPS に変えると、Coverage@10 は 0.557 から 0.763、ジニ係数は 0.688 から 0.535 になり、NDCG@10 は 0.301 から 0.307、MRR は 0.515 から 0.527 になった。著者らは、IPS は重みの分散が大きいために学習が不安定になり、表示確率の高い人気の利用者に過学習すると解釈する。</li>
+      <li><strong>DR の効果（合成データ）</strong>：表示確率のモデルが正しいとき（AUC が 0.9 超）は SNIPS-DR と SNIPS はほぼ同じだった。主な特徴を抜いて表示確率のモデルを誤らせると（AUC 約 0.7）、NDCG@10 は SNIPS-DR で 0.302、SNIPS で 0.295、Coverage@10 は 0.745 と 0.720 で、DR の方が落ち込みが小さかった。</li>
+    </ul>
+  </section>
+
+  <section id="position">
+    <div class="kicker">双方向市場の推薦の研究の中での位置づけ</div>
+    <h2>アイテム推薦の逆傾向スコアの学習を、組ごとの表示確率で相互推薦に持ち込んだ</h2>
+    <ul class="def">
+      <li><strong>出発点</strong>：Schnabel ら（2016）の IPS による推薦の学習と、Swaminathan と Joachims（2015）の自己正規化の推定量を、両側の受け入れで成功が決まる相互推薦に当てはめる。偏りを考えない基準として <a href="../neve-palomares/">Neve と Palomares（2019）</a>の LFRR と比べる。</li>
+      <li><strong>相互推薦の因果的な研究</strong>：<a href="../revisiting-rrs/">Yang ら（2024）</a>が相互推薦の新しい定式化と指標を示し、因果的な見方を取り入れたことを引用する。論文は、組ごとの表示確率の推定、自己正規化、分散の抑え方をまとめた枠組みはまだないとして CFRR を位置づける。</li>
+      <li><strong>マッチングと公平性</strong>：相互推薦の古典として <a href="../pizzato-2013/">Pizzato ら（2013）</a>や <a href="../xia-2015/">Xia ら（2015）</a>、大規模な安定マッチングとして <a href="../parallel-stable/">Nakada ら（2024）</a>（第一著者の Kawamura も著者に入る）、公平性として <a href="../fair-reciprocal/">Tomita と Yokoyama（2024）</a>や <a href="../suhr-2019/">Sühr ら（2019）</a>を挙げる。多くの公平性の方法は偏りのない選好の推定を前提にしており、偏ったデータの上で公平にしても本当に公平にはならないと論文は述べ、CFRR のスコアはそれらの方法の入力として使えるとする。</li>
+      <li><strong>限界</strong>：組の数が膨大な市場では表示確率がすべての組で正という仮定は成り立たないので、候補生成で絞った範囲の中で少しの無作為な表示を続けることを提案する。露出の広がりが市場を育てるという議論（5 節）は合成データにもとづくもので、実際のサービスでの確認は今後の課題だと著者ら自身が書いている。</li>
+      <li><strong>解説者の注</strong>：実データは共著と信頼のネットワークで、マッチングサービスの表示のログではない。実データで表示確率のモデルを何の表示の記録から学習したかは、arXiv 版の本文からは読み取れなかった（詳細は補足資料にあるとされるが、arXiv 版には含まれていない）。評価も、観測された関係を正解とするオフラインの評価で、表示の偏りを除いた評価にはなっていない。コードは「公開予定」とされている。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@inproceedings{kawamura2025counterfactual,
+  title     = {Counterfactual Reciprocal Recommender Systems for User-to-User Matching},
+  author    = {Kawamura, Kazuki and Udagawa, Takuma and Tateno, Kei},
+  booktitle = {KDD 2025 Workshop on Two-sided Marketplace Optimization: Search, Discovery, Matching, Pricing \&amp; Growth (TSMO '25)},
+  year      = {2025},
+  note      = {arXiv:2508.01867}
+}</pre>
+    </div>
+    <p class="src">ページの数式と数値は arXiv 版（2508.01867v1、2025 年 8 月 3 日、9 ページ）を通読して確認した。ワークショップ（TSMO '25、2025 年 8 月 4 日、トロント）での発表は arXiv 版の ACM Reference Format の表記による。本文が参照する補足資料（データ生成の詳細、CausE と StableDR の相互推薦への合わせ方、効果量など）は arXiv 版に含まれておらず、読めていない。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>
+

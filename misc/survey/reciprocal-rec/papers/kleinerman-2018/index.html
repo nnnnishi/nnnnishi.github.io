@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RWS：推薦を受ける側と推薦される側の重みを利用者ごとに最適化する相互推薦（論文解説）</title>
+<meta name="description" content="Optimally balancing receiver and recommended users' importance in reciprocal recommender systems（A. Kleinerman, A. Rosenfeld, F. Ricci, S. Kraus, RecSys 2018）の非公式の解説。推薦を受ける利用者の関心と推薦される利用者が返信する確率を、利用者ごとに最適化した重みで足し合わせる RWS と、イスラエルのデートアプリでのオンライン実験をまとめる。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE — Japanese-only unofficial explainer (reciprocal recommendation survey)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = RCF: both sides weighted equally (harmonic mean), the baseline
+            --b (blue)   = RWS: per-user weight between the receiver's interest and the reply probability
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(1.85rem, 4.3vw, 2.95rem); font-weight: 650; line-height: 1.12; letter-spacing: -0.022em; max-width: 26ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.2rem; line-height: 1.65; max-width: 40rem; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-ja); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.25rem/1.25 var(--font-ja); }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-ja); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 24em; }
+h2, .lead, .subtitle, .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.55rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+
+/* ---------- self-drawn inline SVG ---------- */
+svg.fig { display: block; width: 100%; max-width: 58rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+
+/* ---------- interactive figure ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: minmax(15rem, 19rem) 1fr; gap: 1.6rem; background: var(--paper); }
+.ctrl { display: flex; flex-direction: column; gap: 1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl select { font: 500 0.9rem var(--font-ja); padding: 0.4rem 0.55rem; border: 1px solid var(--hair); border-radius: 8px; background: #fff; color: var(--ink); }
+.kv { display: grid; grid-template-columns: 1fr auto; gap: 0.36rem 0.8rem; font-size: 0.88rem; padding-top: 0.3rem; border-top: 1px solid var(--hair); }
+.kv span { color: var(--muted); }
+.kv output { font: 600 0.9rem var(--font-mono); color: var(--ink); text-align: right; }
+.kv output.B { color: var(--b); }
+.kv output.A { color: var(--a); }
+.lab svg { width: 100%; height: auto; display: block; }
+.note { font-size: 0.86rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- tables ---------- */
+.tblwrap { max-width: var(--wide); overflow-x: auto; }
+table.tbl { border-collapse: collapse; font-size: 0.88rem; width: 100%; max-width: var(--wide); }
+table.tbl th, table.tbl td { padding: 0.45rem 0.5rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; white-space: nowrap; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl td.A, table.tbl th.A { color: var(--a); font-weight: 600; }
+table.tbl td.B, table.tbl th.B { color: var(--b); font-weight: 600; }
+table.tbl tr.hl td { background: #F8FAFF; font-weight: 600; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; font-family: var(--font-ja); }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .lab { grid-template-columns: 1fr; padding: 1rem; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style></head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← 双方向市場の推薦 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">RecSys · 2018</div>
+  <h1>Optimally Balancing Receiver and Recommended Users' Importance in Reciprocal Recommender Systems</h1>
+  <p class="subtitle">相互推薦で、推薦を受ける側と推薦される側の重要度を最適に釣り合わせる</p>
+
+  <ul class="authors">
+    <li><b>Akiva Kleinerman</b><span>Bar-Ilan University</span></li>
+    <li><b>Ariel Rosenfeld</b><span>Weizmann Institute of Science</span></li>
+    <li><b>Francesco Ricci</b><span>Free University of Bozen-Bolzano</span></li>
+    <li><b>Sarit Kraus</b><span>Bar-Ilan University</span></li>
+  </ul>
+
+  <p class="lead">オンラインデートの相互推薦では、薦めた相手にメッセージを送り、相手から好意的な返信が来て初めて成功する。それまでの方法は<span class="A">推薦を受ける側の関心と推薦される側の関心を同じ重さで扱っていた</span>が、誰にでも送るが返信の少ない人と、慎重に選ぶ人とでは、重視すべき側が違う。本論文は、受け手の関心の推定と、相手が返信する確率の予測を<span class="B">利用者ごとに最適化した重みで足し合わせる RWS</span> を提案し、イスラエルのデートアプリの 398 人でのオンライン実験で、推薦から生まれた成功したやりとりを増やした。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://doi.org/10.1145/3240323.3240349">Paper</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。メッセージに好意的な返信が来て初めて成功する相互推薦と、両側を同じ重さで扱う従来の方法、誰にでも送る利用者と慎重な利用者で重視すべき側が違うこと、受け手の関心と返信の確率を利用者ごとの重みで足す RWS、オンライン実験で RWS が成功したやりとりの割合を上げ閲覧と送信の割合は下げた結果、まとめとタイトルカードの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">重みを利用者ごとに決める</span><span class="d">受け手の関心の得点 CF と、相手が返信する確率 PR を \(\alpha_x\,\mathrm{CF}+(1-\alpha_x)\,\mathrm{PR}\) で足す。\(\alpha_x\) は、過去に見た相手のうち成功した相手が上位に来るように選ぶ。</span></li>
+    <li><span class="k">成功の割合は 0.01 から 0.06 に</span><span class="d">398 人のオンライン実験で、推薦した相手にメッセージを送ったうち成功したやりとりの割合（RPrecision）は、比較手法 RCF の 0.01 に対し RWS は 0.06 で、有意に高かった。</span></li>
+    <li><span class="k">代わりに閲覧とメッセージは減る</span><span class="d">推薦を開いて詳しく見る割合は 0.57 から 0.43 に下がった。RWS は人気の低い相手を薦め、相手が直近 30 日に受けたメッセージは平均 59.49 通から 32.72 通になった。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>相互推薦の成功には受け手の関心と相手の返信の両方が要るが、どちらをどれだけ重く見るべきかは利用者で違う</h2>
+    <p>相互推薦（reciprocal recommender system）は、オンラインデート、求人、ルームメイト探しのように、人を人に薦めるシステムである。ふつうの推薦と違い、推薦を受けた利用者（論文は service user と呼ぶ）が相手を気に入るだけでなく、推薦された相手もその利用者に関心をもったときに成功する。本論文では、推薦を受けた利用者が相手に最初のメッセージを送り、相手から好意的な返信が来たときを成功したやりとりとする。</p>
+    <p>それまでの方法、たとえば <a href="../recon/">RECON（Pizzato ら 2010）</a>や <a href="../xia-2015/">Xia ら（2015）</a>の協調フィルタリングによる相互推薦（RCF）は、両側の関心の推定値を調和平均などでまとめ、両側の関心を同じ重さで扱う。論文はこれを問題にする。誰にでもメッセージを送るが人気がなく返信の少ない Bob には、返信してくれそうな相手を重く見た推薦のほうが役に立つ。慎重に相手を選び返信率の高い Alice には、本人の関心を重く見た推薦のほうがよい（論文 1 節）。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 880 290" role="img" aria-label="2人の利用者の模式図。左の Bob は多くの相手にメッセージを送るが返信は少ないので、相手が返信する確率を重く見る。右の Alice は少数の相手を選んで送り返信も多いので、本人の関心を重く見る。">
+        <text x="20" y="28" font-size="14.5" font-weight="650" fill="#16202E">重視すべき側は利用者によって違う（論文 1 節の例にもとづく模式図）</text>
+        <rect x="20" y="46" width="410" height="200" rx="12" fill="#F8F9FB" stroke="#D9DEE6"/>
+        <text x="40" y="74" font-size="14" font-weight="700" fill="#16202E">Bob：誰にでも送るが、返信は少ない</text>
+        <circle cx="80" cy="150" r="18" fill="#16202E"/>
+        <g stroke="#9AA4B2" stroke-width="1.5">
+          <line x1="100" y1="150" x2="250" y2="98"/><line x1="100" y1="150" x2="250" y2="124"/><line x1="100" y1="150" x2="250" y2="150"/><line x1="100" y1="150" x2="250" y2="176"/><line x1="100" y1="150" x2="250" y2="202"/>
+        </g>
+        <g fill="#FFFFFF" stroke="#9AA4B2" stroke-width="1.4">
+          <circle cx="262" cy="98" r="10"/><circle cx="262" cy="124" r="10"/><circle cx="262" cy="150" r="10"/><circle cx="262" cy="176" r="10"/><circle cx="262" cy="202" r="10"/>
+        </g>
+        <text x="290" y="128" font-size="13" fill="#5B6676">返信は 1 通だけ</text>
+        <text x="290" y="160" font-size="13.5" font-weight="650" fill="#1D4ED8">返信の確率 PR を</text>
+        <text x="290" y="180" font-size="13.5" font-weight="650" fill="#1D4ED8">重く見る（α 小）</text>
+        <rect x="450" y="46" width="410" height="200" rx="12" fill="#F8F9FB" stroke="#D9DEE6"/>
+        <text x="470" y="74" font-size="14" font-weight="700" fill="#16202E">Alice：慎重に選び、返信も多い</text>
+        <circle cx="510" cy="150" r="18" fill="#16202E"/>
+        <g stroke="#16202E" stroke-width="2"><line x1="530" y1="150" x2="680" y2="124"/><line x1="530" y1="150" x2="680" y2="176"/></g>
+        <g fill="#16202E"><circle cx="692" cy="124" r="10"/><circle cx="692" cy="176" r="10"/></g>
+        <text x="720" y="128" font-size="13" fill="#5B6676">2 人とも返信</text>
+        <text x="720" y="160" font-size="13.5" font-weight="650" fill="#1D4ED8">本人の関心 CF を</text>
+        <text x="720" y="180" font-size="13.5" font-weight="650" fill="#1D4ED8">重く見る（α 大）</text>
+        <text x="440" y="276" font-size="12.5" fill="#5B6676" text-anchor="middle">両側を同じ重さで扱う方法では、この違いを推薦に反映できない。</text>
+      </svg>
+      <figcaption>図1　重視すべき側が利用者で違う例。論文 1 節の Bob と Alice の説明を解説者が図にした。</figcaption>
+    </figure>
+  </section>
+
+  <section id="model">
+    <div class="kicker">2つの得点</div>
+    <h2>受け手の関心は協調フィルタリングで、相手が返信する確率は AdaBoost の分類器で推定する</h2>
+    <p>利用者 \(x\) に相手 \(y\) を薦める得点は、2つの部品からなる（論文 2.2・3.1 節）。</p>
+    <ul class="def">
+      <li><strong>CF の得点</strong> \(\mathrm{CF}_{x,y}\)：\(x\) が \(y\) に関心をもつ度合い。比較手法 RCF と同じ類似度を使う。2人の利用者の類似度は、それぞれにメッセージを送った利用者の集合の Jaccard 係数で、\(x\) と似た利用者が \(y\) にメッセージを送っているほど得点が高くなり、\(y\) が受けたメッセージの数で正規化する。</li>
+      <li><strong>PR の得点</strong> \(\mathrm{PR}_{y,x}\)：\(x\) がメッセージを送ったとき \(y\) が好意的に返信する確率。約 35,000 件のメッセージで AdaBoost の分類器を学習した。特徴は両者のプロフィールと活動の情報で、専門家が挙げた候補から後ろ向きの消去で 54 個に絞った。好意的な返信は全体の約 7% しかないので、無作為の過剰抽出で釣り合いをとる。AUC は 0.8335 で、ランダムフォレスト（0.798）、ロジスティック回帰（0.795）、多層パーセプトロン（0.791）、ガウス型の単純ベイズ（0.672）より高かった。</li>
+    </ul>
+    <p>比較手法の RCF（<a href="../xia-2015/">Xia ら 2015</a>）は、\(x\) から \(y\) への関心と \(y\) から \(x\) への関心を同じ形の協調フィルタリングで推定し、その調和平均で並べる。どちらかが 0 なら得点も 0 になる。</p>
+  </section>
+
+  <section id="method">
+    <div class="kicker">手法：RWS</div>
+    <h2>2つの得点を利用者ごとの重み \(\alpha_x\) で足し、過去に成功した相手が上位に来るように \(\alpha_x\) を選ぶ</h2>
+    <p>提案する Reciprocal Weighted Score（RWS）は、2つの得点をそれぞれ標準化したうえで</p>
+    <div class="eq">\[ \mathrm{RWS}_{x,y}(\alpha_x)=\alpha_x\,\mathrm{CF}_{x,y}+(1-\alpha_x)\,\mathrm{PR}_{y,x},\qquad 0\le\alpha_x\le 1 \]</div>
+    <p>とする（論文 3.2 節）。\(\alpha_x\) が大きいほど \(x\) 本人の関心を、小さいほど相手が返信する見込みを重く見る。</p>
+    <p>重みは利用者ごとに過去のデータから決める（論文 3.3 節）。\(x\) が過去にプロフィールを見た相手の集合 \(V_x\) を RWS の大きい順に並べ、そのうち成功したやりとりの相手 \(\mathrm{SuccInter}_x\) の順位の和を最小にする。</p>
+    <div class="eq">\[ \alpha_x^*=\arg\min_{0\le\alpha_x\le 1}\ \sum_{v\in V_x}\mathbb{1}\bigl[v\in\mathrm{SuccInter}_x\bigr]\cdot\mathrm{Rank}_v\bigl(\mathrm{RWS}_{x,\cdot}(\alpha_x)\bigr) \]</div>
+    <p>1変数の最適化なので、区間 [0, 1] の上で Brent 法により局所的な最小値を求める。成功したやりとりの履歴がない利用者には、全利用者で同じ形の目的を最小にした共通の重み \(\alpha=0.3978\) を使う。論文の図3・4 は男性 765 人と女性 566 人の重みの分布を示し、本文は、多くの女性では CF が、多くの男性では PR がより強い手がかりになったと述べる。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 880 250" role="img" aria-label="重みの選び方の模式図。過去に見た5人の相手を、重みが 0.9 のときと 0.2 のときの RWS で並べ替えると、成功した相手の順位が変わる。順位の和が小さいほうの重みを選ぶ。">
+        <text x="20" y="28" font-size="14.5" font-weight="650" fill="#16202E">重みの選び方（解説者による模式図。値は架空）</text>
+        <text x="40" y="62" font-size="13.5" font-weight="650" fill="#C2410C">α = 0.9（本人の関心を重視）</text>
+        <g font-size="13" fill="#16202E">
+          <rect x="40" y="76" width="64" height="36" rx="6" fill="#FFFFFF" stroke="#9AA4B2"/><text x="72" y="99" text-anchor="middle">A</text>
+          <rect x="112" y="76" width="64" height="36" rx="6" fill="#FFFFFF" stroke="#9AA4B2"/><text x="144" y="99" text-anchor="middle">B</text>
+          <rect x="184" y="76" width="64" height="36" rx="6" fill="#16202E"/><text x="216" y="99" text-anchor="middle" fill="#FFFFFF">C</text>
+          <rect x="256" y="76" width="64" height="36" rx="6" fill="#FFFFFF" stroke="#9AA4B2"/><text x="288" y="99" text-anchor="middle">D</text>
+          <rect x="328" y="76" width="64" height="36" rx="6" fill="#16202E"/><text x="360" y="99" text-anchor="middle" fill="#FFFFFF">E</text>
+        </g>
+        <text x="40" y="140" font-size="13" fill="#5B6676">成功した相手 C と E の順位の和 = 3 + 5 = 8</text>
+        <text x="470" y="62" font-size="13.5" font-weight="650" fill="#1D4ED8">α = 0.2（返信の確率を重視）</text>
+        <g font-size="13" fill="#16202E">
+          <rect x="470" y="76" width="64" height="36" rx="6" fill="#16202E"/><text x="502" y="99" text-anchor="middle" fill="#FFFFFF">E</text>
+          <rect x="542" y="76" width="64" height="36" rx="6" fill="#16202E"/><text x="574" y="99" text-anchor="middle" fill="#FFFFFF">C</text>
+          <rect x="614" y="76" width="64" height="36" rx="6" fill="#FFFFFF" stroke="#9AA4B2"/><text x="646" y="99" text-anchor="middle">D</text>
+          <rect x="686" y="76" width="64" height="36" rx="6" fill="#FFFFFF" stroke="#9AA4B2"/><text x="718" y="99" text-anchor="middle">A</text>
+          <rect x="758" y="76" width="64" height="36" rx="6" fill="#FFFFFF" stroke="#9AA4B2"/><text x="790" y="99" text-anchor="middle">B</text>
+        </g>
+        <text x="470" y="140" font-size="13" fill="#5B6676">成功した相手 E と C の順位の和 = 1 + 2 = 3</text>
+        <rect x="40" y="168" width="800" height="54" rx="10" fill="#E7EEFC" stroke="#1D4ED8"/>
+        <text x="440" y="200" font-size="14" font-weight="650" fill="#1D4ED8" text-anchor="middle">この利用者では順位の和が小さい α = 0.2 のほうがよい。実際には [0, 1] の上で Brent 法により探す。</text>
+      </svg>
+      <figcaption>図2　利用者ごとの重みの選び方。成功した相手（黒）を上位に置く重みを選ぶ。5人の並びと重みの値は説明のための架空の例である。</figcaption>
+    </figure>
+  </section>
+
+  <section id="results">
+    <div class="kicker">実験の結果</div>
+    <h2>実際のデートアプリでの実験で、RWS は推薦から生まれた成功の割合を上げたが、推薦を開く割合とメッセージを送る割合は下げた</h2>
+    <p>実験は、約 32,000 人が使うイスラエルのデートアプリ Doovdevan（ウェブと Android・iOS、メッセージの送信は無料）で行った。活動中の利用者 398 人（18〜70 歳、平均 34.9 歳、女性は 97 人で 24%）を無作為に2群に分け、RCF か RWS で求めた上位3人を、1日1回、3日間、受信箱に届けた。結果は推薦から1週間後に測った。実験の参加者の重みは平均 0.411、中央値 0.349 で、約 89% に個人の重みが割り当てられた（残りは共通の重み）。推薦のあとに成功したやりとりがあった利用者の重みは平均 0.194 で、返信の見込みを重く見た推薦が成功につながった（論文 4 節）。</p>
+    <div class="tblwrap">
+    <table class="tbl">
+      <thead><tr><th>指標（意味）</th><th class="A">RCF</th><th class="B">RWS</th><th>差</th></tr></thead>
+      <tbody>
+        <tr><td>VPrecision（表示した推薦のうち開いて詳しく見た割合）</td><td>0.57</td><td>0.43</td><td>RCF が有意に高い</td></tr>
+        <tr><td>MPrecision（詳しく見た推薦のうちメッセージを送った割合）</td><td>0.96</td><td>0.92</td><td>有意差なし</td></tr>
+        <tr><td>MRecall（期間中のメッセージのうち推薦経由の割合）</td><td>0.42</td><td>0.29</td><td>RCF が有意に高い</td></tr>
+        <tr class="hl"><td>RPrecision（推薦した相手に送ったうち成功した割合）</td><td>0.01</td><td class="B">0.06</td><td>RWS が有意に高い</td></tr>
+        <tr><td>RRecall（期間中の成功のうち推薦経由の割合）</td><td>0.02</td><td>0.06</td><td>有意差なし</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="src">表1　オンライン実験の結果（論文 4.3 節の平均値）。検定は Anderson-Darling 検定で正規性を確かめたうえでの t 検定。個々の p 値は論文に書かれていない。件数で見ると、表示した推薦は RCF 320・RWS 356、詳しく見たのは 174・147、メッセージを送ったのは 171・138、成功したやりとりは 1・8（論文 Table 2）。</p>
+    <p>RWS は人気の低い相手を薦める傾向があった。推薦された相手が推薦の前の 30 日に受けたメッセージは、RCF では平均 59.49 通（標準偏差 45.14）、RWS では 32.72 通（35.06）で、差は有意だった（\(p&lt;0.01\)）。1人あたりの計算時間は RCF が 1.47 秒、RWS が 6.97 秒（うち重みの最適化が 2.61 秒）である。</p>
+    <p>論文は結果を、成功したやりとりは増えたが、推薦を受け入れる割合は下がったとまとめる。人気の高い相手は開いてもらいやすいが返信が来にくく、RWS はその相手を避けるためと解釈できる（解説者の注）。成功の件数は RCF が 1、RWS が 8 と少なく、RRecall の差は有意でなかった。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">双方向市場の推薦の研究の中での位置づけ</div>
+    <h2>両側の関心を同じ重さでまとめる相互推薦に、利用者ごとの重みづけを持ち込んだ</h2>
+    <ul class="def">
+      <li><strong>集約の仕方</strong>：<a href="../recon/">RECON</a> から続く相互推薦は、両側の関心を調和平均などで1つの得点にまとめてきた。本論文はその重みを固定せず、利用者ごとに過去の成功から学ぶ。片側の関心の推定には協調フィルタリングを、もう片側には返信の予測の分類器を使う点も違う。</li>
+      <li><strong>比べた先行研究</strong>：<a href="../xia-2015/">Xia ら（2015）</a>の RCF を比較手法にし、CF の得点の類似度も RCF から借りる。相互推薦の性質の整理として <a href="../pizzato-2013/">Pizzato ら（2013）</a>を引用する。</li>
+      <li><strong>評価の仕方</strong>：オフラインの過去データでの評価は、推薦が行動を変えないという仮定に頼るとして、実際のアプリでのオンライン実験を選んだ。論文は、手法の選別や調整のためのオフラインの実験を今後行うとしている。</li>
+      <li><strong>限界</strong>（論文 5 節）：推薦を受け入れる割合は下がり、計算時間も長い。提携先の事情で比較は2条件だけで、メッセージの送信が無料のサービスでの結果である。重みの計算を事前に済ませれば遅延を減らせること、求人やルームメイト探しへの応用、有料のサービスでの支払い意欲への影響が今後の課題とされる。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@inproceedings{kleinerman2018optimally,
+  title     = {Optimally Balancing Receiver and Recommended Users' Importance in Reciprocal Recommender Systems},
+  author    = {Kleinerman, Akiva and Rosenfeld, Ariel and Ricci, Francesco and Kraus, Sarit},
+  booktitle = {Proceedings of the 12th ACM Conference on Recommender Systems (RecSys)},
+  year      = {2018},
+  doi       = {10.1145/3240323.3240349}
+}</pre>
+    </div>
+    <p class="src">本ページは、著者（Kraus）のサイトにある RecSys 2018 の投稿版の PDF（recsys18a-sub1173.pdf）による。この PDF は手元の環境から直接は取れず、ウェブ取得のツールで本文を抽出して読んだため、式の表記や細部は原文と字句が違う可能性がある。とくに CF の得点の式は PDF の定義に誤植があるとみられ、本ページでは言葉で説明した。各指標の正確な分母と p 値は原典で確認してほしい。ACM の論文集の版とページ番号は確認できていない。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

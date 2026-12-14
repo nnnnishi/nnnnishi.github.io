@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ferreira et al.：トンプソンサンプリングによるオンラインのネットワーク収益管理（論文解説）</title>
+<meta name="description" content="Online Network Revenue Management Using Thompson Sampling（Operations Research, 2018）の非公式の解説。在庫を共有する複数商品の価格を需要を学びながら決める問題で、事後分布から需要を抽出して在庫の制約つきの線形計画を解く TS-fixed・TS-update を提案し、ベイズ regret O(√(TK log K)) と、数値例で最適な収益の 99〜100% を示す。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE — Japanese-only unofficial explainer
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : two semantic accents. --a (orange) = inventory-blind Thompson sampling and the Besbes-Zeevi baseline; --b (blue) = TS-fixed / TS-update (sample from the posterior, then solve the inventory LP).
+   Lang   : Japanese only (unofficial explainer). data-lang="ja" is fixed for shared teaser-engine.js.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.1rem); font-weight: 650; line-height: 1.12; letter-spacing: -0.022em; max-width: 26ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.22rem; line-height: 1.65; max-width: 42rem; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-ja); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.25rem/1.2 var(--font-ja); }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+.points .k .katex { font-size: 1.02em; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-ja); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 24em; }
+h2, .lead, .subtitle, .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.55rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 56rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+
+/* ---------- interactive figure ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: 1fr; gap: 1.4rem; background: var(--paper); }
+@media (min-width: 761px) {
+  .lab { grid-template-columns: minmax(15rem, 19rem) 1fr; gap: 1.6rem; }
+}
+.ctrl { display: flex; flex-direction: column; gap: 1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); color: var(--ink); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl .hint { font-size: 0.82rem; font-weight: 400; color: var(--muted); line-height: 1.5; }
+.lab-right { display: flex; flex-direction: column; gap: 0.85rem; }
+.lab-cards { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0.75rem; align-content: start; }
+.lcard { border: 1px solid var(--hair); border-radius: 10px; padding: 0.75rem 0.9rem; display: flex; flex-direction: column; gap: 0.25rem; background: #fff; }
+.lcard.ok { border-color: var(--b); background: var(--b-soft); }
+.lcard.bad { border-color: var(--a); background: var(--a-soft); }
+.lcard .lt { font-size: 0.82rem; font-weight: 600; color: var(--muted); }
+.lcard .lv { font: 650 1.08rem/1.3 var(--font-mono); color: var(--ink); }
+.lcard.ok .lv { color: var(--b); }
+.lcard.bad .lv { color: var(--a); }
+.lcard .ls { font-size: 0.83rem; color: var(--muted); line-height: 1.5; }
+.lab-plot { width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 10px; background: #fff; display: block; }
+.lab-plot text { font-family: var(--font-ja); }
+.lab .note { font-size: 0.88rem; color: var(--muted); grid-column: 1 / -1; line-height: 1.6; }
+
+/* ---------- tables ---------- */
+.tblwrap { max-width: var(--wide); overflow-x: auto; }
+table.tbl { border-collapse: collapse; font-size: 0.9rem; max-width: var(--wide); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.48rem 0.65rem; text-align: left; border-bottom: 1px solid var(--hair); vertical-align: top; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); white-space: nowrap; }
+table.tbl th.num, table.tbl td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+table.tbl th.ctr, table.tbl td.ctr { text-align: center; white-space: nowrap; }
+table.tbl th.A, table.tbl td.A { color: var(--a); font-weight: 600; }
+table.tbl th.B, table.tbl td.B { color: var(--b); font-weight: 600; }
+table.tbl tr.sep td { border-top: 1.5px solid var(--ink); font-weight: 600; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; font-family: var(--font-ja); }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .lab { padding: 1rem; }
+  .lab-cards { grid-template-columns: 1fr; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではなく、論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← データ駆動の価格最適化 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">Operations Research · 2018 · Vol. 66(6)</div>
+  <h1>Online Network Revenue Management Using Thompson Sampling</h1>
+  <p class="subtitle">トンプソンサンプリングによるオンラインのネットワーク収益管理</p>
+
+  <ul class="authors">
+    <li><b>Kris Johnson Ferreira</b><span>Harvard Business School</span></li>
+    <li><b>David Simchi-Levi</b><span>Institute for Data, Systems, and Society, Department of Civil and Environmental Engineering, and Operations Research Center, Massachusetts Institute of Technology</span></li>
+    <li><b>He Wang</b><span>H. Milton Stewart School of Industrial and Systems Engineering, Georgia Institute of Technology</span></li>
+  </ul>
+
+  <p class="lead">小売業者が限られた在庫（資源）を共有する複数の商品の価格を、販売期間のあいだに需要を学びながら決める。需要の分布は分からない。標準的な<span class="A">トンプソンサンプリングは在庫を考えないので、在庫がすぐ尽きる価格を選び続けてしまう</span>。本論文は<span class="B">事後分布から需要を 1 回抽出し、その需要で在庫の制約つきの線形計画を解いて、価格を確率的に選ぶ</span>方策を提案した。ベイズ regret は \(O(\sqrt{TK\log K})\) で、2 商品・3 資源の数値例では \(T = 10{,}000\) で最適な収益の 99〜100% を得た（比較の方法は 92〜98%）。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://doi.org/10.1287/opre.2018.1755">Paper (DOI)</a>
+    <a class="btn" href="https://hdl.handle.net/1721.1/125757">著者の最終稿（MIT DSpace）</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。在庫を共有する複数商品の価格を需要を学びながら決める問題、在庫を見ないトンプソンサンプリングが安い価格で早く売り切ること、事後分布からの抽出と線形計画を組み合わせる方策、数値例で最適な収益の 99〜100% を得た結果、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">抽出してから線形計画</span><span class="d">各期に事後分布から \(\theta(t)\) を抽出し、その平均需要で在庫の制約つきの線形計画を解き、解 \(x_k\) の確率で価格ベクトル \(p_k\) を出す（2.2〜2.3 節）。</span></li>
+    <li><span class="k">\(O(\sqrt{TK\log K})\)</span><span class="d">TS-fixed と TS-update のベイズ regret の上界（Theorem 1・2）。線形計画の上界を基準にし、多腕バンディットの下界 \(\Omega(\sqrt{KT})\) と \(\sqrt{\log K}\) を除いて一致する。</span></li>
+    <li><span class="k">最適な収益の 99〜100%</span><span class="d">Besbes &amp; Zeevi（2012）の 2 商品・3 資源の例で、\(T = 10{,}000\) のとき提案の 2 つの方策は 99〜100%、Besbes &amp; Zeevi の方法は 92〜98% だった（3.2.2 節）。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>在庫が限られると、1 期の収益が最大の価格を選び続ける学習は良い方策にならない</h2>
+    <p>オンライン小売では、販売期間の初めに在庫が決まり、期間中は補充できないことが多い。新商品や流行の商品では需要の情報も少ない。そこで販売期間中に価格を試しながら需要を学び、同時に収益を上げたい（1 節）。この探索と活用のトレードオフは多腕バンディットの問題だが、在庫の制約がある点が違う。</p>
+    <p>モデルは次のとおりである（2.1 節）。\(N\) 種類の商品を \(M\) 種類の資源から作り、商品 \(i\) を 1 単位売ると資源 \(j\) を \(a_{ij}\) 単位使う。資源 \(j\) の初期在庫を \(I_j\)、\(c_j = I_j / T\) とする。各期の価格は \(K\) 個の価格ベクトル \(p_1, \dots, p_K\) か、需要が 0 になる「販売停止」の価格 \(p_\infty\) から選ぶ。価格 \(p_k\) のもとでの需要の分布は未知のパラメータ \(\theta\) に依存し、平均需要を \(d_{ik}(\theta)\) と書く。需要は準指数的（subexponential）であればよく、ベルヌーイやポアソンは例である。在庫が尽きた資源を使う商品は売れず、売れなかった需要は失われる。</p>
+    <p>在庫の制約のない場合には、トンプソンサンプリング（TS）は事後分布から抽出した需要で 1 期の収益が最大の価格を選ぶ。しかし在庫が限られると、<span class="A">1 期の収益が最大の価格は在庫を早く使い切る</span>ことがある。論文の 1 商品の数値例では、在庫を考えない TS は 4 つの価格のうち最も安い $29.90 に収束し、最適ではなかった（3.2.1 節）。</p>
+    <p>評価の基準には、需要の分布を知っているときの最適な期待収益 \(\mathbb E[\mathrm{Rev}^*]\) を上から抑える線形計画の値 \(\mathrm{OPT}(d) \cdot T\) を使う（Gallego &amp; van Ryzin による上界、3.1.1 節）。regret は事前分布についての期待値をとったベイズ regret である。</p>
+  </section>
+
+  <section id="method">
+    <div class="kicker">手法</div>
+    <h2>事後分布から需要を 1 回抽出し、その需要で在庫の制約つきの線形計画を解いて価格を確率的に選ぶ</h2>
+    <p><strong>TS-fixed（2.2 節）</strong>は各期 \(t\) に次の 4 つを行う。</p>
+    <ul class="def">
+      <li><strong>1. 抽出</strong>：これまでの観測にもとづく事後分布から \(\theta(t)\) を抽出し、平均需要 \(d_{ik}(t) = d_{ik}(\theta(t))\) を計算する。</li>
+      <li><strong>2. 線形計画</strong>：抽出した需要で、在庫の消費の速さを \(c_j\) 以下に抑えながら 1 期あたりの期待収益を最大にする価格の混合 \(x\) を求める（下の式）。</li>
+      <li><strong>3. 価格の提示</strong>：確率 \(x_k\) で \(p_k\) を、確率 \(1 - \sum_k x_k\) で販売停止の価格 \(p_\infty\) を出す。</li>
+      <li><strong>4. 更新</strong>：需要を観測し、事後分布を更新する。</li>
+    </ul>
+    <div class="eq">
+      \[
+        \max_{x \ge 0} \; \sum_{k=1}^K \Bigl(\sum_{i=1}^N p_{ik}\, d_{ik}(t)\Bigr) x_k
+        \quad \text{s.t.} \quad
+        \sum_{k=1}^K \Bigl(\sum_{i=1}^N a_{ij}\, d_{ik}(t)\Bigr) x_k \le c_j \;\; (j = 1, \dots, M),
+        \qquad \sum_{k=1}^K x_k \le 1
+      \]
+    </div>
+    <p><strong>TS-update（2.3 節）</strong>は、制約の右辺を残りの在庫を残りの期間で割った \(c_j(t) = I_j(t-1)/(T - t + 1)\) に変えるだけの違いである。在庫の実際の減り方を反映するので、数値実験ではたいてい TS-fixed より良かった。ただし理論上つねに良いとは限らない。ベルヌーイの需要で事前分布を Beta(1, 1) とすれば事後分布は Beta(\(W+1, N-W+1\))、ポアソンの需要で事前分布を Exp(1) とすれば Gamma(\(W+1, N+1\)) になり（\(W\) は売れた数、\(N\) は提示した回数）、抽出は簡単である。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 880 270" role="img" aria-label="TS-fixed の1期の流れの模式図。事後分布から需要を抽出し、在庫の制約つきの線形計画を解き、解の確率で価格を選び、観測で事後分布を更新する。在庫を考えないトンプソンサンプリングは1期の収益が最大の価格を選ぶ。">
+        <rect x="14" y="16" width="852" height="238" rx="12" fill="#FFFFFF" stroke="#D9DEE6" stroke-width="1.4"/>
+        <text x="34" y="44" font-size="14.5" font-weight="700" fill="#16202E">TS-fixed の 1 期（2.2 節）</text>
+        <rect x="34" y="62" width="182" height="78" rx="9" fill="#F8FAFC" stroke="#D9DEE6" stroke-width="1.3"/>
+        <text x="48" y="88" font-size="13" font-weight="700" fill="#16202E">1. 事後分布から抽出</text>
+        <text x="48" y="110" font-size="12.5" fill="#5B6676">θ(t) ～ 事後分布</text>
+        <text x="48" y="128" font-size="12.5" fill="#5B6676">平均需要 dᵢₖ(t)</text>
+        <rect x="244" y="62" width="200" height="78" rx="9" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.4"/>
+        <text x="258" y="88" font-size="13" font-weight="700" fill="#1D4ED8">2. 線形計画を解く</text>
+        <text x="258" y="110" font-size="12.5" fill="#16202E">収益の最大化、資源 j の</text>
+        <text x="258" y="128" font-size="12.5" fill="#16202E">消費の速さ ≤ cⱼ</text>
+        <rect x="472" y="62" width="182" height="78" rx="9" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.4"/>
+        <text x="486" y="88" font-size="13" font-weight="700" fill="#1D4ED8">3. 確率 xₖ で pₖ を提示</text>
+        <text x="486" y="110" font-size="12.5" fill="#16202E">残りの確率で</text>
+        <text x="486" y="128" font-size="12.5" fill="#16202E">販売停止の価格 p∞</text>
+        <rect x="682" y="62" width="166" height="78" rx="9" fill="#F8FAFC" stroke="#D9DEE6" stroke-width="1.3"/>
+        <text x="696" y="88" font-size="13" font-weight="700" fill="#16202E">4. 需要を観測</text>
+        <text x="696" y="110" font-size="12.5" fill="#5B6676">事後分布を更新</text>
+        <line x1="216" y1="101" x2="240" y2="101" stroke="#5B6676" stroke-width="1.8"/>
+        <line x1="444" y1="101" x2="468" y2="101" stroke="#5B6676" stroke-width="1.8"/>
+        <line x1="654" y1="101" x2="678" y2="101" stroke="#5B6676" stroke-width="1.8"/>
+        <path d="M765,140 L765,160 L125,160 L125,144" fill="none" stroke="#5B6676" stroke-width="1.6" stroke-dasharray="5 4"/>
+        <text x="445" y="176" font-size="12" fill="#5B6676" text-anchor="middle">次の期へ</text>
+        <rect x="34" y="192" width="814" height="44" rx="9" fill="#FCEBDF" stroke="#C2410C" stroke-width="1.4"/>
+        <text x="48" y="219" font-size="13" fill="#C2410C" font-weight="700">在庫を考えない TS：手順 2 の代わりに 1 期の収益が最大の価格を選ぶので、在庫を早く使い切ることがある</text>
+        <text x="856" y="248" font-size="11.5" fill="#5B6676" text-anchor="end">模式図（論文 2 節の手順を整理）</text>
+      </svg>
+      <figcaption>図1　TS-fixed の 1 期の手順（模式図）。TS-update は手順 2 の \(c_j\) を残りの在庫と残りの期間から計算し直す。</figcaption>
+    </figure>
+  </section>
+
+  <section id="theory">
+    <div class="kicker">理論と数値実験</div>
+    <h2>ベイズ regret は \(O(\sqrt{TK\log K})\) で、数値例では最適な収益の 99〜100% を得た</h2>
+    <p>商品 \(i\) の最大の価格や平均需要の上界 \(\bar d_i\) などの定数を除くと、TS-fixed のベイズ regret は \(O(\sqrt{TK\log K})\) である（Theorem 1）。TS-update も同じ次数で、定数項 \(p_{\max} M\) が加わる（Theorem 2）。基準は線形計画の上界なので、需要を知っている最適な動的方策に対する regret もこれ以下になる。多腕バンディットの下界 \(\Omega(\sqrt{KT})\) と比べると、\(T\) について \(\sqrt{\log K}\) を除いて最適である。</p>
+    <p><strong>1 商品の例（3.2.1 節）</strong>。価格は $29.90、$34.90、$39.90、$44.90 の 4 つ、平均需要はそれぞれ 0.8、0.6、0.3、0.1、在庫は \(I = \alpha T\)（\(\alpha = 0.25, 0.5\)）で、500 回のシミュレーションの平均をとった。比較は Besbes &amp; Zeevi（2012）の方法（BZ、\(\tau = T^{2/3}\) 期まで探索）、Badanidiyuru et al.（2013）の PD-BwK、在庫を考えない TS である。TS-update がすべての設定で最も良く、TS-fixed はほとんどの設定で 2 位だった。</p>
+    <p><strong>2 商品・3 資源の例（3.2.2 節）</strong>。Besbes &amp; Zeevi（2012）の例にならい、価格の組 \((p_1, p_2)\) を (1, 1.5)、(1, 2)、(2, 3)、(4, 4)、(4, 6.5) の 5 つ、需要を多変量ポアソン過程とし、平均需要を線形・指数・ロジットの 3 種類にした。在庫は \(I = \alpha T\) で \(\alpha = (3, 5, 7)\) と \((15, 12, 30)\) の 2 通りである。PD-BwK はポアソンの到着に適用できないので比較から外した。</p>
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead>
+          <tr><th>方法</th><th>在庫の扱い</th><th class="num">\(T = 10{,}000\) での最適な収益に対する割合</th></tr>
+        </thead>
+        <tbody>
+          <tr><td class="B">TS-update（提案）</td><td>残りの在庫で制約を更新</td><td class="num B">99〜100%</td></tr>
+          <tr><td class="B">TS-fixed（提案）</td><td>初期在庫の比率で固定</td><td class="num B">99〜100%</td></tr>
+          <tr><td class="A">BZ（Besbes &amp; Zeevi, 2012）</td><td>探索の期間の後、推定した需要で決める</td><td class="num A">92〜98%</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表1　2 商品・3 資源の例の結果（論文 3.2.2 節の本文の値。需要モデルと在庫の組み合わせにわたる範囲）。ほかの \(T\) の値や 1 商品の例の数値は図に示されており、本文には書かれていない。</p>
+    <p><strong>拡張（4 節）</strong>。価格が連続で需要が線形 \(D(t) = \alpha + BP(t) + \varepsilon(t)\) の場合の TS-linear はベイズ regret \(O(N^2 \log T \sqrt T)\)（Theorem 3）、顧客の文脈（有限集合 \(\mathcal X\)）を見て価格を変える TS-contextual は \(\sqrt{|\mathcal X| TK\log K}\) に比例する上界（Theorem 4）をもつ。在庫を使い切った時点で止まる一般の bandits with knapsacks にも TS-BwK として広げ、\(\log T\) の因子が加わる上界を示した（Theorem 5）。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">価格最適化の研究の中での位置づけ</div>
+    <h2>在庫の制約つきの学習型の動的価格を、トンプソンサンプリングと線形計画の組み合わせで解いた</h2>
+    <ul class="def">
+      <li><strong>解く問題と前提</strong>：有限の価格ベクトルの集合、補充のない在庫、期間を通じて変わらない需要の分布を前提にする。需要の分布の形はパラメトリック（事前分布と事後分布を計算できる形）で、評価はベイズ regret である。論文は在庫切れのときの需要がどこまで観測されるかを明示しておらず、更新式は需要 \(D(t)\) を観測する形で書かれている。</li>
+      <li><strong>先行研究との違い</strong>：需要関数を知らないネットワーク収益管理の <a href="../blind-nrm-2012/">Besbes &amp; Zeevi (2012)</a> は探索と活用を分ける方法で、本論文はこれを比較の基準にする。<a href="../bwk/">Badanidiyuru et al. の bandits with knapsacks</a> は資源の制約つきのバンディットの一般の枠組みで、その PD-BwK を 1 商品の例で比較し、4.3 節では本論文の方法を BwK にも広げた。違いは、在庫を線形計画の制約として入れたまま、探索を事後分布からの抽出に任せる点にある。</li>
+      <li><strong>限界と今後の課題</strong>：価格は有限個の候補から選び、需要の分布は期間中に変わらないとする。実データでの検証はなく、数値実験は合成データである。（解説者の注）同じリストの <a href="../meta-pricing-2022/">Bastani et al. (2022)</a> は、トンプソンサンプリングを価格に応用した例として本論文を引用している。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@article{ferreira2018online,
+  title   = {Online Network Revenue Management Using Thompson Sampling},
+  author  = {Ferreira, Kris Johnson and Simchi-Levi, David and Wang, He},
+  journal = {Operations Research},
+  volume  = {66},
+  number  = {6},
+  pages   = {1586--1602},
+  year    = {2018},
+  doi     = {10.1287/opre.2018.1755}
+}</pre>
+    </div>
+    <p class="src">本文の要約と数値は MIT DSpace で公開されている著者の最終稿（査読後・出版社の組版前、SSRN 2588730 のファイル）にもとづく。PDF を直接ダウンロードできなかったため、取得ツールを通して本文（1〜5 節）と Theorem 1〜5 の主張、数値実験の設定と本文の数値を確認した。全文を一字一句通読したわけではなく、E-companion の証明と、図（Figure 1 など）の値は確認していない。巻・号・ページは図書館の目録（Operations Research 66 巻 6 号、1586〜1602 ページ、2018 年 11 月）で確認した。論文の図は使わず、表は本文の値を転記し、図は解説者が作った。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、論文を読んでまとめた非公式の解説です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

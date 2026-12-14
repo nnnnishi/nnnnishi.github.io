@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ohashi ら（2024）：二面市場で販売を経験する出品者を増やすクーポンの配り方（論文解説）</title>
+<meta name="description" content="Strategic Coupon Allocation for Increasing Providers' Sales Experiences in Two-sided Marketplaces（KDD 2024 ワークショップ TSMO）の解説。出品者が少なくとも1点を売る確率（販売経験率）を定義し、クーポンによるその増分の合計を最大にする配布を整数線形計画で求める方法と、フリマアプリのクーポン配布の RCT データでの評価を紹介する。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = item-level allocation (I-Greedy, NSW model) and the provider-level round robin (P-Greedy)
+            --b (blue)   = SER model: maximising the uplift in each provider's probability of at least one sale
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+html[data-lang="en"] .lead { line-height: 1.45; letter-spacing: -0.005em; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-en); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+html[data-lang="ja"] .tb { font-family: var(--font-ja); }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.5rem/1.15 var(--font-en); letter-spacing: -0.02em; }
+html[data-lang="ja"] .points .k { font-family: var(--font-ja); font-size: 1.3rem; letter-spacing: 0; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+html[data-lang="ja"] .kicker { letter-spacing: 0.08em; }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 30ch; }
+html[data-lang="en"] h2 { line-height: 1.2; letter-spacing: -0.018em; }
+html[data-lang="ja"] h2 { max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.75rem; }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- interactive figure (optional; markup in the example page) ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: minmax(14rem, 18rem) 1fr; gap: 1.6rem; background: var(--paper); }
+.ctrl { display: flex; flex-direction: column; gap: 1.1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl .mix { height: 10px; border-radius: 999px; overflow: hidden; display: flex; background: var(--a); }
+.ctrl .mix i { display: block; background: var(--b); height: 100%; }
+.ctrl .legend { display: flex; justify-content: space-between; font-size: 0.82rem; color: var(--muted); }
+.grid { display: grid; grid-template-columns: auto 1fr 1fr; gap: 0.5rem 0.75rem; align-items: stretch; font-size: 0.92rem; }
+.grid .h { font-weight: 600; color: var(--muted); font-size: 0.82rem; align-self: end; }
+.cell { border: 1px solid var(--hair); border-radius: 10px; padding: 0.65rem 0.75rem; display: flex; flex-direction: column; gap: 0.4rem; }
+.cell .bar { height: 8px; background: var(--panel); border-radius: 999px; overflow: hidden; display: flex; }
+.cell .bar i { display: block; height: 100%; }
+.cell .bar i.fa { background: var(--a); } .cell .bar i.fb { background: var(--b); }
+.cell .nums { display: flex; justify-content: space-between; font: 500 0.85rem var(--font-mono); gap: 0.5rem; }
+.cell.bad { border-color: var(--a); background: var(--a-soft); }
+.rowlab { display: flex; flex-direction: column; justify-content: center; font-weight: 600; font-size: 0.88rem; line-height: 1.35; }
+.rowlab small { font-weight: 400; color: var(--muted); }
+.note { font-size: 0.88rem; color: var(--muted); grid-column: 1 / -1; line-height: 1.6; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+.points .k .katex { font-size: 1.1em; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  .lab { grid-template-columns: 1fr; padding: 1rem; }
+  .cell .nums { flex-direction: column; gap: 0; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.4rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { max-width: var(--prose); overflow-x: auto; }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは、論文の著者の一人である西村直樹がまとめた解説です。公刊された arXiv 版の内容だけにもとづいています。正確な内容は論文本文を確認してください。<a href="../../">← 双方向市場の推薦 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">KDD 2024 Workshop (TSMO) · 2024</div>
+  <h1>Strategic Coupon Allocation for Increasing Providers' Sales Experiences in Two-sided Marketplaces</h1>
+  <p class="subtitle">二面市場で販売を経験する出品者を増やすためのクーポンの配り方</p>
+
+  <ul class="authors">
+    <li><b>Koya Ohashi</b><span>Mercari, Inc.</span></li>
+    <li><b>Sho Sekine</b><span>Mercari, Inc.</span></li>
+    <li><b>Deddy Jobson</b><span>Mercari, Inc.</span></li>
+    <li><b>Jie Yang</b><span>Mercari, Inc.</span></li>
+    <li><b>Naoki Nishimura</b><span>Recruit Co., Ltd.・University of Tsukuba</span></li>
+    <li><b>Noriyoshi Sukegawa</b><span>Hosei University</span></li>
+    <li><b>Yuichi Takano</b><span>University of Tsukuba</span></li>
+  </ul>
+
+  <p class="lead">フリマアプリのような二面市場では、売上が一部の出品者に集まり、一度も売れたことのない出品者が多く残る。<span class="A">商品ごとの売れやすさの上がり幅</span>の大きい順にクーポンを配ると、売れる商品は増えても、売れた経験を持つ出品者は増えにくい。Ohashi らは、出品者が少なくとも 1 点を売る確率（販売経験率、SER）を定め、<span class="B">クーポンによる販売経験率の増分の合計</span>を最大にする配布を整数線形計画で求めた。フリマアプリのクーポン配布の RCT のデータでは、売れにくい商品を除く前処理と組み合わせたとき、販売を経験した出品者の数の増分が比べた方法の中で最も大きくなる場面が多かった。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://arxiv.org/abs/2407.14895">arXiv</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。商品単位でクーポンを配るとすでに売れる出品者にも配られること、出品者が少なくとも1点を売る確率である販売経験率とクーポンによる増分、出品者ごとの配布パターンを1つ選ぶ整数線形計画、2024年2月第1週の評価で販売を経験した出品者の数の増分の比較、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">出品者単位の成果を目的にする</span><span class="d">商品が売れる数ではなく、出品者が少なくとも 1 点を売る確率（販売経験率）を定め、クーポンによるその増分を出品者全体で足したものを最大にする。</span></li>
+    <li><span class="k">整数線形計画に書き換える</span><span class="d">目的関数は非線形だが、出品者ごとにクーポンの付け方のパターンを列挙し、各出品者で 1 つを選ぶ問題にすると線形になり、PuLP のような無償のソルバーで解ける。</span></li>
+    <li><span class="k">約 200 万人の出品者の RCT</span><span class="d">2024 年 2 月の複数の週にクーポンを無作為に配った実験のデータで評価した。売れにくい商品を除く前処理を入れると、販売を経験した出品者の増分が大きく伸びた（論文 Figure 4）。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>商品の露出や販売を公平にしても、売れた経験を持つ出品者が増えるとは限らない</h2>
+    <p>二面市場では、プラットフォームは供給側の出品者を直接動かせず、出品者が自分から参加し続けてくれることに頼る。論文は、出品者が使い続ける最も強い動機は実際に売れることだと考え、一度でも売れた経験を持つ出品者（成功した出品者）の数を増やすことを目標にする。ところが介入がなければ、売上は出品が多い出品者や露出を集めるのがうまい出品者に集まりやすい。</p>
+    <p>推薦の公平性の研究の多くは、商品ごとの露出の機会を公平にする（<a href="../fairness-exposure/">Singh と Joachims 2018</a>、Biega ら 2018 など）。論文はこれでは足りない理由を 2 つ挙げる。1 つは、商品単位の公平は出品者単位の公平と一致しないことである。数百点を出品する出品者と数点だけの出品者がいるので、商品ごとに露出をならしても売上は出品の多い出品者に集まりうる。もう 1 つは、露出を配っても成果が公平になるとは限らないことである。値付けが合っていない商品は、見られても売れない。そこで論文は、露出ではなく値引きのクーポンという介入を使い、出品者単位の成果を目的にする。</p>
+    <p>クーポン配布の最適化には、アップリフトモデルで購入の増分を予測して配る研究（Albert と Goldenberg 2022 など）があるが、目的は購入者の側の短期の購入である。売上の積を最大にしてインパクトの公平を図る <a href="../fair-division/">Saito と Joachims（2022）</a>のナッシュ社会厚生の方法は商品単位の公平には使えるが、成功した出品者の数を直接は最大にしない。</p>
+  </section>
+
+  <section id="model">
+    <div class="kicker">問題設定</div>
+    <h2>商品ごとのクーポンの効果を予測し、出品者が少なくとも 1 点を売る確率の増分に変換する</h2>
+    <ul class="def">
+      <li><strong>商品ごとの効果</strong>：商品の特徴を \(x\) とし、クーポンなしで売れる確率の予測を \(f_0(x)\)、クーポンありを \(f_1(x)\) とする。T-learner（処置群と対照群に別々のモデルを学習するメタ学習器）で推定し、商品ごとの条件つき平均処置効果を \(\pi(x) = f_1(x) - f_0(x)\) とする。</li>
+      <li><strong>販売経験率</strong>：出品者 \(s\) の商品の集合を \(I_s\)、各商品にクーポンを付けるかどうかを \(z_s(i) \in \{0,1\}\) とする。商品が売れるかどうかは互いに独立と仮定し、1 点も売れない確率の余事象として次のように定める。</li>
+    </ul>
+    <div class="eq">\[ \mathrm{SER}(s, z_s) = 1 - \prod_{i \in I_s} \Big(1 - f_0(x_i)^{1 - z_s(i)}\, f_1(x_i)^{z_s(i)}\Big) \]</div>
+    <p>クーポンによる増分は \(\delta(s, z_s) = \mathrm{SER}(s, z_s) - \mathrm{SER}(s, \mathbf{0})\) である。出品が多い出品者や、もともと売れやすい商品を持つ出品者は、クーポンがなくても販売経験率が高いので、増分は小さくなる。</p>
+    <p>\(N\) 枚のクーポンを配るとき、増分の合計 \(\sum_{s} \delta(s, z_s)\) を、\(\sum_s \sum_{i \in I_s} z_s(i) = N\) のもとで最大にする。これが非線形の整数計画である。</p>
+  </section>
+
+  <section id="method">
+    <div class="kicker">手法</div>
+    <h2>出品者ごとに配り方のパターンを列挙して 1 つを選ばせると、整数線形計画になる</h2>
+    <ul class="def">
+      <li><strong>線形化</strong>：出品者 \(s\) のクーポンの付け方のパターン \(t \in M_s\) を列挙し、そのときの増分 \(\delta_s(t)\) と使う枚数 \(n_s(t)\) を前もって計算しておく。パターン \(t\) を選ぶかどうかを 0-1 変数 \(w_s(t)\) とすると、問題は次の整数線形計画になる。</li>
+    </ul>
+    <div class="eq">\[ \max_{w} \sum_{s} \sum_{t \in M_s} \delta_s(t)\, w_s(t) \quad \text{s.t.}\ \sum_{s} \sum_{t \in M_s} n_s(t)\, w_s(t) = N,\ \ \sum_{t \in M_s} w_s(t) = 1\ (\forall s),\ \ w_s(t) \in \{0,1\} \]</div>
+    <ul class="def">
+      <li><strong>パターンの数を減らす</strong>：すべての付け方を並べると \(2^{|I_s|}\) 通りになるので、実験では、出品者ごとに上がり幅 \(\pi(x)\) の大きい順にクーポンを付けると制限し、\(|I_s|\) 通りに減らした。1 枚なら上がり幅が最大の商品に、2 枚なら上位 2 つに付けるのがよいはずだという考えによる。</li>
+      <li><strong>ソルバー</strong>：商用の非線形ソルバーが使えない場面を想定し、線形にした問題を PuLP で解いた。</li>
+      <li><strong>商品の品質の下限</strong>：値引きしても売れそうにない商品は、題名や写真など価格以外に問題があると考え、クーポンの対象から前もって除く。予測した販売確率の下位 0%（除かない）、1%、10% で切る 3 通りを試した。</li>
+      <li><strong>介入の公平性</strong>：この目的関数は、出品が多く販売実績のある出品者にはクーポンを配らない方向に働く。論文は、成果の公平性を優先した結果だとし、介入の公平性が必要なら制約に加えるなどの方法があると述べる。</li>
+    </ul>
+  </section>
+
+  <section id="results">
+    <div class="kicker">実験の結果</div>
+    <h2>品質の下限を入れた SER モデルは、販売を経験した出品者の数の増分で商品単位の方法を上回る場面が多かった</h2>
+    <p>データは、メルカリのフリマアプリで 2024 年 2 月の異なる週に行ったクーポン配布の実験である。約 200 万人の出品者と数百万枚のクーポンを含み、対象の出品者の商品に無作為にクーポンを配った RCT になっている。1 種類のクーポンを使い、配布から 1 週間以内に売れたかどうかを見る。4 回の実験のうち 2 回で T-learner（LightGBM、最近の閲覧数・コメント数・カテゴリなど 21 の特徴量）を学習し、残りの 2 回で評価した（図の題では 2 月第 1 週と第 2 週の配布）。計算量のため、評価ではそれぞれ 1 万人の出品者を無作為に抜き出した。</p>
+    <p>比べた配り方は次の 5 つである。</p>
+    <ul class="def">
+      <li><strong>Random</strong>：無作為に配る。</li>
+      <li><span class="A">I-Greedy</span>：商品の上がり幅 \(\pi(x)\) の上位 \(N\) 点に配る。</li>
+      <li><span class="A">P-Greedy</span>：各出品者の上がり幅が最大の商品に 1 枚ずつ配り、次の周で 2 番目の商品に配る、を繰り返す（過程の公平性に当たる）。</li>
+      <li><span class="A">NSW モデル</span>：商品の販売確率の積を目的にする、インパクトにもとづく公平性の方法。</li>
+      <li><span class="B">SER モデル</span>：提案法。品質の下限 0%、1%、10% の 3 通り。</li>
+    </ul>
+    <p>評価には RCT の割り当てと配り方の判断が一致した記録だけを使う。RCT で配ったかどうか、配り方が配ると判断したかどうか、売れたかどうかで商品を 8 つに分け、配ると判断された商品について、クーポンありの販売率とクーポンなしの販売率の差に配布数を掛けたものを「売れた商品の数の増分」とする。出品者についても同じように「成功した出品者の数の増分」を作る。こちらでは、クーポンなしでも売れた商品を持つ出品者を成功した出品者に含める。論文の付録は、RCT のもとでどちらも増分の不偏推定量になることを示す。</p>
+    <ul class="def">
+      <li><strong>売れた商品の数</strong>：I-Greedy の増分が最も大きかった（Figure 3）。商品の販売確率を最大にする方法なので当然の結果だと論文は述べる。NSW モデルは SER モデルより小さく、販売確率の低い商品に配りやすいことが原因だとする。</li>
+      <li><strong>成功した出品者の数</strong>：品質の下限 1% と 10% の SER モデルが I-Greedy を上回った。下限なし（0%）の SER モデルは I-Greedy に近い値にとどまり、品質の下限が効いていた（Figure 4）。</li>
+      <li><strong>配った出品者の数</strong>：P-Greedy は同じ枚数で最も多くの出品者に配り、SER モデルは少ない出品者に複数枚を集めて配った（Figure 5）。販売経験率の増分も、品質の下限を入れた SER モデルが最も大きかった（Figure 6）。</li>
+    </ul>
+    <div class="tblwrap">
+    <table class="tbl">
+      <thead><tr><th>配り方（2 月第 1 週、配布の割合 0.2）</th><th>増分（最大を 1 とした概数）</th></tr></thead>
+      <tbody>
+        <tr><td class="B">SER モデル（品質の下限 10%）</td><td class="B">約 0.78</td></tr>
+        <tr><td class="B">SER モデル（下限なし）</td><td class="B">約 0.61</td></tr>
+        <tr><td class="A">I-Greedy</td><td class="A">約 0.52</td></tr>
+        <tr><td class="A">P-Greedy</td><td class="A">約 0.44</td></tr>
+        <tr><td>Random</td><td>約 0.14</td></tr>
+        <tr><td class="A">NSW モデル</td><td class="A">約 0.06</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="src">表1　成功した出品者の数の増分（論文 Figure 4(a) の縦軸は最大を 1 に揃えた値。解説者が図から読み取った概数）。</p>
+    <p>図を見る限り、差は配布の割合と週によって変わる。第 1 週では、配布の割合が 0.4 前後で P-Greedy が品質の下限つきの SER モデルに並び、0.5 以上では SER モデルが上に戻る。第 2 週は全体に差が小さく、配布の割合が 0.2〜0.3 では I-Greedy がわずかに上回り、0.6 では P-Greedy が最も高い（いずれも解説者による図の読み取り）。品質の下限なしの SER モデルが I-Greedy に近いという点は、2 つの週で共通している。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">双方向市場の推薦の研究の中での位置づけ</div>
+    <h2>供給側の利用者への機会の配り方を、露出ではなく出品者単位の成果で測った</h2>
+    <ul class="def">
+      <li><strong>目的</strong>：成功した出品者の数の増分。商品の露出や販売数の公平ではなく、出品者が少なくとも 1 回売れるという成果を目的にする。</li>
+      <li><strong>介入</strong>：推薦の順位ではなく値引きのクーポン。推薦によって一部の相手に需要が集まる問題を、別の手段で扱う研究である。</li>
+      <li><strong>比べた先行研究</strong>：<a href="../fair-division/">Saito と Joachims（2022）</a>のインパクトの積を最大にする方法（NSW モデル）を比較の 1 つにした。<a href="../fairness-exposure/">Singh と Joachims（2018）</a>の露出の公平性や <a href="../fairrec/">FairRec</a> は、商品単位の公平の研究として関連研究に挙げる。</li>
+      <li><strong>限界</strong>：商品が売れるかどうかを互いに独立と仮定する。実験ではクーポンの付け方を上がり幅の大きい順に制限した。品質の下限は予測販売確率のパーセンタイルで決め、0%・1%・10% の 3 通りだけを試した。評価は 1 週間以内の販売で、出品者が使い続けるかという長い目の成果は測っていない（論文が掲げる動機との差は解説者の注記）。評価は RCT の記録を使ったオフラインの推定で、提案法で配る実験は行っていない。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@inproceedings{ohashi2024strategic,
+  title     = {Strategic Coupon Allocation for Increasing Providers' Sales Experiences in Two-sided Marketplaces},
+  author    = {Ohashi, Koya and Sekine, Sho and Jobson, Deddy and Yang, Jie and Nishimura, Naoki and Sukegawa, Noriyoshi and Takano, Yuichi},
+  booktitle = {Workshop on Two-sided Marketplace Optimization: Search, Pricing, Matching \&amp; Growth (TSMO) at KDD 2024},
+  year      = {2024},
+  eprint    = {2407.14895},
+  archivePrefix = {arXiv}
+}</pre>
+    </div>
+    <p class="src">ページの数式と数値は arXiv 版（2407.14895v1、2024 年 7 月 20 日、本文 6 ページと付録）を通読して書いた。ワークショップ名は arXiv 版の ACM Reference Format の表記による。arXiv 版の DOI 欄は空欄（XXXXXXX）のままで、出版版の DOI は確認できていない。結果の数値は図（縦軸を最大 1 に揃えた折れ線）からの読み取りで、論文に表の形の数値はない。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者の一人である西村直樹がまとめた解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

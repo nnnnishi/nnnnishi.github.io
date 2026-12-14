@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SALE：戦略的な買い手と情報源を考慮した動的価格（論文解説）</title>
+<meta name="description" content="SALE: Source-Aware Dynamic Pricing with Strategic Buyers（J. Zou, Y. Li, Z. Zheng, arXiv:2610.22516, 2026）の非公式の解説。検証済みの特徴量と、買い手が安い価格を得るために操作しうる自己申告の特徴量が混在する高次元の文脈つき動的価格で、検証済みの特徴量で探索の価格の範囲を買い手ごとに絞り、活用では申告の操作を補正する SALE 方策と、その regret の上界、合成データと自動車ローンのデータでの比較をまとめる。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE — Japanese-only unofficial explainer (data-driven pricing survey)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Section: kicker label -> one-sentence claim (h2) -> short prose -> one figure.
+   Colour : two semantic accents only, used consistently in text, maths, figures and the teaser.
+            --a  (orange) = reported (manipulable) features, strategic misreporting, and the blind
+                            baselines that explore over the whole price range [0, B] (Blind ETC-K, RMLP-2)
+            --b  (blue)   = verified features and the proposed SALE: personalised exploration intervals,
+                            calibrated exploitation that undoes manipulation
+   Lang   : Japanese only (unofficial explainer of someone else's paper). data-lang="ja" is fixed;
+            it stays only because ../../../assets/teaser-engine.js reads it.
+   Figures: no paper figures are used; only schematics (模式図), plots computed by the explainer,
+            and tables transcribed from the text.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(1.85rem, 4.3vw, 2.95rem); font-weight: 650; line-height: 1.12; letter-spacing: -0.022em; max-width: 26ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.2rem; line-height: 1.65; max-width: 40rem; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-ja); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.25rem/1.25 var(--font-ja); }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-ja); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 24em; }
+h2, .lead, .subtitle, .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.55rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+
+/* ---------- self-drawn inline SVG ---------- */
+svg.fig { display: block; width: 100%; max-width: 58rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+
+/* ---------- interactive figure ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: minmax(15rem, 19rem) 1fr; gap: 1.6rem; background: var(--paper); }
+.ctrl { display: flex; flex-direction: column; gap: 1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl select { font: 500 0.9rem var(--font-ja); padding: 0.4rem 0.55rem; border: 1px solid var(--hair); border-radius: 8px; background: #fff; color: var(--ink); }
+.kv { display: grid; grid-template-columns: 1fr auto; gap: 0.36rem 0.8rem; font-size: 0.88rem; padding-top: 0.3rem; border-top: 1px solid var(--hair); }
+.kv span { color: var(--muted); }
+.kv output { font: 600 0.9rem var(--font-mono); color: var(--ink); text-align: right; }
+.kv output.B { color: var(--b); }
+.kv output.A { color: var(--a); }
+.lab svg { width: 100%; height: auto; display: block; }
+.note { font-size: 0.86rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- tables ---------- */
+.tblwrap { max-width: var(--wide); overflow-x: auto; }
+table.tbl { border-collapse: collapse; font-size: 0.88rem; width: 100%; max-width: var(--wide); }
+table.tbl th, table.tbl td { padding: 0.45rem 0.5rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; white-space: nowrap; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl td.A, table.tbl th.A { color: var(--a); font-weight: 600; }
+table.tbl td.B, table.tbl th.B { color: var(--b); font-weight: 600; }
+table.tbl tr.hl td { background: #F8FAFF; font-weight: 600; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; font-family: var(--font-ja); }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .lab { grid-template-columns: 1fr; padding: 1rem; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+table.tbl.left th, table.tbl.left td { text-align: left; }
+table.tbl.left td { white-space: normal; }
+@media (min-width: 761px) { .lab { grid-template-columns: minmax(14rem, 17rem) 1fr; } }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← データ駆動の価格最適化 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">arXiv 2026 · arXiv:2610.22516</div>
+  <h1>SALE: Source-Aware Dynamic Pricing with Strategic Buyers</h1>
+  <p class="subtitle">SALE：特徴量の情報源を考慮した、戦略的な買い手のもとでの動的価格</p>
+
+  <ul class="authors">
+    <li><b>Jinjiang Zou</b><span>School of Management, University of Science and Technology of China</span></li>
+    <li><b>Yang Li</b><span>School of Management, University of Science and Technology of China</span></li>
+    <li><b>Zemin Zheng</b><span>School of Management, University of Science and Technology of China</span></li>
+  </ul>
+
+  <p class="lead">個別価格に使う買い手の特徴量には、売り手の記録や第三者のデータで<span class="B">検証済みのもの</span>と、買い手が<span class="A">自己申告し、安い価格を得るために操作しうるもの</span>がある。本論文は、評価額が高次元でスパースな線形関数と分布が未知の雑音からなる設定で、売り手の価格ルールと買い手の申告・購買の均衡を特徴づける。そのうえで、検証済みの特徴量で探索の価格の範囲を買い手ごとに絞り、活用では申告の操作を補正する SALE 方策を提案する。合成データで、全範囲から探索する方法より最終的な regret が約 69〜72% 小さかった。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://arxiv.org/abs/2610.22516">arXiv</a>
+    <a class="btn" href="https://arxiv.org/pdf/2610.22516">PDF</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。検証済みの特徴量と操作されうる自己申告の特徴量、探索では申告を使わないので正直に申告され活用では操作を見越して補正した価格ルールを公表する均衡、検証済みの特徴量で買い手ごとに狭めた探索の区間、合成データと自動車ローンのデータでの最終的な regret の削減率、まとめとタイトルの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">操作されても同じ収益</span><span class="d">売り手が評価額のモデルと操作の費用を知っていれば、申告の操作を見越した価格ルールを公表することで、買い手の真の特徴量を見た場合と同じ期待収益を得られる（Proposition 2）。</span></li>
+    <li><span class="k">regret 約 69〜72% 減</span><span class="d">合成データ（\(d = 20, 100, 1000\)）で、同じ推定と補正を使い探索だけを全範囲にした Blind ETC-K より、SALE-K の最終的な平均 regret が約 69〜72% 小さかった（5.2.1 節）。</span></li>
+    <li><span class="k">自動車ローンで 32.9% 減</span><span class="d">208,084 件の自動車ローンの申込データから作ったシミュレーションで、SALE-K の最終的な平均 regret は Blind ETC-K より 32.9% 小さかった。ただし繰り返しの間のばらつきは大きい（5.3 節）。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>特徴量には検証済みのものと自己申告のものがあり、申告は安い価格を得るために操作されうる</h2>
+    <p>個別価格では、買い手の特徴量が支払意思額にどう効くかを正しく学ぶことが要になる。オンラインの取引では1人の買い手について数百から数千の候補の特徴量が得られることもあり、たとえば消費者ローンのプラットフォームは信用と返済の履歴、口座の動き、雇用の情報、申込書への回答を見る。これらの特徴量は情報源が違う。プラットフォームの記録や第三者のデータで<strong>検証された特徴量</strong>もあれば、買い手が<strong>直接申告する特徴量</strong>もある。自動車保険の申込者が保険料を下げるために走行距離を少なく申告するように、申告は費用をかけて操作されうる（1 節）。</p>
+    <p>戦略的な買い手のもとでの個別価格の既存研究は、操作の費用のモデルで申告を表すが、情報源の違いを明示的には扱っていない（Li &amp; Li, 2022; <a href="../liu-strategic-2025/">Liu et al., 2025</a>; <a href="../liu-fair-2025/">Liu &amp; Sun, 2026</a>）。そのまま使うと、検証済みの特徴量まで操作されうるものとして扱い、信頼できる情報を探索に生かせない。Liu et al. (2025) と Liu &amp; Sun (2026) は低次元の特徴量を扱い、Liu et al. (2025) は市場の雑音の分布を既知とし、価格ルールと申告の相互作用を均衡としては特徴づけていない。本論文はこれらを高次元の半パラメトリックな設定に広げる。</p>
+  </section>
+
+  <section id="setting">
+    <div class="kicker">問題設定と均衡</div>
+    <h2>探索では申告を使わない価格で正直な申告を引き出し、活用では操作を見越した価格ルールを公表する</h2>
+    <p>時刻 \(t\) に来る買い手は、検証済みの特徴量 \(x^0_{t,V} \in \mathbb R^{d_V}\) と申告できる特徴量 \(x^0_{t,R} \in \mathbb R^{d_R}\) を持つ（\(d = d_V + d_R\)、切片を含めて \(x^0_t \in \mathbb R^{d+1}\)）。特徴量は時間的に従属してよく、繰り返し来る買い手を表せる。評価額は \(v_t = \theta_0^\top x^0_t + z_t\) で、\(\theta_0\) は非ゼロの成分が \(s_0 \ll d\) 個のスパースなパラメータ、雑音 \(z_t\) は台が \((-\delta_z, \delta_z)\) で分布 \(F\) が未知である。売り手は価格 \(p_t \in [0, B]\) を出し、購買 \(y_t = \mathbb I\{p_t \le v_t\}\) を観測する。regret は \(\theta_0\)、\(F\)、真の特徴量を知るオラクルの価格 \(p^*_t = g(\theta_0^\top x^0_t)\)（\(g(u) \in \arg\max_p p\{1 - F(p - u)\}\)）との期待収益の差である（2.1 節）。</p>
+    <p>買い手は申告できる特徴量だけを \(x^0_{t,R}\) から \(x_{t,R}\) に変えられ、2次の費用 \(\tfrac12(x_{t,R} - x^0_{t,R})^\top A(x_{t,R} - x^0_{t,R})\) を払う。売り手は事前に方策を約束し、各回の前に探索か活用かと価格ルールを公表する。買い手は申告の時点では自分の評価額の分布 \(F(\cdot - u_t)\) だけを知り、申告後に雑音が実現してから買うかどうかを決める。買い手は近視眼的とする（2.2 節）。</p>
+    <ul class="def">
+      <li><strong>買い手の均衡（Proposition 1）</strong>：探索の価格が申告に依存しなければ、正直な申告 \(x_{t,R} = x^0_{t,R}\) が唯一の最適である。活用では、公表された価格ルール \(p_t(\cdot)\) のもとで期待余剰から操作の費用を引いたものを最大にする申告を選ぶ。</li>
+      <li><strong>最適な価格ルール（Proposition 2）</strong>：狭義増加の関数 \(\psi\) を、較正の方程式 \((u - \psi(u))\psi'(u) = \beta_{R,0}^\top A^{-1}\beta_{R,0}[1 - F(g(u) - u)]g'(u)\) の解として選び、\(p_t(x_{t,R}) = g(\psi^{-1}(\theta_0^\top x_t))\) と公表する。すると最適な申告は \(\theta_0^\top x_t = \psi(\theta_0^\top x^0_t)\) を満たし、価格は \(g(\theta_0^\top x^0_t)\) になる。これは単期のゲームのシュタッケルベルク均衡で、真の特徴量を見た場合と同じ期待収益を得る。</li>
+    </ul>
+    <p>売り手は \(\theta_0\) も \(F\) も知らないので、この価格ルールを実装するには評価額のモデルを学ぶ必要がある。前向きな買い手については、買い手が受ける価格ルールを訪問の間で固定し、データの利用を最後の訪問の後まで遅らせれば、探索の正直な申告が動学的にも誘因両立的になると著者らは述べている（Remark 3）。</p>
+  </section>
+
+  <section id="method">
+    <div class="kicker">提案手法：SALE</div>
+    <h2>検証済みの特徴量で買い手ごとの探索の区間を作り、補正した応答で Lasso を解き、雑音の分布をカーネルで推定する</h2>
+    <p>SALE-K（操作の費用の行列 \(A\) が既知の版）は、長さ \(\ell_k = 2^{k-1}\ell_0\) のエピソードで進む。各エピソードは探索の段階 \(I_k\)（長さ \(a_k\)）と活用の段階 \(I'_k\) からなる（3 節、Algorithm 1）。</p>
+    <ul class="def">
+      <li><strong>買い手ごとの探索の区間</strong>：探索の価格を、検証済みの特徴量だけで決まる区間 \([L_k(x^0_{t,V}), U_k(x^0_{t,V})]\) から一様に引く。最初は \([0, B]\) である。次のエピソードの区間は、推定値 \(\hat\theta_k\) で申告できる特徴量のあらゆる値にわたる評価額の当てはめの最小と最大をとり、両端を推定誤差と雑音の幅 \(\varepsilon^{\mathrm{loc}}_k = 4C_\theta W_x s_0\lambda_k + \delta_z\) だけ広げ、\([0, B]\) に切り詰めて作る（式 (12)）。申告を使わないので、探索中の申告は正直なままである。</li>
+      <li><strong>補正した応答と Lasso</strong>：区間の位置と幅で購買を補正した応答 \(Y_t = L_k + W_k y_t\)（\(W_k = U_k - L_k\)）は、評価額が区間に入っていれば \(\mathbb E[Y_t \mid x^0_t] = \theta_0^\top x^0_t\) を満たす。この母集団の方程式から \(\ell_1\) 正則化つき最小二乗で \(\hat\theta_k\) を推定する（式 (11)）。補正した応答の分散は全範囲で探索したときの \(B y_t\) の分散以下である（Remark 4）。</li>
+      <li><strong>雑音の分布と価格関数</strong>：残差 \(w_t(\hat\theta_k) = p_t - \hat\theta_k^\top x^0_t\) に Nadaraya–Watson のカーネル回帰をあて、\(1 - F\) とその1階・2階の微分を推定し、価格関数 \(\hat g_k(u) = u + \hat\phi_k^{-1}(-u)\) とその微分を得る（式 (13)）。</li>
+      <li><strong>補正した活用</strong>：推定値を較正の方程式に代入して \(\hat\psi_k\) を解き（式 (14)）、価格 \(p_t = \hat g_k(\hat\psi_k^{-1}(\hat\theta_k^\top x_t))\) を出す（式 (15)）。</li>
+    </ul>
+    <p>探索の長さは、区間の幅の最大値を \(B\) で割った \(\omega_k\) を使って次のように決める。</p>
+    <div class="eq">\[ a_k = \min\{\ell_k, \lceil c_a(\ell_k\Lambda_{\ell_k})^{(2m+3)/(4m+1)}\omega_k^{-(2m+8)/(4m+1)}\rceil\} \]</div>
+    <p>これが式 (10) である（\(m\) は \(F\) の滑らかさの次数、\(\Lambda_\ell = 1 + \log\ell + s_0\log(d+1)\)）。区間が狭いほど1回の探索の損失が小さいので、探索に多くの回を割ける。推定誤差で評価額が区間から外れると応答に偏りが出るが、外れは雑音が端点の近くにあるときにしか起きず、偏りは小さい。直前の推定が十分正確なら次の区間が再び真の値を覆うという自己回復の性質も示す（Theorem 3、Lemma 2）。</p>
+    <figure>
+      <svg class="fig" id="fig-int" viewBox="0 0 900 300" role="img" aria-label="模式図。3人の買い手について、価格の全範囲 0 から B の灰色の帯と、その中で検証済みの特徴量から作った青い狭い探索の区間を示す。区間の中に評価額が入り、探索の価格はこの区間から一様に引かれる。区間は推定値の当てはめの範囲を推定誤差と雑音の幅だけ広げて作る。"></svg>
+      <figcaption>図1　買い手ごとの探索の区間（式 (12) を解説者が図にしたもの。区間の位置と幅は架空）。Blind ETC-K は全員について灰色の \([0, B]\) から探索する。</figcaption>
+    </figure>
+  </section>
+
+  <section id="theory">
+    <div class="kicker">理論保証</div>
+    <h2>regret の上界は、探索の区間を狭めた分だけ小さくなる係数を明示的に含む</h2>
+    <p>Theorem 1 は、時間的に従属した買い手のもとで、補正した応答による \(\ell_1\) 正則化つき推定量の誤差の上界を示す。Theorem 2 と Lemma 1 は、推定したパラメータの近くに局所化した経験過程の解析で、高次元でも雑音の分布とその微分の一様な誤差の上界を示す。これらから、SALE-K の期待 regret について次を示す（Theorem 4）。</p>
+    <div class="eq">\[ \mathrm{Regret}_K(T) \le C_K\,\rho_A^4\,(\omega_{K,T})^{\kappa_m}\,(T\Lambda_T)^{\alpha_m}, \qquad \alpha_m = \frac{2m+3}{4m+1}, \quad \kappa_m = \frac{6m-6}{4m+1}, \quad \rho_A = \max\{1, \lambda_{\min}(A)^{-1}\} \]</div>
+    <p>\(\omega_{K,T} \in [\omega_{\min}, 1]\) はエピソードで重みをつけた探索の区間の実効的な幅で、Blind ETC-K では1になる。\(\omega_{K,T} \le 1\) とすれば最悪の場合のレート \(\tilde O(\rho_A^4\{T[1 + s_0\log(d+1)]\}^{\alpha_m})\) になる。幅の係数は \(T\) の指数を変えず、上界の係数を変える。\(m\) が大きいほど \(\alpha_m\) は 1/2 に近づき、パラメトリックな動的価格の \(\sqrt T\) に近づく。\(\rho_A\) は申告の操作の感度で、操作が安いほど大きい。費用の行列 \(A\) が未知の版 SALE-U は、繰り返し来る買い手の探索と活用の記録を照合して費用を推定し、繰り返しの率 \(\tau &gt; 0\) のもとで同じ形の上界を持つ（付録 A.1、Theorem EC.1）。</p>
+    <div class="lab" id="lab">
+      <div class="ctrl">
+        <label><span class="row"><span>\(F\) の滑らかさの次数 \(m\)</span><output id="mv">4</output></span>
+          <input type="range" id="mr" min="2" max="12" step="1" value="4" aria-describedby="labnote"></label>
+        <label><span class="row"><span>探索の区間の実効的な幅 \(\omega\)</span><output id="wv">0.30</output></span>
+          <input type="range" id="wr" min="0.05" max="1" step="0.01" value="0.30" aria-describedby="labnote"></label>
+        <div class="kv">
+          <span>\(T\) の指数 \(\alpha_m\)</span><output id="oa"></output>
+          <span>幅の指数 \(\kappa_m\)</span><output id="ok"></output>
+          <span>幅の係数 \(\omega^{\kappa_m}\)</span><output id="of" class="B"></output>
+        </div>
+        <p class="note" id="labnote">Theorem 4 の指数から解説者が計算した値。幅の係数は、全範囲で探索する場合（\(\omega = 1\)）に対する上界の比で、定数 \(C_K\) や対数因子は含まない。実際の regret の比ではない。</p>
+      </div>
+      <svg id="labsvg" viewBox="0 0 560 300" role="img" aria-label="横軸が探索の区間の実効的な幅 ω、縦軸が上界の幅の係数 ω の κ_m 乗の曲線。選んだ m と ω の点を示す。"></svg>
+    </div>
+    <p class="src">図2　探索の区間を狭めたときの上界の係数（Theorem 4 の指数から計算。スライダーで \(m\) と \(\omega\) を変えられる）。</p>
+  </section>
+
+  <section id="experiments">
+    <div class="kicker">数値実験</div>
+    <h2>合成データでも自動車ローンのデータでも、買い手ごとの探索が最終的な regret を減らした</h2>
+    <p>比較手法は、SALE-K と同じエピソード、推定、活用のルールを使い、探索だけを \([0, B]\) から一様に引く <span class="A">Blind ETC-K</span> と、申告した特徴量とガウスの雑音モデルを使う高次元の価格づけ <span class="A">RMLP-2</span>（<a href="../javanmard-nazerzadeh/">Javanmard &amp; Nazerzadeh, 2019</a>）である。\(T = 819{,}000\)、100 回の繰り返しの平均を報告し、\(\ell_0 = 200\)、操作の費用の基本の行列は Liu et al. (2025) に従う（5.1 節）。</p>
+    <ul class="def">
+      <li><strong>買い手ごとの探索の効果（5.2.1 節）</strong>：\(d \in \{20, 100, 1000\}\) で、最初の \(4d/5\) 個の座標を検証済み、残りを申告できる特徴量とし、各座標をラデマッハー分布から引く。非ゼロの係数は \(s_0 = 6\) 個で、係数の2乗ノルムの 80% を検証済みの特徴量が占める。雑音は \(m = 4\)、\(\delta_z = 8\) の対称な密度、\(B = 140\)。SALE-K の最終的な平均 regret は、3つの次元すべてで Blind ETC-K より約 69〜72% 小さかった。RMLP-2 は操作を補正しないので、3つの次元すべてで最も regret が大きかった。</li>
+      <li><strong>雑音の分布を学ぶ効果（5.2.2 節）</strong>：検証済みの特徴量はなく、申告できる特徴量が2つ、雑音は非対称（\(m = 3\)、\(\delta_z = 2.7\)）。雑音の分布を標準正規に置き換えた以外は同じ方策と比べると、両者の探索は同じなので差はすべて活用から生じ、最終的な平均 regret は SALE-K が約 36.8% 小さかった。</li>
+      <li><strong>自動車ローンのデータ（5.3 節）</strong>：Columbia 大学の Center for Pricing and Revenue Management の AutoLoan の申込記録 208,084 件を使う。過去の記録は別の価格への反応を示さないので、Fan et al. (2024) と Liu et al. (2025) の較正の方法で購買の反応を作る。70% の記録でスパースなプロビットを当てはめて検証済みの特徴量5つの係数を決め、一様分布の申告できる特徴量2つ（係数各 0.5）を加え、\(d = 66\)、\(s_0 = 8\)（切片を含む）、\(B = 60\)（6 万ドル）とする。SALE-K の最終的な平均 regret は Blind ETC-K より 32.9% 小さかったが、繰り返しの間のばらつきは大きい。RMLP-2 が最も大きかった。</li>
+    </ul>
+    <div class="tblwrap">
+      <table class="tbl left">
+        <thead><tr><th>実験</th><th>比較の相手</th><th>regret の減少</th></tr></thead>
+        <tbody>
+          <tr><td>合成、\(d = 20, 100, 1000\)、\(s_0 = 6\)</td><td class="A">Blind ETC-K（探索が全範囲）</td><td class="B">約 69〜72%</td></tr>
+          <tr><td>合成、非対称な雑音、\(d = 2\)</td><td>雑音を標準正規とした SALE-K</td><td class="B">約 36.8%</td></tr>
+          <tr><td>AutoLoan、\(d = 66\)、\(s_0 = 8\)</td><td class="A">Blind ETC-K</td><td class="B">32.9%</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表1　数値実験の結果。右の列は SALE-K の最終的な平均 regret の減少率（論文 5.2〜5.3 節の本文に書かれた値。図の曲線からの読み取りは含まない）。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">価格最適化の研究の中での位置づけ</div>
+    <h2>戦略的な申告を扱う文脈つき価格づけに、特徴量の情報源の区別と高次元の半パラメトリックな学習を持ち込んだ</h2>
+    <ul class="def">
+      <li><strong>解く問題と前提</strong>：評価額が高次元でスパースな線形の指標と、台が有界で分布が未知の雑音からなる文脈つき動的価格。買い手は近視眼的で、申告できる特徴量だけを2次の費用で操作する。売り手は方策を事前に約束し、各回に探索か活用かと価格ルールを公表する。操作の費用の行列は全買い手で共通で、SALE-K では既知、SALE-U では繰り返し来る買い手の記録から推定する。</li>
+      <li><strong>先行研究との違い</strong>：戦略的な買い手のもとでの文脈つき価格づけ（<a href="../liu-strategic-2025/">Liu et al., 2025</a>; <a href="../liu-fair-2025/">Liu &amp; Sun, 2026</a>）を、情報源の区別、均衡の特徴づけ、高次元、雑音の分布が未知、特徴量の時間的な従属に広げた。高次元の価格づけ（<a href="../javanmard-nazerzadeh/">Javanmard &amp; Nazerzadeh, 2019</a>; <a href="../ban-keskin-2021/">Ban &amp; Keskin, 2021</a>）の尤度に基づく推定量に対し、補正した応答の \(\ell_1\) 正則化つき最小二乗を使う。半パラメトリックな価格づけの <a href="../fan-2024/">Fan et al. (2024)</a> の解析を高次元に広げる。既存研究の探索は買い手によらない共通の区間を使うが、本論文は検証済みの特徴量で区間を買い手ごとに変える。線形の設定で regret の販売期間と次元への依存を特徴づけた <a href="../chai-localized-2024/">Chai et al. (2024)</a> も、高次元の特徴量の関連研究として挙げられている（1.2 節）。同じ著者らには、購買が将来の状態を変える設定の <a href="../zou-evolving-2026/">Zou et al. (2026)</a> もある。</li>
+      <li><strong>限界と今後の課題</strong>：著者らは、評価額の関数と雑音の分布をともにノンパラメトリックにする拡張、どの特徴量を検証するかを検証の費用と合わせて決める問題、操作の費用が買い手や時間で変わる場合を挙げている（6 節）。（解説者の注）AutoLoan の実験は過去の記録から評価額のモデルを作って購買を生成するシミュレーションで、申告できる特徴量と雑音も人工的に加えている。regret の上界の \(T\) の指数は \(m\) が有限のとき 1/2 より大きい。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@misc{zou2026sale,
+  title         = {SALE: Source-Aware Dynamic Pricing with Strategic Buyers},
+  author        = {Zou, Jinjiang and Li, Yang and Zheng, Zemin},
+  year          = {2026},
+  eprint        = {2610.22516},
+  archivePrefix = {arXiv},
+  primaryClass  = {stat.ML}
+}</pre>
+    </div>
+    <p class="src">ページの式と数値は arXiv 版（2610.22516v3、2026 年 12 月 10 日。初版 v1 は 2026 年 10 月 15 日で、題名は「SALE:」のない Source-Aware Dynamic Pricing with Strategic Buyers）の PDF による。本文の 1〜6 節を通読し、付録は A.1（SALE-U）のアルゴリズムと定理だけを読んだ。そのほかの付録の証明と追加の実験は読んでいない。掲載誌は確認できていない。論文の図は使わず、図は解説者が描いた模式図と定理の指数からの計算だけにした。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+var NS = 'http://www.w3.org/2000/svg';
+function mk(tag, attrs, parent, text) {
+  var e = document.createElementNS(NS, tag);
+  for (var k in attrs) e.setAttribute(k, attrs[k]);
+  if (text != null) e.textContent = text;
+  if (parent) parent.appendChild(e);
+  return e;
+}
+
+// ---------- figure 1: personalised exploration intervals (schematic) ----------
+(function () {
+  var svg = document.getElementById('fig-int');
+  var X0 = 170, X1 = 820;
+  function X(v) { return X0 + v / 140 * (X1 - X0); }
+  var buyers = [
+    { name: '買い手 A', c: 58, half: 14, v: 63 },
+    { name: '買い手 B', c: 82, half: 14, v: 77 },
+    { name: '買い手 C', c: 70, half: 22, v: 81 }
+  ];
+  buyers.forEach(function (b, i) {
+    var y = 50 + i * 70;
+    mk('text', { x: 20, y: y + 18, 'font-size': 14, 'font-weight': 700, fill: '#16202E' }, svg, b.name);
+    mk('rect', { x: X(0), y: y, width: X(140) - X(0), height: 26, rx: 4, fill: '#F2F4F7', stroke: '#CBD2DC' }, svg);
+    var lo = b.c - b.half, hi = b.c + b.half;
+    mk('rect', { x: X(lo), y: y - 4, width: X(hi) - X(lo), height: 34, rx: 5, fill: '#E7EEFC', stroke: '#1D4ED8', 'stroke-width': 2 }, svg);
+    mk('line', { x1: X(b.v), y1: y - 8, x2: X(b.v), y2: y + 34, stroke: '#16202E', 'stroke-width': 2 }, svg);
+    mk('text', { x: X(b.v) + 5, y: y - 10, 'font-size': 12, fill: '#16202E' }, svg, 'v_t');
+    mk('text', { x: X(lo), y: y + 46, 'font-size': 11.5, fill: '#1D4ED8', 'text-anchor': 'middle' }, svg, 'L_k');
+    mk('text', { x: X(hi), y: y + 46, 'font-size': 11.5, fill: '#1D4ED8', 'text-anchor': 'middle' }, svg, 'U_k');
+  });
+  mk('text', { x: X(0), y: 270, 'font-size': 12, fill: '#5B6676', 'text-anchor': 'middle' }, svg, '0');
+  mk('text', { x: X(140), y: 270, 'font-size': 12, fill: '#5B6676', 'text-anchor': 'middle' }, svg, 'B');
+  mk('text', { x: (X0 + X1) / 2, y: 270, 'font-size': 12.5, fill: '#5B6676', 'text-anchor': 'middle' }, svg, '価格');
+  mk('text', { x: 880, y: 292, 'font-size': 12, fill: '#5B6676', 'text-anchor': 'end' }, svg, '青：当てはめの範囲 ± (推定誤差 + 雑音の幅 δ_z)　模式図');
+})();
+
+// ---------- figure 2: width factor omega^kappa_m in the Theorem 4 bound ----------
+(function () {
+  var mr = document.getElementById('mr'), wr = document.getElementById('wr'), svg = document.getElementById('labsvg');
+  var X0 = 60, X1 = 520, Y0 = 250, Y1 = 30;
+  function X(w) { return X0 + w * (X1 - X0); }
+  function Y(f) { return Y0 - f * (Y0 - Y1); }
+  function draw() {
+    var m = +mr.value, w = +wr.value;
+    var a = (2 * m + 3) / (4 * m + 1), k = (6 * m - 6) / (4 * m + 1), f = Math.pow(w, k);
+    document.getElementById('mv').textContent = m;
+    document.getElementById('wv').textContent = w.toFixed(2);
+    document.getElementById('oa').textContent = a.toFixed(3);
+    document.getElementById('ok').textContent = k.toFixed(3);
+    document.getElementById('of').textContent = f.toFixed(3);
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+    [0, 0.25, 0.5, 0.75, 1].forEach(function (v) {
+      mk('line', { x1: X0, y1: Y(v), x2: X1, y2: Y(v), stroke: v ? '#E5E9F0' : '#16202E' }, svg);
+      mk('text', { x: X0 - 6, y: Y(v) + 4, 'font-size': 11, fill: '#5B6676', 'text-anchor': 'end' }, svg, v.toFixed(2));
+      mk('text', { x: X(v), y: Y0 + 18, 'font-size': 11, fill: '#5B6676', 'text-anchor': 'middle' }, svg, v.toFixed(2));
+    });
+    mk('text', { x: X1, y: Y0 + 36, 'font-size': 11.5, fill: '#5B6676', 'text-anchor': 'end' }, svg, '探索の区間の実効的な幅 ω（全範囲 = 1）');
+    mk('text', { x: X0, y: Y1 - 12, 'font-size': 11.5, fill: '#5B6676' }, svg, '上界の幅の係数 ω^κ_m');
+    var pts = [];
+    for (var i = 1; i <= 100; i++) { var x = i / 100; pts.push(X(x).toFixed(1) + ',' + Y(Math.pow(x, k)).toFixed(1)); }
+    mk('polyline', { points: pts.join(' '), fill: 'none', stroke: '#1D4ED8', 'stroke-width': 2.6 }, svg);
+    mk('circle', { cx: X(1), cy: Y(1), r: 5, fill: '#C2410C' }, svg);
+    mk('text', { x: X(1) - 8, y: Y(1) + 18, 'font-size': 11.5, fill: '#C2410C', 'text-anchor': 'end' }, svg, 'Blind ETC-K（ω = 1）');
+    mk('line', { x1: X(w), y1: Y(f), x2: X(w), y2: Y0, stroke: '#1D4ED8', 'stroke-dasharray': '3 3' }, svg);
+    mk('circle', { cx: X(w), cy: Y(f), r: 6, fill: '#1D4ED8' }, svg);
+    mk('text', { x: Math.min(X(w) + 10, X1 - 120), y: Y(f) - 10, 'font-size': 12, 'font-weight': 700, fill: '#1D4ED8' }, svg, 'SALE-K：' + f.toFixed(3));
+  }
+  mr.addEventListener('input', draw); wr.addEventListener('input', draw);
+  draw();
+})();
+
+if (window.renderMathInElement) renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

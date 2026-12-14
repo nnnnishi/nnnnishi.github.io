@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Elmachtoub et al.：個別価格のためのバランスのとれたオフ方策評価（論文解説）</title>
+<meta name="description" content="Balanced Off-Policy Evaluation for Personalized Pricing（AISTATS 2023）の非公式の解説。探索の少ない価格の記録でも使えるよう、RKHS の球の中で最悪の場合の平均二乗誤差または収益の下界を最適にする重みを計算する BOPE-B を提案し、自動車ローンのデータで評価する。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* Japanese-only unofficial explainer. Colour: --a (orange) = IPW / low overlap; --b (blue) = balanced weights (BOPE-B, BOPE-Bern). */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.1rem); font-weight: 650; line-height: 1.12; letter-spacing: -0.022em; max-width: 26ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.22rem; line-height: 1.65; max-width: 42rem; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-ja); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.25rem/1.2 var(--font-ja); }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+.points .k .katex { font-size: 1.02em; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-ja); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 24em; }
+h2, .lead, .subtitle, .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.55rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 56rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+
+/* ---------- interactive figure ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: 1fr; gap: 1.4rem; background: var(--paper); }
+@media (min-width: 761px) {
+  .lab { grid-template-columns: minmax(15rem, 19rem) 1fr; gap: 1.6rem; }
+}
+.ctrl { display: flex; flex-direction: column; gap: 1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); color: var(--ink); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl .hint { font-size: 0.82rem; font-weight: 400; color: var(--muted); line-height: 1.5; }
+.lab-right { display: flex; flex-direction: column; gap: 0.85rem; }
+.lab-cards { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0.75rem; align-content: start; }
+.lcard { border: 1px solid var(--hair); border-radius: 10px; padding: 0.75rem 0.9rem; display: flex; flex-direction: column; gap: 0.25rem; background: #fff; }
+.lcard.ok { border-color: var(--b); background: var(--b-soft); }
+.lcard.bad { border-color: var(--a); background: var(--a-soft); }
+.lcard .lt { font-size: 0.82rem; font-weight: 600; color: var(--muted); }
+.lcard .lv { font: 650 1.08rem/1.3 var(--font-mono); color: var(--ink); }
+.lcard.ok .lv { color: var(--b); }
+.lcard.bad .lv { color: var(--a); }
+.lcard .ls { font-size: 0.83rem; color: var(--muted); line-height: 1.5; }
+.lab-plot { width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 10px; background: #fff; display: block; }
+.lab-plot text { font-family: var(--font-ja); }
+.lab .note { font-size: 0.88rem; color: var(--muted); grid-column: 1 / -1; line-height: 1.6; }
+
+/* ---------- tables ---------- */
+.tblwrap { max-width: var(--wide); overflow-x: auto; }
+table.tbl { border-collapse: collapse; font-size: 0.9rem; max-width: var(--wide); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.48rem 0.65rem; text-align: left; border-bottom: 1px solid var(--hair); vertical-align: top; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); white-space: nowrap; }
+table.tbl th.num, table.tbl td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+table.tbl th.ctr, table.tbl td.ctr { text-align: center; white-space: nowrap; }
+table.tbl th.A, table.tbl td.A { color: var(--a); font-weight: 600; }
+table.tbl th.B, table.tbl td.B { color: var(--b); font-weight: 600; }
+table.tbl tr.sep td { border-top: 1.5px solid var(--ink); font-weight: 600; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; font-family: var(--font-ja); }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .lab { padding: 1rem; }
+  .lab-cards { grid-template-columns: 1fr; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではなく、論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← データ駆動の価格最適化 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">AISTATS 2023 · PMLR 206</div>
+  <h1>Balanced Off-Policy Evaluation for Personalized Pricing</h1>
+  <p class="subtitle">探索の少ない価格の記録から個別価格の方策を評価する、バランシングによるオフ方策評価</p>
+
+  <ul class="authors">
+    <li><b>Adam N. Elmachtoub</b><span>Columbia University（IEOR・DSI）</span></li>
+    <li><b>Vishal Gupta</b><span>USC Marshall</span></li>
+    <li><b>Yunfan Zhao</b><span>Columbia University（IEOR）</span></li>
+  </ul>
+
+  <p class="lead">新しい個別価格の方策を試す実験は費用がかかるので、過去の価格と購買（0/1）の記録から、その方策の収益を見積もりたい。しかし企業の価格はほとんど決定的に決まっており、<span class="A">逆確率重み付け（IPW）や二重頑健（DR）推定は、過去の方策と新しい方策の重なりが小さいと分散が大きくなり、重なりが無ければ定義できない</span>。本論文は Kallus（2018）のバランスのとれた方策評価を価格向けに作り直し、<span class="B">収益関数が RKHS の球に入るという仮定のもとで、最悪の場合の平均二乗誤差（または最悪の場合の収益の下界）を最適にする重み</span>を計算する。購買が 0/1 であることを分散の式に入れた点と、価格が連続であることを扱う点が新しい。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://proceedings.mlr.press/v206/elmachtoub23a.html">PMLR</a>
+    <a class="btn" href="https://arxiv.org/abs/2302.12736">arXiv (2302.12736)</a>
+    <a class="btn" href="https://github.com/yzhao3685/pricing-evaluation">コード</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。過去の価格方策と新しい方策の価格の重なりが小さいこと、IPW の重みが少数の点に集中すること、RKHS の球の中で最悪の場合の誤差を最小にする重みの考え方、自動車ローンのデータでの平均二乗誤差の比較、Bernstein の不等式による収益の下界の5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">二値の購買を分散に入れる</span><span class="d">収益 \(p_iD_i\) の分散は \(r_i(p_i-r_i)\) になる（Lemma 1）。等分散を仮定する Kallus（2018）の BOPE と違い、この形を最悪の場合の MSE に入れて重みを決める（BOPE-B）。</span></li>
+    <li><span class="k">MSE は \(O_p(1/n)\)</span><span class="d">重なりがあり、IPW の重みが平均的に大きすぎない条件のもとで、BOPE-B の MSE は \(O_p(1/n)\)、Bernstein 型の下界のゆるさは \(O_p(1/\sqrt{n})\) になる（Theorem 1・2）。</span></li>
+    <li><span class="k">MSE 0.11（比較は 0.13〜0.80）</span><span class="d">北米の自動車ローンのデータの部分集合（1,065 件、価格を 5% 上げる方策）で、BOPE-B 0.11、BOPE 0.13、LASSO 0.17、SPPE 0.80（Table 3）。ただし設定によっては他の方法が勝つ。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>価格の記録には探索がほとんど無いので、逆確率重み付けの前提が崩れる</h2>
+    <p>個別価格では、顧客の特徴量 \(x\)（注文の履歴、属性、市場の状況など）を見て価格 \(p\) を決め、買ったかどうか \(D \in \{0,1\}\) を観測する。新しい価格の方策を本番で試す前に、過去の記録だけからその方策の収益を見積もるのがオフ方策評価である。よく使われる IPW と DR は、過去の方策（ロギング方策）の価格密度 \(g_0(p, x)\) と、評価したい方策の価格密度 \(g_1(p, x)\) の比を重みにして、過去のデータを新しい方策で集めたかのように見せる（1 節）。</p>
+    <p>しかし企業は価格を大きく無作為化することを嫌うので、価格の記録では重なりが小さいことが多い。価格が決定的に決まっているなら、「すべての価格を 2% 上げる」という単純な変更でも重なりは 0 になる（1 節）。重なりが小さいと、<span class="A">IPW は重なりに入った少数の点に大きな重みを、それ以外の点に 0 の重みを与えて分散が大きくなり、重なりが無ければ定義できない</span>。重みを切り詰める方法は分散を下げるが、偏りがどれだけ入るかを測りにくい。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 880 270" role="img" aria-label="ロギング方策と目標方策の価格の分布の重なりの模式図。左は重なりが小さく、IPW の重みが少数の点に集中する。右は同じデータに対して、どの点にも有限の重みを付けるバランシングの重み。">
+        <rect x="14" y="14" width="420" height="230" rx="12" fill="#F8FAFC" stroke="#D9DEE6"/>
+        <text x="32" y="40" font-size="14.5" font-weight="700" fill="#16202E">IPW：重み = g₁ / g₀</text>
+        <line x1="40" y1="190" x2="410" y2="190" stroke="#16202E" stroke-width="1.4"/>
+        <text x="410" y="210" font-size="12" fill="#5B6676" text-anchor="end">価格 p</text>
+        <path d="M60,190 C120,188 150,90 190,90 C230,90 260,188 320,190 Z" fill="#E2E8F0" stroke="#5B6676" stroke-width="1.4"/>
+        <text x="190" y="80" font-size="12.5" fill="#5B6676" text-anchor="middle">過去の価格 g₀</text>
+        <path d="M250,190 C290,188 315,100 345,100 C375,100 395,188 410,190 Z" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.4" opacity="0.85"/>
+        <text x="350" y="90" font-size="12.5" fill="#1D4ED8" text-anchor="middle">新しい方策 g₁</text>
+        <g fill="#C2410C">
+          <rect x="296" y="120" width="8" height="70"/><rect x="306" y="150" width="8" height="40"/>
+        </g>
+        <g fill="#CBD2DC">
+          <rect x="120" y="186" width="8" height="4"/><rect x="150" y="186" width="8" height="4"/><rect x="180" y="186" width="8" height="4"/><rect x="210" y="186" width="8" height="4"/><rect x="240" y="186" width="8" height="4"/>
+        </g>
+        <text x="32" y="232" font-size="12.5" fill="#C2410C">重なりの端の 2 点だけに大きな重み、残りは 0</text>
+        <rect x="446" y="14" width="420" height="230" rx="12" fill="#FFFFFF" stroke="#D9DEE6"/>
+        <text x="464" y="40" font-size="14.5" font-weight="700" fill="#16202E">バランシング：最悪の場合の誤差で重みを決める</text>
+        <line x1="472" y1="190" x2="842" y2="190" stroke="#16202E" stroke-width="1.4"/>
+        <text x="842" y="210" font-size="12" fill="#5B6676" text-anchor="end">価格 p</text>
+        <path d="M492,190 C552,188 582,90 622,90 C662,90 692,188 752,190 Z" fill="#E2E8F0" stroke="#5B6676" stroke-width="1.4"/>
+        <path d="M682,190 C722,188 747,100 777,100 C807,100 827,188 842,190 Z" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.4" opacity="0.85"/>
+        <g fill="#1D4ED8">
+          <rect x="552" y="168" width="8" height="22"/><rect x="582" y="160" width="8" height="30"/><rect x="612" y="156" width="8" height="34"/><rect x="642" y="150" width="8" height="40"/><rect x="672" y="140" width="8" height="50"/><rect x="728" y="132" width="8" height="58"/>
+        </g>
+        <text x="464" y="232" font-size="12.5" fill="#1D4ED8">収益関数の滑らかさを使い、多くの点に有限の重みを配る</text>
+        <text x="866" y="262" font-size="11.5" fill="#5B6676" text-anchor="end">模式図（解説者による）</text>
+      </svg>
+      <figcaption>図1　重なりが小さいときの IPW の重みとバランシングの重みの違い（模式図、数値は論文のものではない）。</figcaption>
+    </figure>
+  </section>
+
+  <section id="method">
+    <div class="kicker">手法</div>
+    <h2>収益関数の候補の集合の中で最悪の場合の誤差が最小になるように、重みを凸最適化で決める</h2>
+    <p>データは \(n\) 個の特徴量 \(x_i\) で、価格 \(P_i \sim g_0(\cdot, x_i)\)、購買 \(D_i \mid P_i \sim \mathrm{Bernoulli}(d(x_i, P_i))\) とする（2 節、固定計画）。評価したい方策が同じ \(x_i\) に付ける価格を \(p_{n+i}\) とし、期待収益 \(r(x, p) = p\,d(x, p)\) を使って目標の収益 \(R = \frac{1}{n}\sum_i r(x_i, p_{n+i})\) を推定する。\(g_0, g_1\) を知っている必要はない。参照の収益関数 \(\hat r\)（実験では LASSO）を置き、二重頑健の形の重みつき推定量を使う。</p>
+    <div class="eq">
+      \[
+        \hat R(w) = \frac{1}{n}\sum_{i=1}^{n} w_i\,(p_i D_i - \hat r_i) + \frac{1}{n}\sum_{i=n+1}^{2n} \hat r_i
+      \]
+    </div>
+    <p>重みが購買の実現値と独立なら、偏りは \(b(w)^\top(r - \hat r)\)、分散は \(\frac{1}{n^2}\sum_i w_i^2 r_i(p_i - r_i)\) になる（Lemma 1）。後者は購買が 0/1 であることから出る形で、等分散を仮定する Kallus（2018）の BOPE には無い。さらに Bernstein の不等式から、確率 \(1-\epsilon\) 以上で \(R \ge \hat R(w) - \mathrm{Bern}(w, r)\) となる下界も作れる（Lemma 2）。どちらも未知の \(r\) に依存するので、差 \(\Delta = r - \hat r\) が RKHS の球に入る（Assumption 1）と仮定し、その中で最悪の場合を取る。</p>
+    <div class="eq">
+      \[
+        w^\ast \in \arg\min_{w} \; \max_{r} \; \phi(w, r)
+        \quad \text{s.t.} \quad 0 \le r \le p,\;\; (r-\hat r)^\top G^{-1} (r-\hat r) \le \hat\Gamma^2
+      \]
+    </div>
+    <ul class="def">
+      <li><span class="B">BOPE-B</span>：\(\phi = \mathrm{MSE}(w, r)\)。最悪の場合の平均二乗誤差を最小にする重み \(w^{\mathrm{MSE}}\)。</li>
+      <li><span class="B">BOPE-Bern</span>：\(\phi = \mathrm{Bern}(w, r)\)。最悪の場合の収益の下界をできるだけ高くする重み \(w^{B}\)。重みの最大値を罰する項が Bernstein の不等式から自然に出てくるので、Kallus（2018）のような単体の制約は置かない（Remark 2）。</li>
+      <li><strong>解き方</strong>：\(\phi\) は \(w\) について凸なので、内側の最悪の \(r\) を解いてから Danskin の定理で勾配を取り、信頼領域法で外側を解く（4.1 節）。内側は Bernstein では凹の二次計画、MSE では不定値の二次計画になり、実験ではどちらも Gurobi で解いた。\(G\) は \((x, p)\) の Gauss カーネルのグラム行列で、\(\hat\Gamma\) とカーネルの尺度はガウス過程の周辺尤度（二値の尤度には Laplace 近似）で決める（7 節）。</li>
+    </ul>
+    <p>理論は「重なりがあるなら DR と同じ速さで収束する」ことの確認である。重なり（Assumption 3）と、IPW の重み \(W_i^{IP}=g_1/g_0\) が平均的に大きすぎないという条件のもとで、\(\mathrm{MSE}(w^{\mathrm{MSE}}, r) = O_p(1/n)\)（Theorem 1）、下界のゆるさ \(\max\{0, \mathrm{Bern}(w^B, r)\} = O_p(1/\sqrt{n})\)（Theorem 2）を示す。ハイパーパラメータをデータから選ぶ場合（重みが「honest」でなくなる場合）の理論は扱っていない（Remark 3）。</p>
+  </section>
+
+  <section id="experiments">
+    <div class="kicker">実験</div>
+    <h2>自動車ローンのデータでは多くの設定で BOPE-B の MSE が最も小さいが、どの設定でも勝つわけではない</h2>
+    <p>比較は、LASSO による直接推定（\(\hat R(0)\)）、需要が価格の線形関数だと仮定する半パラメトリックな方策評価 SPPE（Chernozhukov et al., 2019）、Kallus（2018）の BOPE、提案の BOPE-B の 4 つである（6.1 節）。合成データは 2 種類の需要関数（シグモイドの中が線形のものと arctan を含むもの）で、過去の方策は平均 7 前後の価格、目標の方策は切片 \(b \in \{2,3,4\}\) の価格とし、\(n = 50\)、需要の実現 100 回、乱数の種 30 個で平均した。実データは Phillips et al.（2015）が使った北米の大手自動車ローン会社の申込みデータ（論文は Nomis データと呼ぶ）で、特徴量は FICO スコアと借入の希望額、価格は提示した金利である。5 つの部分集合で、元の価格を 5% または 10% 上げ下げする 4 つの方策を評価し、真の値は部分集合全体で学習した XGBoost で補完した。</p>
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead><tr><th>データ・目標方策</th><th class="num B">BOPE-B</th><th class="num">BOPE</th><th class="num">LASSO</th><th class="num">SPPE</th></tr></thead>
+        <tbody>
+          <tr><td>合成 (a)、\(b=2\)</td><td class="num B">1.63</td><td class="num">1.83</td><td class="num">1.71</td><td class="num">1.08</td></tr>
+          <tr><td>合成 (a)、\(b=4\)</td><td class="num B">1.50</td><td class="num">1.81</td><td class="num">1.57</td><td class="num">1.60</td></tr>
+          <tr><td>ローン 1,065 件、5% 上げ</td><td class="num B">0.11</td><td class="num">0.13</td><td class="num">0.17</td><td class="num">0.80</td></tr>
+          <tr><td>ローン 1,065 件、10% 上げ</td><td class="num B">0.37</td><td class="num">0.41</td><td class="num">0.44</td><td class="num">1.23</td></tr>
+          <tr><td>ローン 578 件、5% 下げ</td><td class="num B">0.69</td><td class="num">0.75</td><td class="num">0.77</td><td class="num">0.58</td></tr>
+          <tr><td>ローン 578 件、10% 下げ</td><td class="num B">0.38</td><td class="num">0.56</td><td class="num">0.36</td><td class="num">0.38</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表1　推定した収益の平均二乗誤差（論文 Table 1・3・4 から抜粋。小さいほどよい）。</p>
+    <p>著者らのまとめでは、BOPE-B は二値の構造を使うことで BOPE よりおおむね良く、その差は主に分散の減少による。LASSO 自体の誤差が小さい設定では改善の余地が少なく、需要が価格の線形関数だという SPPE の仮定が外れると SPPE は大きく悪くなる（6.1 節）。一方で表のとおり、合成 (a) の \(b=2\) や価格を下げる方策の一部では SPPE や LASSO のほうが小さい。</p>
+    <p>下界の実験（6.2 節、\(\epsilon = 0.1\) の片側 90% の下界）では、BOPE-Bern の下界は BOPE-B の重みに Bernstein の下界を当てはめたものより高い。たとえばローン 1,065 件で 5% 上げる方策では、真の収益 4.22 に対し BOPE-Bern の下界は 1.99、BOPE-B の重みでの下界は 1.52 で、点推定は 4.13 と 4.24 だった（Table 7）。ローン 578 件の部分集合では BOPE-B の重みでの下界は 0.00 になり、BOPE-Bern は 0.21〜0.55 を保った（Table 8）。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">価格最適化の研究の中での位置づけ</div>
+    <h2>因果推論のバランシングの重みを、二値の購買と連続の価格という価格の構造に合わせた</h2>
+    <ul class="def">
+      <li><strong>系統</strong>：個別価格・オフ方策。方策を学習するのではなく、与えられた価格の方策を評価し、安全な下界を出すことに焦点を置く。過去の方策の価格の密度を推定しなくてよい点が IPW・DR と違う。</li>
+      <li><strong>主な前提と限界</strong>：収益の補正項が RKHS の球に入ること、グラム行列が正則であることを仮定する。理論は重なりがある場合の確認であり、重なりが無い場合の誤差の保証は無い。ハイパーパラメータをデータから選ぶと重みが honest でなくなり、下界は経験的にしか正しくない（6.2 節）。実験は \(n = 50\) の小さな標本で、MSE の内側の問題は不定値の二次計画なので、大きな \(n\) では計算が重くなりうる（4.1 節、8 節は専用の解法を今後の課題に挙げる）。</li>
+    </ul>
+    <p>（解説者の注）<a href="../value-personalized-2021/">Elmachtoub, Gupta &amp; Hamilton（2021）</a>は著者の 2 人が共通する個別価格の研究で、本論文も個別価格の文献として引用している。本論文はその流れの中で、個別価格の方策を過去の記録から評価する方法を扱う。本文はデータ駆動の価格の研究の一つとして <a href="../biggs-surrogate-2026/">Biggs</a>（引用は 2022 年の arXiv 版 2202.10944）を挙げ、同じ自動車ローンのデータで個別価格を評価した研究として <a href="../ban-keskin-2021/">Ban &amp; Keskin（2021）</a>を挙げている。</p>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@inproceedings{elmachtoub2023balanced,
+  title     = {Balanced Off-Policy Evaluation for Personalized Pricing},
+  author    = {Elmachtoub, Adam N. and Gupta, Vishal and Zhao, Yunfan},
+  booktitle = {Proceedings of the 26th International Conference on Artificial Intelligence and Statistics},
+  series    = {Proceedings of Machine Learning Research},
+  volume    = {206},
+  pages     = {10901--10917},
+  year      = {2023}
+}</pre>
+    </div>
+    <p class="src">本文の要約と数値は arXiv:2302.12736v1（2023 年 2 月 24 日公開、AISTATS 2023 の版で、PMLR 206 の記載がある）の PDF を付録まで通読したものにもとづく。巻・ページは PMLR の論文ページで確認した。PMLR の組版 PDF は取得できず、arXiv 版との差分は照合していない。論文中の図は転載せず、表と模式図は解説者が作った。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、論文を読んでまとめた非公式の解説です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

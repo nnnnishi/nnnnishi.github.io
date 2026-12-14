@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Christakopoulou ら（2017）：アイテムの容量を超えないように推薦を学習する（論文解説）</title>
+<meta name="description" content="Recommendation with Capacity Constraints（CIKM 2017）の非公式の解説。利用者が推薦に従う確率と予測のスコアからアイテムの期待利用数を書き、容量を超えた分に罰則をかける項を行列分解や BPR の目的関数に加える方法を紹介する。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = unconstrained PMF / GeoMF / BPR and the capacity overflow they cause
+            --b (blue)   = capacity-aware Cap-PMF / Cap-GeoMF / Cap-BPR: expected usage, the capacity penalty and its results
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+html[data-lang="en"] .lead { line-height: 1.45; letter-spacing: -0.005em; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-en); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+html[data-lang="ja"] .tb { font-family: var(--font-ja); }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.5rem/1.15 var(--font-en); letter-spacing: -0.02em; }
+html[data-lang="ja"] .points .k { font-family: var(--font-ja); font-size: 1.3rem; letter-spacing: 0; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+html[data-lang="ja"] .kicker { letter-spacing: 0.08em; }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 30ch; }
+html[data-lang="en"] h2 { line-height: 1.2; letter-spacing: -0.018em; }
+html[data-lang="ja"] h2 { max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.75rem; }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- interactive figure (optional; markup in the example page) ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: minmax(14rem, 18rem) 1fr; gap: 1.6rem; background: var(--paper); }
+.ctrl { display: flex; flex-direction: column; gap: 1.1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl .mix { height: 10px; border-radius: 999px; overflow: hidden; display: flex; background: var(--a); }
+.ctrl .mix i { display: block; background: var(--b); height: 100%; }
+.ctrl .legend { display: flex; justify-content: space-between; font-size: 0.82rem; color: var(--muted); }
+.grid { display: grid; grid-template-columns: auto 1fr 1fr; gap: 0.5rem 0.75rem; align-items: stretch; font-size: 0.92rem; }
+.grid .h { font-weight: 600; color: var(--muted); font-size: 0.82rem; align-self: end; }
+.cell { border: 1px solid var(--hair); border-radius: 10px; padding: 0.65rem 0.75rem; display: flex; flex-direction: column; gap: 0.4rem; }
+.cell .bar { height: 8px; background: var(--panel); border-radius: 999px; overflow: hidden; display: flex; }
+.cell .bar i { display: block; height: 100%; }
+.cell .bar i.fa { background: var(--a); } .cell .bar i.fb { background: var(--b); }
+.cell .nums { display: flex; justify-content: space-between; font: 500 0.85rem var(--font-mono); gap: 0.5rem; }
+.cell.bad { border-color: var(--a); background: var(--a-soft); }
+.rowlab { display: flex; flex-direction: column; justify-content: center; font-weight: 600; font-size: 0.88rem; line-height: 1.35; }
+.rowlab small { font-weight: 400; color: var(--muted); }
+.note { font-size: 0.88rem; color: var(--muted); grid-column: 1 / -1; line-height: 1.6; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+.points .k .katex { font-size: 1.1em; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  .lab { grid-template-columns: 1fr; padding: 1rem; }
+  .cell .nums { flex-direction: column; gap: 0; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.4rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { max-width: var(--prose); overflow-x: auto; }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← 双方向市場の推薦 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">CIKM · 2017</div>
+  <h1>Recommendation with Capacity Constraints</h1>
+  <p class="subtitle">容量の制約のある推薦</p>
+
+  <ul class="authors">
+    <li><b>Konstantina Christakopoulou</b><span>University of Minnesota</span></li>
+    <li><b>Jaya Kawale</b><span>Netflix</span></li>
+    <li><b>Arindam Banerjee</b><span>University of Minnesota</span></li>
+  </ul>
+
+  <p class="lead">店の席や商品の在庫のように、アイテムには同時に受け入れられる人数の上限がある。利用者ごとの予測精度だけを最適化する推薦は<span class="A">同じアイテムを多くの人に勧め</span>、行列や品切れを招く。Christakopoulou らは、利用者が推薦に従う確率と予測のスコアからアイテムの<span class="B">期待利用数</span>を書き、それが容量を超えた分に罰則をかける項を行列分解や BPR の目的関数に加えた。MovieLens 100K では、重み 0.2 で容量の損失が 11.29 から 1.65 に下がり、代わりに RMSE が 0.38 から 0.71 に上がった。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://arxiv.org/abs/1701.05228">arXiv</a>
+    <a class="btn" href="https://doi.org/10.1145/3132847.3133034">論文（CIKM）</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。精度だけで推薦すると人気のアイテムが容量を超える様子、推薦に従う確率と予測のスコアから期待利用数を計算すること、容量を超えた分に罰則をかける目的関数、MovieLens 100K での容量の損失と RMSE の比較、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">期待利用数で容量を測る</span><span class="d">利用者 \(i\) が推薦に従う確率 \(p_i\) と、予測のスコアをシグモイドで 0〜1 にしたものの積を足して、アイテムの期待利用数とする。</span></li>
+    <li><span class="k">容量の損失 11.29 → 1.65</span><span class="d">MovieLens 100K で、重み \(\alpha = 0.2\) の Cap-PMF を PMF と比べた値（本文 4.4 節）。代わりに RMSE は 0.38 から 0.71 に上がった。</span></li>
+    <li><span class="k">PMF・GeoMF・BPR に足せる</span><span class="d">容量の項は、予測のモデルが何であっても目的関数に足せる。評価値の予測、ペアの順位づけ、位置情報つきの POI 推薦の 3 つで試した。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>精度だけを最適化する推薦は、同じアイテムを多くの利用者に勧めてしまう</h2>
+    <p>テーマパークのアトラクションや喫茶店のような場所（POI）の推薦が、多くの利用者に同じ場所を勧めると、そこには行列ができる。すぐ近くに空いている良い場所があっても使われない。商品の推薦なら品切れ、動画の配信ならサーバーの過負荷になる。どの場合も、アイテムごとに同時に受け入れられる人数の上限（容量）がある。</p>
+    <p>行列分解（PMF）や BPR のような従来の推薦は、評価値の予測や順位の精度だけを最適化し、容量を考えない。論文は、知る限り容量の制約を守るように設計された推薦の方法はないとし、精度と容量の両方を目的に入れる方法を提案する。</p>
+  </section>
+
+  <section id="method">
+    <div class="kicker">手法</div>
+    <h2>推薦に従う確率と予測のスコアから期待利用数を書き、容量を超えた分に滑らかな罰則をかける</h2>
+    <ul class="def">
+      <li><strong>推薦に従う確率</strong>：利用者 \(i\) ごとに、推薦に従う確率 \(p_i \in [0,1]\) を置く（論文の言葉では propensity to listen）。推薦に従った回数を推薦との接触の回数で割るなどして決める。実験では、評価の数をアイテムの総数で割った値などを使った。</li>
+      <li><strong>容量</strong>：アイテム \(j\) ごとに、同時に使える人数の上限 \(c_j &gt; 0\) を置く。実験では、評価した利用者の数（actual）、それを階級に丸めたもの、一様な値、利用と逆向きの値などを試した。</li>
+      <li><strong>期待利用数</strong>：予測のスコア \(\hat r_{ij}\) をシグモイド \(\sigma\) で 0〜1 にし、\(p_i\) で重みをつけて足す（式 2）。</li>
+    </ul>
+    <div class="eq">\[ \mathbb{E}[\mathrm{usage}(j)] = \sum_{i=1}^{M} p_i\, \sigma(\hat r_{ij}) \]</div>
+    <p>容量を超えたアイテムの割合を指示関数で数えると最適化できないので、差 \(c_j - \mathbb{E}[\mathrm{usage}(j)]\) のロジスティック損失を代わりに使う（式 4）。指数損失やヒンジ損失も試した。二乗損失は容量を下回った場合まで罰するので使わない。PMF に足すと目的関数は次になる（式 6）。</p>
+    <div class="eq">\[ E_{\text{cap-PMF}} = (1-\alpha) \sum_{i} \sum_{j \in L_i} (r_{ij} - u_i^\top v_j)^2 + \frac{\alpha}{N} \sum_{j=1}^{N} \log\Big(1 + \exp\big(\textstyle\sum_i p_i\, \sigma(u_i^\top v_j) - c_j\big)\Big) + \lambda\big(\|U\|_F^2 + \|V\|_F^2\big) \]</div>
+    <ul class="def">
+      <li><strong>重み \(\alpha\)</strong>：\(\alpha = 0\) で元の PMF、\(\alpha = 1\) で容量だけを見る方法（onlyCap）になる。</li>
+      <li><strong>ほかのモデル</strong>：第 1 項を BPR のペアの損失に替えると Cap-BPR、位置の影響を入れた GeoMF に替えると Cap-GeoMF（BPR の損失なら Cap-GeoBPR）になる。</li>
+      <li><strong>学習</strong>：利用者の因子とアイテムの因子を交互に、勾配法（Adagrad の学習率）で更新する。</li>
+    </ul>
+  </section>
+
+  <section id="results">
+    <div class="kicker">実験の結果</div>
+    <h2>重み 0.2 で容量の損失は大きく下がり、予測の精度は下がった。順位の損失はほとんど変わらなかった</h2>
+    <p>データは MovieLens 100K（利用者 943、アイテム 1,682）と MovieLens 1M（6,040、3,706）、POI のチェックインの Foursquare（2,025、2,759）と Gowalla（7,104、8,707）の 4 つである。評価の半分を学習に、残りをテストに使い、5 回繰り返した。</p>
+    <div class="tblwrap">
+    <table class="tbl">
+      <thead><tr><th>データと比較</th><th>精度の指標</th><th class="A">従来法</th><th class="B">容量つき</th></tr></thead>
+      <tbody>
+        <tr><td>MovieLens 100K：PMF と Cap-PMF</td><td>容量の損失</td><td>11.29</td><td class="B">1.65</td></tr>
+        <tr><td></td><td>RMSE</td><td>0.38</td><td class="B">0.71</td></tr>
+        <tr><td>Foursquare：GeoMF と Cap-GeoMF</td><td>容量の損失</td><td>2.35</td><td class="B">0.15</td></tr>
+        <tr><td></td><td>RMSE</td><td>0.66</td><td class="B">0.97</td></tr>
+        <tr><td>MovieLens 100K：BPR と Cap-BPR</td><td>容量の損失</td><td>4.51</td><td class="B">0.08</td></tr>
+        <tr><td></td><td>ペアの 0/1 損失</td><td>0.12</td><td class="B">0.14</td></tr>
+        <tr><td>Foursquare：GeoBPR と Cap-GeoBPR</td><td>容量の損失</td><td>0.81</td><td class="B">0.02</td></tr>
+        <tr><td></td><td>ペアの 0/1 損失</td><td>0.31</td><td class="B">0.28</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="src">表1　容量つきの方法は \(\alpha = 0.2\)、容量と推薦に従う確率は actual の定義、代わりの損失はロジスティック損失（arXiv v2 の 4.4 節の本文に書かれた値。どれも値が小さいほど良い）。</p>
+    <ul class="def">
+      <li><strong>トレードオフ</strong>：\(\alpha\) を 0 から 1 に上げるほど容量の損失は下がり、RMSE は上がった（4 つのデータすべて）。\(\alpha = 1\)（onlyCap）では MovieLens 100K の容量の損失が 0.04 まで下がるが、RMSE は 1.43 になる。</li>
+      <li><strong>順位の損失はあまり悪くならない</strong>：容量を評価の数（actual）で決めると、容量が人気と比例するので、容量の項だけでもペアの順位がある程度再現される。容量を人気と逆向きに置くと、\(\alpha\) とともに順位の損失が増えた。</li>
+      <li><strong>代わりの損失</strong>：MovieLens 100K ではロジスティック損失とヒンジ損失がほぼ同じだった。POI のデータではヒンジ損失が容量の損失も RMSE も最も小さかった。</li>
+      <li><strong>後処理との比較</strong>：アイテムごとに予測のスコアの上位 \(c_j\) 人にだけ推薦する単純な後処理（容量を決して超えない）とも比べた。容量の決め方によって、提案法が勝つ場合と後処理が勝つ場合があった。</li>
+    </ul>
+  </section>
+
+  <section id="position">
+    <div class="kicker">双方向市場の推薦の研究の中での位置づけ</div>
+    <h2>推薦の集中による混雑を、アイテムの容量の制約として推薦の学習に入れた早い例である</h2>
+    <ul class="def">
+      <li><strong>目的</strong>：アイテムの側の容量を超えないこと。アイテムの側に選好はなく、双方向の推薦ではない。求人の定員や人気の相手への集中を扱う研究と、混雑を避けるという点で同じ問題を見ている。</li>
+      <li><strong>解き方</strong>：期待利用数が容量を超えた分を、ロジスティック損失のような滑らかな罰則として、予測のモデルの目的関数に足す。制約を厳密に守るのではなく、重み \(\alpha\) で精度と釣り合わせる。</li>
+      <li><strong>限界</strong>：推薦に従う確率も容量も外から与えた値で、実験では評価の数などから作った仮の値である。時間とともに変わる推薦に従う確率はこれからの課題とし、オンラインやバンディットの設定にも広げていない。予測のスコアをそのまま推薦される確率とみなしており、上位何件を表示するかとの対応は直接は扱わない。</li>
+      <li><strong>その後</strong>：<a href="../chiang-2026/">Chiang ら（2026）</a>は、推薦の露出をならす研究として本論文を挙げ、定員と見込みの制約を厳密に課した推薦を学校のマッチングで展開した。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@inproceedings{christakopoulou2017recommendation,
+  title     = {Recommendation with Capacity Constraints},
+  author    = {Christakopoulou, Konstantina and Kawale, Jaya and Banerjee, Arindam},
+  booktitle = {Proceedings of the 2017 ACM Conference on Information and Knowledge Management (CIKM)},
+  pages     = {1439--1448},
+  year      = {2017},
+  doi       = {10.1145/3132847.3133034}
+}</pre>
+    </div>
+    <p class="src">ページの数式と数値は arXiv 版（1701.05228v2、題名は Recommendation under Capacity Constraints）を通読したものによる。CIKM の出版版は読めておらず、題名とページ番号は書誌データベース（researchr）による。所属は arXiv 版の記載。論文は図の値を本文にも書いており、表1 はその本文の値だけを使った。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

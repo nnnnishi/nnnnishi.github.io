@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2つの選択肢のメニューによる動的価格（論文解説）</title>
+<meta name="description" content="The Power of Two Choices in Dynamic Pricing: As Good As Full Feedback, Instance-Wise（Y. Dai, T. Lin, A. Slivkins, arXiv:2611.10345, 2026）の非公式の解説。価格を1つ提示する代わりに「確率 q で商品を渡し p を払う」選択肢を2つ並べたメニューを使うと、評価額をすべて観測できる場合と同じ regret のオーダー（一般の分布で Õ(√T)、MHR で Õ(T^{1/3})）を達成でき、しかも各分布の近くでほぼ最適であることをまとめる。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE — Japanese-only unofficial explainer (data-driven pricing survey)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Section: kicker label -> one-sentence claim (h2) -> short prose -> one figure.
+   Colour : two semantic accents only, used consistently in text, maths, figures and the teaser.
+            --a  (orange) = posted prices (size-1 menus) and threshold queries: only "buy / not buy"
+                            is observed, minimax regret Θ~(T^{2/3})
+            --b  (blue)   = size-2 menus and interval queries: Algorithm 2 (layered elimination with
+                            a segment tree), rates matching infinite menus / full feedback
+   Lang   : Japanese only (unofficial explainer of someone else's paper). data-lang="ja" is fixed;
+            it stays only because ../../../assets/teaser-engine.js reads it.
+   Figures: no paper figures are used; only schematics (模式図), plots computed by the explainer,
+            and tables transcribed from the text.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(1.85rem, 4.3vw, 2.95rem); font-weight: 650; line-height: 1.12; letter-spacing: -0.022em; max-width: 26ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.2rem; line-height: 1.65; max-width: 40rem; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-ja); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.25rem/1.25 var(--font-ja); }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-ja); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 24em; }
+h2, .lead, .subtitle, .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.55rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+
+/* ---------- self-drawn inline SVG ---------- */
+svg.fig { display: block; width: 100%; max-width: 58rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+
+/* ---------- interactive figure ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: minmax(15rem, 19rem) 1fr; gap: 1.6rem; background: var(--paper); }
+.ctrl { display: flex; flex-direction: column; gap: 1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl select { font: 500 0.9rem var(--font-ja); padding: 0.4rem 0.55rem; border: 1px solid var(--hair); border-radius: 8px; background: #fff; color: var(--ink); }
+.kv { display: grid; grid-template-columns: 1fr auto; gap: 0.36rem 0.8rem; font-size: 0.88rem; padding-top: 0.3rem; border-top: 1px solid var(--hair); }
+.kv span { color: var(--muted); }
+.kv output { font: 600 0.9rem var(--font-mono); color: var(--ink); text-align: right; }
+.kv output.B { color: var(--b); }
+.kv output.A { color: var(--a); }
+.lab svg { width: 100%; height: auto; display: block; }
+.note { font-size: 0.86rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- tables ---------- */
+.tblwrap { max-width: var(--wide); overflow-x: auto; }
+table.tbl { border-collapse: collapse; font-size: 0.88rem; width: 100%; max-width: var(--wide); }
+table.tbl th, table.tbl td { padding: 0.45rem 0.5rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; white-space: nowrap; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl td.A, table.tbl th.A { color: var(--a); font-weight: 600; }
+table.tbl td.B, table.tbl th.B { color: var(--b); font-weight: 600; }
+table.tbl tr.hl td { background: #F8FAFF; font-weight: 600; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; font-family: var(--font-ja); }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .lab { grid-template-columns: 1fr; padding: 1rem; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+table.tbl.left th, table.tbl.left td { text-align: left; }
+table.tbl.left td { white-space: normal; }
+@media (min-width: 761px) { .lab { grid-template-columns: minmax(14rem, 17rem) 1fr; } }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← データ駆動の価格最適化 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">arXiv 2026 · arXiv:2611.10345</div>
+  <h1>The Power of Two Choices in Dynamic Pricing: As Good As Full Feedback, Instance-Wise</h1>
+  <p class="subtitle">動的価格における2つの選択肢の力：インスタンスごとに完全フィードバックと同等</p>
+
+  <ul class="authors">
+    <li><b>Yan Dai</b><span>Operations Research Center, MIT</span></li>
+    <li><b>Tao Lin</b><span>School of Data Science, CUHK-Shenzhen</span></li>
+    <li><b>Aleksandrs Slivkins</b><span>Microsoft Research NYC</span></li>
+  </ul>
+
+  <p class="lead">売り手が価格を1つ提示するだけだと、見えるのは買ったかどうかだけで、評価額の分布が未知のときの最適な regret は \(\tilde\Theta(T^{2/3})\) である。本論文は、<span class="A">価格を1つ出す代わりに</span>、「確率 \(q\) で商品を渡し、期待値で \(p\) を払う」という<span class="B">選択肢を2つ並べたメニュー</span>を出せば、顧客の評価額をすべて観測できる場合と同じオーダーの regret（一般の分布で \(\tilde O(\sqrt T)\)、MHR の分布で \(\tilde O(T^{1/3})\)）を達成できることを示す。さらに下界の構成により、この方法は分布ごとにほぼ最適であることを示す。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://arxiv.org/abs/2611.10345">arXiv</a>
+    <a class="btn" href="https://arxiv.org/pdf/2611.10345">PDF</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。価格を1つ出すと買ったかどうかしか分からず regret が T の 2/3 乗になること、選択肢を2つ並べたメニューを出すと顧客の評価額が区間 [a, b) に入るかどうかが分かること、候補の価格を段階ごとに半分の精度で絞り込むアルゴリズム 2、メニューの大きさごとの regret の指数の比較、まとめとタイトルの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">2択で \(\tilde O(\sqrt T)\)</span><span class="d">大きさ2のメニューを使うアルゴリズム 2 の regret は、どの評価額の分布でも \(O(\sqrt T\log^4 T)\) である（Theorem 3.4(a)）。価格を1つ出すだけの場合の \(\tilde\Theta(T^{2/3})\) より速い。</span></li>
+    <li><span class="k">無限のメニューと同じオーダー</span><span class="d">一般の分布、MHR、曲率一定、区間次元 \(d\) のどのクラスでも、上界は無限の選択肢（評価額をすべて観測できる場合）の下界と対数因子を除いて一致する（Theorem 3.4・3.5・4.1）。</span></li>
+    <li><span class="k">分布ごとにほぼ最適</span><span class="d">どの分布 \(F\) についても、\(F\) に近い2つのおとりの分布を作り、無限のメニューを使うどの方法もその両方でアルゴリズム 2 を大きくは上回れないことを示す（Theorem 4.2）。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>価格を1つ出すだけでは買ったかどうかしか分からず、最適な regret は \(\tilde\Theta(T^{2/3})\) にとどまる</h2>
+    <p>新しい商品を売り出す企業は、顧客の評価額（払ってもよい最高の価格）の分布 \(F\) を知らない。価格 \(p\) での購買確率は需要曲線 \(D(p) = \Pr_{v \sim F}\{v \ge p\}\) で、期待収益は \(R(p) = p\,D(p)\) である。Kleinberg &amp; Leighton (2003) 以来の標準的な定式化では、各回 \(t\) に評価額 \(v_t \in [0, 1]\) を持つ顧客が来て、売り手が価格 \(p_t\) を出し、買ったかどうか \(\mathbf 1[v_t \ge p_t]\) だけを観測する。\(F\) を知っていれば毎回独占価格 \(p^*_F = \arg\max_p R(p)\) を出すのが最適で、regret は \(T\cdot R(p^*_F)\) と期待累積収益の差である。すべての分布での最悪の regret の最適値は \(\tilde\Theta(T^{2/3})\) である（1 節）。</p>
+    <p>一方、実際の企業は価格を1つだけでなく、サブスクリプションの段階のような<strong>メニュー</strong>を出すことが多い。本論文は1つの商品の枠組みで、メニューを選択肢 \((q, p) \in [0, 1]^2\) の集まりと定義する。選択肢 \((q, p)\) を選んだ顧客は確率 \(q\) で商品を受け取り、期待値で \(p\) を払う。何もしない選択肢 \((0, 0)\) は常に含まれる。価格を1つ出すことは大きさ1のメニュー \(\{(1, p)\}\) にあたる。\(F\) を知っている場合は、選択肢が無限にあってもすべての回で \(p^*_F\) を出すのが最適である（Myerson, 1981）。そのためメニューが役に立つのは、\(F\) を学ぶ必要がある動的価格の場面に限られる。論文の問いは、メニューは動的価格をどれだけ助けるか、何個の選択肢が要るか、である。</p>
+    <p>選択肢を無限に許すと、顧客の評価額を完全に引き出せる（完全フィードバック）。論文はまず、無限のメニューと完全フィードバックが動的価格で同じ期待収益を達成できることを示し、無限のメニューでは regret が \(\tilde O(\sqrt T)\) になることを確認する（1 節）。無限のメニューは現実的でないが、比較の基準になる。</p>
+  </section>
+
+  <section id="setting">
+    <div class="kicker">問題設定</div>
+    <h2>近視眼的な顧客は効用 \(qv - p\) が最大の選択肢を選び、売り手は選ばれた選択肢を観測する</h2>
+    <p>\(T\) 回の各回 \(t\) に、評価額 \(v_t\) を未知の分布 \(F\) から独立に引いた顧客が来る（5 節では敵対的な評価額に拡張する）。売り手は履歴 \(H_{t-1}\) に基づいてメニュー \(M_t\) を出す。顧客は準線形の効用 \(U(q, p; v) = qv - p\) が最大の選択肢 \((q_t, p_t) \in M_t \cup \{(0, 0)\}\) を選ぶ。同点のときは配分確率 \(q\) が大きいほうを選ぶとする。売り手は選ばれた選択肢を観測するが、\(v_t\) は観測しない。\(|M_t|\) をメニューの大きさと呼ぶ（2 節）。</p>
+    <div class="eq">\[ \mathrm{Reg}_F(T) = T\cdot R_F(p^*_F) - \mathbb E\Bigl[\textstyle\sum_{t \in [T]} p_t\Bigr], \qquad \mathrm{Reg}^{(m)}_{\mathcal F}(T) = \inf_{\text{大きさ } m \text{ 以下のメニューの方法}}\ \sup_{F \in \mathcal F}\ \mathrm{Reg}_F(T) \]</div>
+    <p>評価額の分布のクラスとして、すべての分布 \(\mathcal F_{\mathrm{all}}\)、仮想評価額 \(v - (1 - F(v))/f(v)\) が非減少な正則分布、ハザード率 \(f(v)/(1 - F(v))\) が非減少な MHR（monotone hazard rate）分布、\(R(p^*) - R(p) \ge \kappa(p - p^*)^2\) を満たす曲率 \(\kappa\) の分布を扱う。さらに Lipschitz バンディットの zooming 次元に似た<strong>区間次元</strong>を定義する。\(N_F(\Delta)\) を、\(\Delta\) 最適な価格（\(R(p) \ge R(p^*) - \Delta\)）全体の凸包を覆うのに要る長さ \(\Delta\) の区間の数とし、\(N_F(\Delta) \le C\Delta^{-d}\) がすべての \(\Delta \in (0, 1]\) で成り立つとき \(F\) は区間次元 \(d\) を持つという（Definition 1）。点質量なら \(d = 0\)、一様分布のような MHR 分布なら \(d = 1/2\)、収益が平らな等収益分布なら \(d = 1\) である（脚注 8）。</p>
+  </section>
+
+  <section id="menus">
+    <div class="kicker">提案の土台：メニューと区間クエリ</div>
+    <h2>2つの選択肢のメニューで、評価額が区間 \([a, b)\) に入るかどうかを、価格 \(a\) とほぼ同じ収益を得ながら調べられる</h2>
+    <p>鍵になるのは Lemma 3.1 である。台 \(p_1 &lt; \dots &lt; p_m\) と重み \(w_i\) を持つ価格の分布 \(P\) から、大きさ \(m\) のメニュー \(M = \{(\sum_{j \le i} w_j,\ \sum_{j \le i} w_j p_j) : i \in [m]\}\) を作る。すると評価額が \([p_i, p_{i+1})\) にある顧客は \(i\) 番目の選択肢を選び、\(p_1\) 未満の顧客は何も選ばない。このメニューは無作為な価格 \(p \sim P\) と同じ期待収益を得て、しかも隣り合う台の点の間の<strong>区間クエリ</strong>（\(v_t \in [p_i, p_{i+1})\) かどうか）と同じ以上の情報が得られる（3.1 節）。</p>
+    <p>価格を1つ出すことは<span class="A">閾値クエリ</span>（\(v_t \ge p\) かどうか）に、完全フィードバックは評価額そのものを返す値クエリにあたる。区間クエリはその中間で、閾値クエリの次に情報の少ないクエリの族である。区間 \([a, b)\) を調べながら推定した独占価格 \(r\) で収益を得るには、\(P = \gamma\delta_a + \gamma\delta_b + (1 - 2\gamma)\delta_r\) から作る大きさ3のメニューを使う。大きさ2のメニュー \((1 - \gamma)\delta_a + \gamma\delta_b\) でも区間 \([a, b)\) は調べられるが、収益を得られるのは端点の \(a\) か \(b\) だけになる。そのため<span class="B">大きさ2で済ませるには、すべてのクエリの端点の一方がほぼ最適な価格である</span>必要がある。論文ではこの \(\gamma\) を \(T^{-2}\) と無視できるほど小さくとる（3.3 節）。</p>
+    <div class="lab" id="lab">
+      <div class="ctrl">
+        <label><span class="row"><span>区間の左端 \(a\)</span><output id="av">0.40</output></span>
+          <input type="range" id="ar" min="0.05" max="0.85" step="0.01" value="0.40" aria-describedby="labnote"></label>
+        <label><span class="row"><span>区間の右端 \(b\)</span><output id="bv">0.70</output></span>
+          <input type="range" id="br" min="0.10" max="0.95" step="0.01" value="0.70" aria-describedby="labnote"></label>
+        <label><span class="row"><span>重み \(\gamma\)</span><output id="gv">0.10</output></span>
+          <input type="range" id="gr" min="0.01" max="0.45" step="0.01" value="0.10" aria-describedby="labnote"></label>
+        <label><span class="row"><span>顧客の評価額 \(v\)</span><output id="vv">0.55</output></span>
+          <input type="range" id="vr" min="0" max="1" step="0.01" value="0.55" aria-describedby="labnote"></label>
+        <div class="kv">
+          <span>選択肢1</span><output id="o1"></output>
+          <span>選択肢2</span><output id="o2"></output>
+          <span>顧客の選択</span><output id="oc" class="B"></output>
+          <span>期待収益（メニュー）</span><output id="orm" class="B"></output>
+          <span>期待収益（価格 a のみ）</span><output id="ora"></output>
+        </div>
+      </div>
+      <div>
+        <svg id="labsvg" viewBox="0 0 560 300" role="img" aria-label="評価額の軸を [0, a)、[a, b)、[b, 1] の3つに塗り分けた図。顧客の評価額 v がどの区間にあるかで選ぶ選択肢が決まり、売り手はそれを見て v が区間 [a, b) に入るかどうかを知る。下の段は各選択肢を選んだときの顧客の効用の直線。"></svg>
+        <p class="note" id="labnote">Lemma 3.1 の構成を \(P = (1 - \gamma)\delta_a + \gamma\delta_b\) にあてはめて解説者が計算した値。期待収益は評価額が \([0, 1]\) の一様分布（\(R(p) = p(1 - p)\)）の場合の例で、メニューの期待収益は \((1 - \gamma)R(a) + \gamma R(b)\) になる。</p>
+      </div>
+    </div>
+    <p class="src">図1　大きさ2のメニューは区間クエリになる（解説者による計算。スライダーで \(a, b, \gamma, v\) を変えられる）。</p>
+  </section>
+
+  <section id="method">
+    <div class="kicker">提案手法：アルゴリズム 2</div>
+    <h2>ほぼ最適な候補の価格の間だけを区間クエリで調べ、精度を半分ずつにしながら候補を絞り込む</h2>
+    <p>まず大きさ3のメニューで考えると、累積分布関数（CDF）全体を区間クエリで推定すればよい。結果が0か1の区間クエリの分散は区間の確率 \(D(I)\) 以下なので、経験 Bernstein 不等式を使うと \(D(I)\) を精度 \(\epsilon\) で推定するのに \(\tilde O(D(I)\epsilon^{-2} + \epsilon^{-1})\) 回で済む。\([0, 1)\) の上にセグメント木を作り、同じ深さの区間の確率の和が1になることを使うと、CDF を \(\tilde O(\epsilon^{-2})\) 回の区間クエリで推定でき、大きさ3のメニューで \(O(\sqrt T\log^3 T)\) の regret になる（Theorem 3.2）。閾値クエリでは CDF の推定に \(\tilde\Theta(\epsilon^{-3})\) 回かかる（Leme et al., 2023b）。</p>
+    <p>大きさ2のメニューで使う<span class="B">アルゴリズム 2</span> は、CDF 全体ではなく独占価格の近くだけを調べる。出発点は収益関数の片側 Lipschitz 性である（式 (1)）。</p>
+    <div class="eq">\[ R(p') - R(p) = (p' - p)\Pr\{v \ge p'\} - p\,\Pr\{p \le v &lt; p'\} \le p' - p \quad (p &lt; p') \]</div>
+    <p>ここから、2つの \(\Delta\) 最適な価格 \(p &lt; p'\) の間の確率は \(D([p, p')) \le (p' - p + \Delta)/p\) と小さい。そのためその間の区間クエリは分散が小さく、少ない回数で推定できる。アルゴリズム 2 は \(\Delta = 1/2, 1/4, 1/8, \dots\) の層を順に進む。各層の始めに、互いに \(\Delta\) 以上離れた \(4\Delta\) 最適な候補の集合 \(S_{2\Delta} = \{p_0 &lt; \dots &lt; p_N\}\) を持ち、次の3段階を行う（3.3 節）。</p>
+    <ul class="def">
+      <li><strong>推定</strong>：候補の上にセグメント木を作り、木のすべての区間の確率を経験 Bernstein で推定する。\(p_N\) より上の確率も推定する。</li>
+      <li><strong>細分</strong>：各候補 \(p_i\) について \(p_i\) と \(p_i + \Delta/2\) を新しい候補に入れ、\([p_i, p_i + \Delta/2)\) の確率を推定する。木の区間の推定値と合わせて、どの2つの候補の収益の差も精度 \(\Delta/4\) で推定する（式 (5)）。</li>
+      <li><strong>除去</strong>：推定収益が最良の候補より \(\Delta\) 以上低い候補を除く。残る候補は \(2\Delta\) 最適で、互いに \(\Delta/2\) 以上離れ、\([p^* - \Delta/2, p^*]\) に1つが入る。</li>
+    </ul>
+    <p>すべての区間クエリの左端が候補 \(p_i \in S_{2\Delta}\) なので、価格の分布 \((1 - \gamma)\delta_{p_i} + \gamma\delta_{p_j}\)（\(\gamma = T^{-2}\)）から作る大きさ2のメニューで調べられる。得られる収益は \((1 - \gamma)R(p_i) + \gamma R(p_j) \ge R(p^*) - 4\Delta - \gamma\) なので、層 \(\Delta\) の各回の regret は \(O(\Delta)\) である。収益を得るための専用の価格は要らない。層 \(\Delta\) で使う回数は \(\tilde O((p_N - p_0 + \Delta)/\Delta^2)\) で（Lemma 3.3）、regret は次で抑えられる（式 (4)）。</p>
+    <div class="eq">\[ \tilde O\Bigl(\sup_{\Delta = 2^{-k}} \min\Bigl\{T\Delta,\ \frac{\operatorname{diam}\{p : R(p) \ge R(p^*) - \Delta\}}{\Delta}\Bigr\}\Bigr) \]</div>
+    <p>最初に価格 \(1, 1/2, 1/4, \dots\) を順に出して \(p^*\) 以上の価格を見つける ScaleSearch を行い、以降はその範囲だけを調べる。これは \(R(p^*)\) が非常に小さい分布で余計な項が出るのを防ぐためで、\(O(\log^2 T)\) の regret しかかからない（脚注 9、付録 C.3）。</p>
+    <figure>
+      <svg class="fig" id="fig-layers" viewBox="0 0 900 330" role="img" aria-label="模式図。上の段は一様分布の収益曲線 R(p) = p(1 - p)。下の段は Δ = 1/2, 1/4, 1/8, 1/16, 1/32 の各層で残る候補の価格を点で示す。層が進むほど候補は独占価格 p* = 0.5 の近くに集まり、間隔も細かくなる。"></svg>
+      <figcaption>図2　アルゴリズム 2 の層ごとの候補の模式図（評価額が一様分布のときに、推定誤差を無視して解説者が計算した。候補は間隔 \(\Delta/2\) の格子のうち \(2\Delta\) 最適な点）。候補の範囲の幅は \(\sqrt\Delta\) 程度に縮み、各層の回数は \(\tilde O(\Delta^{-1.5})\) になる。これが MHR 分布で \(\tilde O(T^{1/3})\) になる理由である。</figcaption>
+    </figure>
+  </section>
+
+  <section id="theory">
+    <div class="kicker">理論保証</div>
+    <h2>大きさ2のメニューの上界は、無限のメニューでの下界と対数因子を除いて一致する</h2>
+    <p>Lemma 3.3 から、\(p_N - p_0 \le 1\) を使うと一般の分布で層ごとの回数が \(\tilde O(\Delta^{-2})\) になり、\(\tilde O(\sqrt T)\) の regret になる。MHR や曲率一定の分布では \(\Delta\) 最適な価格が \(p^*\) から \(O(\sqrt\Delta)\) 以内に集まるので、層ごとの回数が \(\tilde O(\Delta^{-1.5})\) になり、\(\tilde O(T^{1/3})\) になる（Theorem 3.4 の証明の概略）。分布ごとには、\(V_T(F) = \sup_{\Delta \in (0, 1]} \min\{T\Delta, N_F(\Delta)\}\) とおくと regret は \(O(V_T(F)\log^5 T)\) で、区間次元 \(d\) なら \(O(CT^{d/(d+1)}\log^5 T)\) である（Theorem 3.5）。</p>
+    <div class="tblwrap">
+      <table class="tbl left">
+        <thead><tr><th>評価額の分布</th><th>無限のメニュー（下界）</th><th>大きさ2のメニュー（上界）</th><th>価格を1つだけ</th></tr></thead>
+        <tbody>
+          <tr><td>一般</td><td>\(\Omega(\sqrt T)\)（Thm 4.1a）</td><td class="B">\(\tilde O(\sqrt T)\)（Thm 3.4a）</td><td class="A">\(\tilde\Theta(T^{2/3})\)（Kleinberg &amp; Leighton, 2003）</td></tr>
+          <tr><td>MHR</td><td>\(\Omega(T^{1/3})\)（Thm 4.1b）</td><td class="B">\(\tilde O(T^{1/3})\)（Thm 3.4b）</td><td class="A">\(\tilde\Theta(\sqrt T)\)</td></tr>
+          <tr><td>曲率一定</td><td>\(\Omega(T^{1/3})\)（Thm 4.1c）</td><td class="B">\(\tilde O(T^{1/3})\)（Thm 3.4c）</td><td class="A">\(\tilde O(T^{3/5})\)、\(\Omega(T^{3/5})\)（Lemma B.29）</td></tr>
+          <tr><td>区間次元 \(d \in (0, 1)\)</td><td>\(\Omega(T^{d/(d+1)})\)（Thm 4.1d）</td><td class="B">\(\tilde O(T^{d/(d+1)})\)（Thm 3.5）</td><td class="A">\(\tilde O(T^{(d+1)/(d+2)})\)、\(\Omega(T^{(d+1)/(d+2)})\)（Thm 4.6）</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表1　メニューの大きさごとの regret のオーダー（論文の Table 1 を転記。曲率一定の上界は \(O((\kappa^{-1/3}T^{1/3} + \log T)\log^4 T)\)、下界は \(\Omega(\kappa^{-1/3}T^{1/3})\)）。オレンジの列は価格を1つだけ出す場合で、すべてのクラスで多項式のオーダーで悪い。</p>
+    <p>無限のメニューの下界は完全フィードバックでも成り立つ。一般の分布の下界のための難しい分布は正則なので、メニューのもとでは正則分布も一般の分布と同じだけ難しい。価格を1つだけ出す場合は、正則分布の最適な regret が \(\tilde\Theta(\sqrt T)\) で、一般の分布より易しく MHR と同じである。この点が逆転している。動的価格では完全フィードバックでも \(o(\sqrt T)\) のオーダーが得られる。これはバンディット問題としては珍しく、Lipschitz バンディットの構造では区間次元が0でも完全フィードバックで \(\Omega(\sqrt T)\) かかる（4.1 節・4.5 節）。</p>
+    <p>クエリ計算量の版では、区間クエリは CDF の推定と独占価格の推定の両方で値クエリ（標本）と同じ \(\tilde O(\epsilon^{-2})\) の計算量を達成し、MHR と曲率一定の分布の独占価格では \(\tilde O(\epsilon^{-1.5})\) になる。閾値クエリでは一般の分布で \(\tilde\Theta(\epsilon^{-3})\)、MHR の独占価格で \(\tilde\Theta(\epsilon^{-2})\) かかる（Table 2）。</p>
+  </section>
+
+  <section id="lowerbound">
+    <div class="kicker">下界とその他の結果</div>
+    <h2>どの分布の近くにも、無限のメニューでもアルゴリズム 2 を大きく上回れない2つのおとりの分布がある</h2>
+    <p>特定の分布 \(F\) だけを見ると、常に \(p^*_F\) を出す方法の regret は0になるので、\(F\) 単独での下界は作れない。Lai–Robbins 型の下界（すべての分布で \(o(T)\) の regret を要求する）も、完全フィードバックでは探索がただなので成り立たない。そこで論文は局所ミニマックス型の下界を示す（4.2 節）。Theorem 4.2 では、\(R_F(p^*_F) &gt; 0\) を満たすどの \(F\) とどの \(T \ge 2\) についても、次を満たす分布 \(G_+, G_-\) がある。定数 \(c_1, c_2, c_3\) は \(R_F(p^*_F)\) だけで決まる。</p>
+    <ul class="def">
+      <li>(a) 無限のメニューを使うどの方法も、\(G_+\) か \(G_-\) のどちらかで \(c_1 V_T(F)\) 以上の regret になる。</li>
+      <li>(b) \(V_T(G_\pm) \le c_2 V_T(F)\) で、おとりの分布の難しさは \(F\) と同程度である。</li>
+      <li>(c) Hellinger 距離の2乗が \(H^2(F, G_\pm) \le c_3/V_T(F)^2\) で、区間次元が0でなければ \(T \to \infty\) で0に近づく（Corollary 4.3）。</li>
+    </ul>
+    <p>構成の要は、式 (1) が逆向きにもきついことである。離れた2つの \(\Delta\) 最適な価格の間には少なくとも \(\Delta N_F(\Delta)\) の確率がある。その区間の半分で密度を \(1 \pm \Theta(1/N_F(\Delta))\) 倍すると、どちらかの端が他方より \(\Delta\) だけ良くなる。これで \(\Theta(N_F(\Delta)/\Delta)\) 回では区別できない2つの分布ができる。さらに、収益の平らな部分が持ち上がって \(V_T\) が大きくなりすぎないよう、新しい独占価格の左で密度を下げ右で上げる補正を加える（4.3 節）。</p>
+    <p>ほかに2つの結果がある。1つ目は任意の時点で成り立つ下界である。スケールを \(\Delta_{k+1} = \Delta_k^q\) と超指数的に小さくしながら2点の構成を入れ子に重ねたフラクタル状の分布を作る。これにより区間次元 \(d \in (0, 1)\) について、無限のメニューでも無限に多くの \(T\) で \(\Omega(T^{d/(d+1)})\)、価格を1つだけ出す場合は \(\Omega(T^{(d+1)/(d+2)})\) の regret が確率1で生じることを示す（Theorem 4.6）。2つ目は評価額を適応的な敵対者が選ぶ設定への拡張である。大きさ3のメニューと重要度重みつきの推定量を使い、オンライン学習の方法を組み込む。Hedge なら最良の固定価格に対して \(O(\sqrt{T\log^3 T})\)、Fixed-Share なら \(S\) 回まで価格を切り替える列に対して \(O(\sqrt{ST\log^3 T})\) の regret になる（Theorem 5.3）。価格を1つだけ出す場合の最適値は \(\tilde\Theta(T^{2/3})\) である。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">価格最適化の研究の中での位置づけ</div>
+    <h2>未知の需要を学ぶ動的価格に、メニューという設計の自由度を持ち込み、2つの選択肢で十分なことを示した</h2>
+    <ul class="def">
+      <li><strong>解く問題と前提</strong>：1つの商品、在庫の制約なし、近視眼的な顧客が毎回1人ずつ来て、評価額は未知の分布から独立に引かれる（5 節では敵対的）。特徴量や文脈は使わない。売り手は確率的な配分と期待支払いの組からなるメニューを出せ、顧客がどの選択肢を選んだかを観測できるとする。</li>
+      <li><strong>先行研究との違い</strong>：価格を1つ出す動的価格の基本形は <a href="../kleinberg-leighton-2003/">Kleinberg &amp; Leighton (2003)</a> で、その後の研究はパラメトリックな需要や在庫の制約（<a href="../bwk/">Badanidiyuru et al., 2018</a> など）を加えてきた。ほぼすべてが1つの価格を出す設定である。最も近い Zuo (2026) は評価額が固定された1人の買い手を扱う。本論文は評価額が確率的に変わる動的価格でメニューを扱う。Lipschitz バンディットの適応的な離散化と zooming 次元（Kleinberg et al., 2019）に対応する概念として区間次元を定義する。一般の分布の最悪の場合の結果にも、適応的な離散化が必要になる点が新しい（6 節）。</li>
+      <li><strong>限界と今後の課題</strong>：敵対的な評価額で大きさ2のメニューが無限のメニューと同じ力を持つかは未解決で、著者らは次の課題に挙げている。1回に複数の異質な顧客が来る場合や、長く留まって将来の利得を戦略的に最適化する顧客への拡張も課題である（7 節）。（解説者の注）論文は理論の結果だけで、数値実験はない。確率的な配分 \(q\) を持つメニューは、品質の違う商品や抽選として解釈できると著者らは述べているが（脚注 3）、実際の販売の場でどう実装するかは扱っていない。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@misc{dai2026twochoices,
+  title         = {The Power of Two Choices in Dynamic Pricing: As Good As Full Feedback, Instance-Wise},
+  author        = {Dai, Yan and Lin, Tao and Slivkins, Aleksandrs},
+  year          = {2026},
+  eprint        = {2611.10345},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.GT}
+}</pre>
+    </div>
+    <p class="src">ページの式と数値は arXiv 版（2611.10345v1、2026 年 11 月 7 日）の PDF による。本文の 1〜7 節を通読し、付録の証明は読んでいない。掲載誌・会議は確認できていない。論文の図は使わず、図は解説者が描いた模式図と式からの計算だけにした。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+var NS = 'http://www.w3.org/2000/svg';
+function mk(tag, attrs, parent, text) {
+  var e = document.createElementNS(NS, tag);
+  for (var k in attrs) e.setAttribute(k, attrs[k]);
+  if (text != null) e.textContent = text;
+  if (parent) parent.appendChild(e);
+  return e;
+}
+
+// ---------- figure 1: a size-2 menu implements the interval query [a, b) ----------
+(function () {
+  var ar = document.getElementById('ar'), br = document.getElementById('br'), gr = document.getElementById('gr'), vr = document.getElementById('vr');
+  var svg = document.getElementById('labsvg');
+  var X0 = 40, X1 = 520;
+  function X(v) { return X0 + v * (X1 - X0); }
+  function R(p) { return p * (1 - p); }
+  function draw() {
+    var a = +ar.value, b = +br.value, g = +gr.value, v = +vr.value;
+    if (b <= a + 0.02) { b = Math.min(0.95, a + 0.03); br.value = b; }
+    if (a >= b - 0.02) { a = Math.max(0.05, b - 0.03); ar.value = a; }
+    document.getElementById('av').textContent = a.toFixed(2);
+    document.getElementById('bv').textContent = b.toFixed(2);
+    document.getElementById('gv').textContent = g.toFixed(2);
+    document.getElementById('vv').textContent = v.toFixed(2);
+    var q1 = 1 - g, p1 = (1 - g) * a, q2 = 1, p2 = (1 - g) * a + g * b;
+    var U1 = q1 * v - p1, U2 = q2 * v - p2;
+    var ch = 0;
+    if (U2 >= 0 && U2 >= U1) ch = 2; else if (U1 >= 0) ch = 1;
+    document.getElementById('o1').textContent = '(' + q1.toFixed(2) + ', ' + p1.toFixed(3) + ')';
+    document.getElementById('o2').textContent = '(' + q2.toFixed(2) + ', ' + p2.toFixed(3) + ')';
+    document.getElementById('oc').textContent = ch === 0 ? '何もしない' : ch === 1 ? '選択肢1' : '選択肢2';
+    document.getElementById('orm').textContent = ((1 - g) * R(a) + g * R(b)).toFixed(4);
+    document.getElementById('ora').textContent = R(a).toFixed(4);
+
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+    mk('text', { x: X0, y: 24, 'font-size': 14, 'font-weight': 700, fill: '#16202E' }, svg, '評価額 v の軸と、選ばれる選択肢');
+    var y = 56, h = 34;
+    mk('rect', { x: X(0), y: y, width: X(a) - X(0), height: h, fill: '#F2F4F7', stroke: '#CBD2DC' }, svg);
+    mk('rect', { x: X(a), y: y, width: X(b) - X(a), height: h, fill: '#E7EEFC', stroke: '#1D4ED8' }, svg);
+    mk('rect', { x: X(b), y: y, width: X(1) - X(b), height: h, fill: '#C7D7FB', stroke: '#1D4ED8' }, svg);
+    if (X(a) - X(0) > 60) mk('text', { x: (X(0) + X(a)) / 2, y: y + 22, 'font-size': 12, fill: '#5B6676', 'text-anchor': 'middle' }, svg, '何もしない');
+    if (X(b) - X(a) > 50) mk('text', { x: (X(a) + X(b)) / 2, y: y + 22, 'font-size': 12, 'font-weight': 700, fill: '#1D4ED8', 'text-anchor': 'middle' }, svg, '選択肢1');
+    if (X(1) - X(b) > 50) mk('text', { x: (X(b) + X(1)) / 2, y: y + 22, 'font-size': 12, 'font-weight': 700, fill: '#1D4ED8', 'text-anchor': 'middle' }, svg, '選択肢2');
+    [[0, '0'], [a, 'a'], [b, 'b'], [1, '1']].forEach(function (t) {
+      mk('line', { x1: X(t[0]), y1: y + h, x2: X(t[0]), y2: y + h + 6, stroke: '#16202E' }, svg);
+      mk('text', { x: X(t[0]), y: y + h + 20, 'font-size': 12, fill: '#16202E', 'text-anchor': 'middle' }, svg, t[1]);
+    });
+    mk('line', { x1: X(v), y1: y - 10, x2: X(v), y2: y + h + 2, stroke: '#C2410C', 'stroke-width': 2.4 }, svg);
+    mk('circle', { cx: X(v), cy: y - 10, r: 5, fill: '#C2410C' }, svg);
+    mk('text', { x: Math.min(X1 - 20, Math.max(X0 + 20, X(v))), y: y - 18, 'font-size': 12, 'font-weight': 700, fill: '#C2410C', 'text-anchor': 'middle' }, svg, 'v');
+
+    // utility lines
+    var yb = 290, ys = 150;
+    function Y(u) { return yb - (u + 0.5) / 1.5 * (yb - ys); }
+    var cp = mk('clipPath', { id: 'uclip' }, mk('defs', {}, svg));
+    mk('rect', { x: X0 - 2, y: ys - 4, width: X1 - X0 + 30, height: yb - ys + 6 }, cp);
+    mk('text', { x: X0, y: 136, 'font-size': 13, 'font-weight': 700, fill: '#16202E' }, svg, '効用 qv − p（太線が最大、何もしないと0）');
+    mk('line', { x1: X0, y1: Y(0), x2: X1, y2: Y(0), stroke: '#5B6676', 'stroke-width': 1, 'stroke-dasharray': '4 3' }, svg);
+    mk('text', { x: X1 + 4, y: Y(0) + 4, 'font-size': 11, fill: '#5B6676' }, svg, '0');
+    function line(q, p, col, w) {
+      var pts = [];
+      for (var i = 0; i <= 50; i++) { var x = i / 50; pts.push(X(x).toFixed(1) + ',' + Y(q * x - p).toFixed(1)); }
+      mk('polyline', { points: pts.join(' '), fill: 'none', stroke: col, 'stroke-width': w, 'clip-path': 'url(#uclip)' }, svg);
+    }
+    line(q1, p1, '#93B4F5', 2);
+    line(q2, p2, '#1D4ED8', 2);
+    var env = [];
+    for (var i = 0; i <= 100; i++) { var x = i / 100; env.push(X(x).toFixed(1) + ',' + Y(Math.max(0, q1 * x - p1, q2 * x - p2)).toFixed(1)); }
+    mk('polyline', { points: env.join(' '), fill: 'none', stroke: '#16202E', 'stroke-width': 3.2, 'stroke-opacity': 0.55 }, svg);
+    mk('text', { x: X1 - 4, y: Y(q2 - p2) - 8, 'font-size': 11, fill: '#1D4ED8', 'text-anchor': 'end' }, svg, '選択肢2');
+    mk('text', { x: X1 - 4, y: Y(q1 - p1) + 16, 'font-size': 11, fill: '#5B7FD6', 'text-anchor': 'end' }, svg, '選択肢1');
+  }
+  [ar, br, gr, vr].forEach(function (s) { s.addEventListener('input', draw); });
+  draw();
+})();
+
+// ---------- figure 2: candidate prices per layer of Algorithm 2 (Uniform[0,1], estimation error ignored) ----------
+(function () {
+  var svg = document.getElementById('fig-layers');
+  var X0 = 120, X1 = 820;
+  function X(p) { return X0 + p * (X1 - X0); }
+  function R(p) { return p * (1 - p); }
+  mk('text', { x: 20, y: 28, 'font-size': 14, 'font-weight': 700, fill: '#16202E' }, svg, '収益 R(p) = p(1 − p)');
+  var yb = 110, yt = 40;
+  var pts = [];
+  for (var i = 0; i <= 100; i++) { var p = i / 100; pts.push(X(p).toFixed(1) + ',' + (yb - R(p) / 0.25 * (yb - yt)).toFixed(1)); }
+  mk('line', { x1: X0, y1: yb, x2: X1, y2: yb, stroke: '#16202E', 'stroke-width': 1.2 }, svg);
+  mk('polyline', { points: pts.join(' '), fill: 'none', stroke: '#16202E', 'stroke-width': 2.2 }, svg);
+  mk('line', { x1: X(0.5), y1: yt - 4, x2: X(0.5), y2: 300, stroke: '#1D4ED8', 'stroke-width': 1.2, 'stroke-dasharray': '4 4' }, svg);
+  mk('text', { x: X(0.5) + 8, y: yt - 10, 'font-size': 12.5, fill: '#1D4ED8', 'font-weight': 700 }, svg, 'p* = 0.5');
+  var rows = [0.5, 0.25, 0.125, 0.0625, 0.03125];
+  rows.forEach(function (D, k) {
+    var y = 140 + k * 34;
+    mk('text', { x: 20, y: y + 4, 'font-size': 12.5, fill: '#16202E' }, svg, 'Δ = 1/' + Math.round(1 / D));
+    mk('line', { x1: X0, y1: y, x2: X1, y2: y, stroke: '#E5E9F0' }, svg);
+    var step = D / 2, kept = [];
+    for (var p = 0; p <= 1 + 1e-9; p += step) if (R(0.5) - R(p) <= 2 * D + 1e-12) kept.push(p);
+    kept.forEach(function (p) { mk('circle', { cx: X(p), cy: y, r: 4.2, fill: '#1D4ED8' }, svg); });
+    mk('text', { x: X1 + 16, y: y + 4, 'font-size': 12, fill: '#5B6676' }, svg, kept.length + ' 個');
+  });
+  mk('text', { x: 20, y: 316, 'font-size': 12, fill: '#5B6676' }, svg, '価格 p（0 から 1）');
+  mk('text', { x: 880, y: 316, 'font-size': 12, fill: '#5B6676', 'text-anchor': 'end' }, svg, '模式図（解説者の計算）');
+})();
+
+if (window.renderMathInElement) renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

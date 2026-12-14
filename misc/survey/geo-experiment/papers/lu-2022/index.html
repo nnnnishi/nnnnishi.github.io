@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lu ら（2022）：合成コントロール設計を位相同期問題として固有ベクトルとべき乗法で解く（論文解説）</title>
+<meta name="description" content="Synthetic Principal Component Design: Fast Covariate Balancing with Synthetic Controls（NeurIPS 2022 Workshop CML4Impact）の非公式の解説。処置単位と重みを同時に選ぶ合成コントロール設計を位相同期問題に帰着し、固有ベクトルの初期化と一般化べき乗法で解く SPCD と、その大域最適性の保証、喫煙データ・失業率データでの RMSE の比較を紹介する。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = random design / one-unit synthetic control baseline; --b (blue) = SPCD design
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+@media (max-width: 760px) { .notice a { white-space: normal; } }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+html[data-lang="en"] .lead { line-height: 1.45; letter-spacing: -0.005em; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-en); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+html[data-lang="ja"] .tb { font-family: var(--font-ja); }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.5rem/1.15 var(--font-en); letter-spacing: -0.02em; }
+html[data-lang="ja"] .points .k { font-family: var(--font-ja); font-size: 1.3rem; letter-spacing: 0; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+html[data-lang="ja"] .kicker { letter-spacing: 0.08em; }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 30ch; }
+html[data-lang="en"] h2 { line-height: 1.2; letter-spacing: -0.018em; }
+html[data-lang="ja"] h2 { max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.75rem; }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- interactive figure (optional; markup in the example page) ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: minmax(14rem, 18rem) 1fr; gap: 1.6rem; background: var(--paper); }
+.ctrl { display: flex; flex-direction: column; gap: 1.1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl .mix { height: 10px; border-radius: 999px; overflow: hidden; display: flex; background: var(--a); }
+.ctrl .mix i { display: block; background: var(--b); height: 100%; }
+.ctrl .legend { display: flex; justify-content: space-between; font-size: 0.82rem; color: var(--muted); }
+.grid { display: grid; grid-template-columns: auto 1fr 1fr; gap: 0.5rem 0.75rem; align-items: stretch; font-size: 0.92rem; }
+.grid .h { font-weight: 600; color: var(--muted); font-size: 0.82rem; align-self: end; }
+.cell { border: 1px solid var(--hair); border-radius: 10px; padding: 0.65rem 0.75rem; display: flex; flex-direction: column; gap: 0.4rem; }
+.cell .bar { height: 8px; background: var(--panel); border-radius: 999px; overflow: hidden; display: flex; }
+.cell .bar i { display: block; height: 100%; }
+.cell .bar i.fa { background: var(--a); } .cell .bar i.fb { background: var(--b); }
+.cell .nums { display: flex; justify-content: space-between; font: 500 0.85rem var(--font-mono); gap: 0.5rem; }
+.cell.bad { border-color: var(--a); background: var(--a-soft); }
+.rowlab { display: flex; flex-direction: column; justify-content: center; font-weight: 600; font-size: 0.88rem; line-height: 1.35; }
+.rowlab small { font-weight: 400; color: var(--muted); }
+.note { font-size: 0.88rem; color: var(--muted); grid-column: 1 / -1; line-height: 1.6; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+.points .k .katex { font-size: 1.1em; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  .lab { grid-template-columns: 1fr; padding: 1rem; }
+  .cell .nums { flex-direction: column; gap: 0; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.4rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { max-width: var(--prose); overflow-x: auto; }
+</style>
+
+
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。読んだのは arXiv の v1（2022年11月、本文と付録）で、NeurIPS 2022 のワークショップ（CML4Impact）で発表されたものです。正確な内容は論文本文を確認してください。<a href="../../">← エリアA/Bテスト（地域単位の実験）の設計と分析 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">NeurIPS 2022 Workshop (CML4Impact) · 2022</div>
+  <h1>Synthetic Principal Component Design: Fast Covariate Balancing with Synthetic Controls</h1>
+  <p class="subtitle">合成主成分設計：合成コントロールによる共変量の釣り合わせを速く解く</p>
+
+  <ul class="authors">
+    <li><b>Yiping Lu</b><span>Stanford University</span></li>
+    <li><b>Jiajin Li</b><span>Stanford University</span></li>
+    <li><b>Lexing Ying</b><span>Stanford University</span></li>
+    <li><b>Jose Blanchet</b><span>Stanford University</span></li>
+  </ul>
+
+  <p class="lead">処置前のパネルデータから、処置する単位と対照の単位、それぞれの重みを同時に選ぶ合成コントロール型の実験設計は、<span class="A">組合せ最適化になり NP 困難で、汎用の解き方では大域最適が保証されない</span>。論文は、処置数の制約を外して符号つきの重みに置き換えると、この問題が位相同期問題と同じ形になることを示し、<span class="B">最小固有ベクトルの符号で初期値を作り、一般化べき乗法で符号を更新する</span>アルゴリズム SPCD を提案する。線形因子モデルのもとで大域最適への収束を示し、カリフォルニアの喫煙データでランダムな設計より RMSE を大きく下げる。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://arxiv.org/abs/2211.15241">論文（arXiv）</a>
+    <a class="btn" href="https://openreview.net/forum?id=D7FQvsFAENI">OpenReview（ワークショップ）</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。処置単位と対照と重みを同時に選ぶ設計問題、符号つきの重みへの置き換え、固有ベクトルによる初期化と一般化べき乗法での符号の更新、喫煙データでの RMSE の比較、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">位相同期と同じ形</span><span class="d">重みと割当を符号つきの重み \(W_i = w_i D_i\) にまとめると、設計問題は \(\{-1, 1\}^N\) 上の二次形式の最大化（位相同期問題）と同じになる。</span></li>
+    <li><span class="k">固有ベクトル＋べき乗法</span><span class="d">最小固有ベクトルの符号を初期値に、行列を掛けて符号をとる反復で割当を改善する。線形因子モデルなどの仮定のもとで大域最適に収束する。</span></li>
+    <li><span class="k">RMSE 1.14 と 4.32</span><span class="d">喫煙データ（38州、処置前15年）で、SPCD の RMSE は 1.14、ランダムな設計は 4.32、1州を処置する合成コントロールは 11.65。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>処置する単位を選ぶ合成コントロール設計は、計算が難しい</h2>
+    <p>処置できる単位が少ない実験では、処置前のデータを使って処置群と対照群の釣り合いをとる設計が役立つ。<a href="../doudchenko-2021/">Doudchenko ら（2021）</a>と <a href="../abadie-zhao-2021/">Abadie と Zhao（2021）</a>は、合成コントロールの考え方で処置する単位と重みを選ぶ設計を提案した。しかし Doudchenko らはこの問題が NP 困難であることを示し、Abadie と Zhao は二次制約つき二次計画に緩和したが、半正定値緩和などの汎用の解き方では大域最適に達する保証がない。</p>
+    <p>論文は、この設計問題を速く、しかも一定の条件のもとで大域最適が保証される形で解くことを目指す。</p>
+  </section>
+
+  <section id="method">
+    <div class="kicker">手法</div>
+    <h2>符号つきの重みに置き換え、位相同期問題として解く</h2>
+    <p>\(N\) 単位の処置前 \(T\) 期の結果を \(Y \in \mathbb{R}^{N \times T}\) とし、割当 \(D_i \in \{-1, 1\}\)（1 が処置）と重み \(w_i \ge 0\) を選ぶ。Doudchenko ら（2021）の設計問題は、処置群の加重平均と対照群の加重平均の処置前の差と、重みの集中への罰則の和を最小にする。</p>
+    <div class="eq">\[ \min_{\{D_i, w_i\}} \ \frac{1}{T}\sum_{t=1}^{T}\Bigl(\sum_{i: D_i = 1} w_i Y_{it} - \sum_{i: D_i = -1} w_i Y_{it}\Bigr)^2 + \sigma \sum_{i} w_i^2, \qquad \sum_{i: D_i = 1} w_i = \sum_{i: D_i = -1} w_i = 1 \]</div>
+    <p>処置する単位の数 \(K\) を固定する制約は外す（Abadie と Zhao の実験でこの制約が重要でなかったことを理由に挙げる）。\(W_i = w_i D_i\) と置くと、\(D_i = \mathrm{sgn}(W_i)\)、\(w_i = |W_i|\) で、問題は次の形になる。</p>
+    <div class="eq">\[ \min_{W \in \mathbb{R}^N,\ \mathbf{1}'W = 0,\ \|W\|_1 = 1} \ W'(YY' + \sigma I)W \]</div>
+    <ul class="def">
+      <li><strong>定理1</strong>：制約 \(\mathbf{1}'W = 0\) を罰則 \(\lambda(\mathbf{1}'W)^2\) に置き換えても、\(\lambda\) が十分大きければ最適解の符号（つまり割当）は変わらない。符号が決まれば、重みは凸計画で求まる。</li>
+      <li><strong>定理2</strong>：\(\|x\|_1 = 1\) のもとでの \(\|Ax\|^2\) の最小化の解の符号は、\(\max_{y \in \{-1, 1\}^N} y'(A'A)^{-1}y\) の解と一致する。これは位相同期問題（Singer 2011）と同じ形で、解は \(\ell_1\) 主成分とも解釈できる。</li>
+    </ul>
+    <p>アルゴリズム（SPCD）は、\(M = YY' + \alpha I + \lambda \mathbf{1}\mathbf{1}'\) の最小固有ベクトル \(v\) の符号 \(y_0 = \mathrm{sgn}(v)\) を初期値とし、一般化べき乗法で更新する。正規化版（NormSPCD）は \(d = \sqrt{\mathrm{diag}(M^{-1})}\) で各成分を割ってから掛ける。</p>
+    <div class="eq">\[ y_{t+1} = \mathrm{sgn}\Bigl[\bigl(M^{-1} + \beta I\bigr) y_t\Bigr] \qquad\text{（NormSPCD では } y_t \text{ を } y_t / d \text{ に）} \]</div>
+    <p>収束した \(y\) のうち少ない方の側を処置群にし、重みを凸計画で求め、処置後の加重平均の差で効果を推定する。理論（定理3、非形式的な記述）では、線形因子モデルと、共変量の釣り合いを完全にとる割当と重み（\(\varepsilon \le |w_i| \le 1\)）がただ1つ存在するという実現可能性の仮定のもとで、雑音が小さく \(T \ge \mathrm{poly}(N, 1/\varepsilon)\) なら、\(\varepsilon\) が一定の値より大きいとき SPCD が、\(\varepsilon &gt; 0\) なら NormSPCD が線形の速さで大域最適に収束する。著者は、組合せ最適化に基づく実験設計で大域最適の保証をもつ初めての方法だとする。</p>
+    <p>数値実験では、凸計画を解く代わりに \(w = 2M^{-1}y^*/\|M^{-1}y^*\|_1\) で重みを近似する簡略版を使う。</p>
+  </section>
+
+  <section id="experiments">
+    <div class="kicker">実験</div>
+    <h2>喫煙データと失業率データで、ランダムな設計より RMSE が大きく下がる</h2>
+    <p>比較の相手は、1単位をランダムに選んで処置し合成コントロールで推定する方法（SC）と、各単位を確率1/2で処置にするランダムな設計である。カリフォルニアを除く38州の1970〜2000年の1人あたりタバコ販売量（Abadie ら（2010）のデータ）では最初の \(T\) 年で設計し、残りの \(31 - T\) 年で評価する。米国労働統計局の50州40か月の失業率では、20州をランダムに選んで \(T\) か月で設計し、続く5か月で評価する（50回）。以下は ATT の推定の RMSE（表1）。</p>
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead><tr><th>データ</th><th>\(T\)</th><th>SC</th><th class="A">ランダム</th><th class="B">SPCD</th></tr></thead>
+        <tbody>
+          <tr><td>喫煙</td><td>15</td><td>11.65</td><td class="A">4.32 ± 0.21</td><td class="B">1.14</td></tr>
+          <tr><td>喫煙</td><td>25</td><td>7.89</td><td class="A">3.13 ± 0.19</td><td class="B">0.98</td></tr>
+          <tr><td>失業率（×10³）</td><td>5</td><td>14.5</td><td class="A">7.5</td><td class="B">0.9</td></tr>
+          <tr><td>失業率（×10³）</td><td>10</td><td>11.6</td><td class="A">5.6</td><td class="B">0.6</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <ul class="def">
+      <li>ランダムな設計は10回のシミュレーションで、± は95%信頼区間の幅である。</li>
+      <li>喫煙データでは、50万回の再ランダム化よりもよいと図で示す。選ばれた対照の州の組は処置前の長さ \(T\) を変えても安定していると述べる。</li>
+      <li>合成データ（\(N = 10\)、評価期間 \(S = 10\)、因子の次元 \(L \in \{8, 20\}\)、\(T \in \{9, 20\}\)、ランダムな因子・時間とともに変わる因子・AR(1) の因子、各100回）でも、SPCD は SC より真の効果1の近くに推定が集まると図で示す（数値の表はない）。</li>
+    </ul>
+  </section>
+
+  <section id="position">
+    <div class="kicker">エリアA/Bテスト（地域単位の実験）の研究の中での位置づけ</div>
+    <h2>合成コントロール設計を、大規模な候補にも使える速さで解く</h2>
+    <ul class="def">
+      <li><strong>直接の先行研究</strong>：<a href="../doudchenko-2021/">Doudchenko ら（2021）</a>の混合整数計画と、<a href="../abadie-zhao-2021/">Abadie と Zhao（2021）</a>の二次制約つき二次計画への緩和を受け、処置数の制約を外したうえで固有ベクトルとべき乗法で解く。</li>
+      <li><strong>ジオ実験への示唆</strong>：多数の候補地域から処置する地域を選ぶとき、混合整数計画を解く代わりに行列の固有ベクトルと反復で割当を出せる。ただし処置する地域の数を指定できず、結果として少ない側の群を処置にする点、理論は実現可能性の強い仮定に依存する点に注意が要る。</li>
+      <li><strong>共変量の釣り合わせの研究</strong>：再ランダム化（<a href="../morgan-rubin-2012/">Morgan と Rubin（2012）</a>）、最適化で割り当てる立場（<a href="../kasy-2016/">Kasy（2016）</a>、<a href="../kallus-2018/">Kallus（2018）</a>）、Gram-Schmidt walk（<a href="../harshaw-2024/">Harshaw ら</a>）を関連研究として引く。</li>
+      <li><strong>その後</strong>：実験設計を最適化の観点で整理した <a href="../zhao-2024/">Zhao（2024）</a>が、合成コントロール設計の計算を速くする研究としてこの論文を引く。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@inproceedings{lu2022synthetic,
+  title     = {Synthetic Principal Component Design: Fast Covariate Balancing with Synthetic Controls},
+  author    = {Lu, Yiping and Li, Jiajin and Ying, Lexing and Blanchet, Jose},
+  booktitle = {NeurIPS 2022 Workshop on Causal Machine Learning for Real-World Impact (CML4Impact)},
+  year      = {2022},
+  url       = {https://arxiv.org/abs/2211.15241}
+}</pre>
+    </div>
+    <p class="src">ページの記述は arXiv:2211.15241v1（2022年11月28日、v2 以降は見つからなかった）の本文と付録による。PDF の各ページには「Working Paper. Do not distribute. (2021)」とある。ワークショップでの発表は mlanthology と OpenReview の記載で確かめたが、ワークショップ版の PDF 自体は読んでいない。定理3の条件の数式（SPCD が収束する \(\varepsilon\) のしきい値）は抽出したテキストで読み取れなかったので書いていない。論文の図は使っていない。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

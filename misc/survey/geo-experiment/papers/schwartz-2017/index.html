@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Schwartz・Bradlow・Fader（2017）：多腕バンディット実験によるディスプレイ広告での顧客獲得（論文解説）</title>
+<meta name="description" content="Customer Acquisition via Display Advertising Using Multi-Armed Bandit Experiments（Marketing Science, 2017）の非公式の解説。広告の属性とサイトごとの違いを表す階層ロジットモデルと Thompson sampling による週ごとの配信の割当、大手金融サービス企業のキャンペーンでのフィールド実験（顧客獲得率 +8%）と反実仮想のシミュレーションを紹介する。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = balanced (equal) allocation; --b (blue) = Thompson sampling with the hierarchical GLM (TS-HGLM)
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+@media (max-width: 760px) { .notice a { white-space: normal; } }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+html[data-lang="en"] .lead { line-height: 1.45; letter-spacing: -0.005em; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-en); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+html[data-lang="ja"] .tb { font-family: var(--font-ja); }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.5rem/1.15 var(--font-en); letter-spacing: -0.02em; }
+html[data-lang="ja"] .points .k { font-family: var(--font-ja); font-size: 1.3rem; letter-spacing: 0; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+html[data-lang="ja"] .kicker { letter-spacing: 0.08em; }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 30ch; }
+html[data-lang="en"] h2 { line-height: 1.2; letter-spacing: -0.018em; }
+html[data-lang="ja"] h2 { max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.75rem; }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- interactive figure (optional; markup in the example page) ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: minmax(14rem, 18rem) 1fr; gap: 1.6rem; background: var(--paper); }
+.ctrl { display: flex; flex-direction: column; gap: 1.1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl .mix { height: 10px; border-radius: 999px; overflow: hidden; display: flex; background: var(--a); }
+.ctrl .mix i { display: block; background: var(--b); height: 100%; }
+.ctrl .legend { display: flex; justify-content: space-between; font-size: 0.82rem; color: var(--muted); }
+.grid { display: grid; grid-template-columns: auto 1fr 1fr; gap: 0.5rem 0.75rem; align-items: stretch; font-size: 0.92rem; }
+.grid .h { font-weight: 600; color: var(--muted); font-size: 0.82rem; align-self: end; }
+.cell { border: 1px solid var(--hair); border-radius: 10px; padding: 0.65rem 0.75rem; display: flex; flex-direction: column; gap: 0.4rem; }
+.cell .bar { height: 8px; background: var(--panel); border-radius: 999px; overflow: hidden; display: flex; }
+.cell .bar i { display: block; height: 100%; }
+.cell .bar i.fa { background: var(--a); } .cell .bar i.fb { background: var(--b); }
+.cell .nums { display: flex; justify-content: space-between; font: 500 0.85rem var(--font-mono); gap: 0.5rem; }
+.cell.bad { border-color: var(--a); background: var(--a-soft); }
+.rowlab { display: flex; flex-direction: column; justify-content: center; font-weight: 600; font-size: 0.88rem; line-height: 1.35; }
+.rowlab small { font-weight: 400; color: var(--muted); }
+.note { font-size: 0.88rem; color: var(--muted); grid-column: 1 / -1; line-height: 1.6; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+.points .k .katex { font-size: 1.1em; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  .lab { grid-template-columns: 1fr; padding: 1rem; }
+  .cell .nums { flex-direction: column; gap: 0; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.4rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { max-width: var(--prose); overflow-x: auto; }
+</style>
+
+
+</head>
+
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。読んだのは Penn ScholarlyCommons に置かれた著者原稿（2016年3月29日付、Marketing Science 掲載決定時の版）で、掲載版と細部が違うかもしれません。PDF を直接取得できず、ウェブ取得ツールで抽出した本文を通して読んだため、付録や一部の表は読めていません。正確な内容は論文本文を確認してください。<a href="../../">← エリアA/Bテスト（地域単位の実験）の設計と分析 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">Marketing Science · 2017</div>
+  <h1>Customer Acquisition via Display Advertising Using Multi-Armed Bandit Experiments</h1>
+  <p class="subtitle">多腕バンディット実験によるディスプレイ広告での顧客獲得</p>
+
+  <ul class="authors">
+    <li><b>Eric M. Schwartz</b><span>University of Michigan, Ross School of Business</span></li>
+    <li><b>Eric T. Bradlow</b><span>The Wharton School, University of Pennsylvania</span></li>
+    <li><b>Peter S. Fader</b><span>The Wharton School, University of Pennsylvania</span></li>
+  </ul>
+
+  <p class="lead">どの広告をどのサイトに出すかを決める実験では、<span class="A">均等に配信するテストは、劣る広告にも最後まで同じだけ表示を割く</span>。論文は、広告の属性とサイトごとの違いを階層ロジットモデルで表し、その事後分布にもとづく <span class="B">Thompson sampling で週ごとに配信を割り当て直す</span>方法を、大手金融サービス企業の実際のキャンペーンで試す。顧客獲得率は均等な配信より 8% 高くなった。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://doi.org/10.1287/mksc.2016.1023">論文（INFORMS）</a>
+    <a class="btn" href="https://repository.upenn.edu/handle/20.500.14332/48003">著者原稿（Penn）</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。広告とサイトの組合せ、サイトごとの係数を部分的にプールする階層モデル、Thompson sampling による配信の更新、フィールド実験の結果、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">12 広告 × 59 サイト</span><span class="d">4つのコンセプトと3つの大きさを組み合わせた 12 のバナー広告を、59 のサイトに 62 日間配信する実際のキャンペーンで実験する。</span></li>
+    <li><span class="k">顧客獲得率 +8%</span><span class="d">表示の 80% を提案の方策、20% を均等な配信に無作為に割り当て、獲得率は 8% 高かった。対照の約 3,000 人に加えて約 240 人を獲得した計算になる。</span></li>
+    <li><span class="k">クリックでは最大 12% 悪化</span><span class="d">反実仮想のシミュレーションでは、獲得ではなくクリック率を最適化すると、獲得率が最大で 12% 下がる。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>広告の実験は、学ぶ間も表示を使い、成果を失っている</h2>
+    <p>ディスプレイ広告の効果を比べる標準的な方法は、広告ごとに表示を均等に割り当てて一定期間テストし、そのあと良かった広告に切り替える「学んでから稼ぐ」やり方である。テストの間は劣る広告にも同じだけ表示を使うので、その分の顧客獲得を失う。多腕バンディットは「学びながら稼ぐ」方法で、データが集まるにつれて良さそうな広告に表示を移す。ただし実際の広告配信には、広告とサイトの組合せが多く、組合せごとのコンバージョンがまれでデータが薄い、配信の割当を変えられるのは週ごとなど一括（バッチ）でしかない、という難しさがある。論文はこれらに合わせた方策を作り、実地の実験で効果を測る。</p>
+  </section>
+
+  <section id="method">
+    <div class="kicker">手法</div>
+    <h2>属性にもとづく階層ロジットモデルの事後分布から、サイトごとに広告の配信割合を決める</h2>
+    <ul class="def">
+      <li><strong>モデル（HGLM）</strong>：期間 \(t\) にサイト \(j\) で広告 \(k\) が得たコンバージョン数を \(y_{jkt} \sim \mathrm{Binomial}(m_{jkt}, \mu_{jk})\) とし、獲得率をロジット \(\mu_{jk} = 1/\{1 + \exp(-x_k'\beta_j)\}\) で表す。\(x_k\) は広告の属性（コンセプトと大きさ）、\(\beta_j\) はサイトごとの係数で、\(\beta_j \sim \mathcal{N}(\bar\beta, \Sigma)\) とする。データの少ないサイトの係数は全体の平均に引き寄せられる（部分的なプーリング）。同じ広告でもサイトによって効き方が違うことを許しつつ、組合せごとのデータの薄さを補う。</li>
+      <li><strong>配信の割当（Thompson sampling）</strong>：次の期間にサイト \(j\) で広告 \(k\) に割り当てる割合を、広告 \(k\) がそのサイトで最も獲得率が高い事後確率 \(w_{jk,t+1} = \Pr(\mu_{jk} = \max_{k'} \mu_{jk'} \mid D_t)\) にする（randomized probability matching）。事後分布からの抽出で最良になった割合として近似する。</li>
+      <li><strong>バッチ更新</strong>：割当は約1週間ごとに更新し、62 日間で 10 期間になる。最適化するのはクリックではなくコンバージョン（普通預金の口座の申込み）である。</li>
+    </ul>
+    <svg class="fig" viewBox="0 0 640 170" role="img" aria-label="模式図。毎週、データを集め、階層モデルを推定し、各サイトで各広告が最良である事後確率を計算し、その割合で次の週の表示を割り当てる。">
+      <rect x="10" y="50" width="130" height="60" rx="10" fill="#F2F4F7"/>
+      <rect x="170" y="50" width="130" height="60" rx="10" fill="#F2F4F7"/>
+      <rect x="330" y="50" width="140" height="60" rx="10" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="2"/>
+      <rect x="500" y="50" width="130" height="60" rx="10" fill="#F2F4F7"/>
+      <text x="75" y="76" font-size="14" text-anchor="middle" fill="#16202E">1週間の表示と</text>
+      <text x="75" y="96" font-size="14" text-anchor="middle" fill="#16202E">獲得を観測</text>
+      <text x="235" y="76" font-size="14" text-anchor="middle" fill="#16202E">階層ロジット</text>
+      <text x="235" y="96" font-size="14" text-anchor="middle" fill="#16202E">モデルを推定</text>
+      <text x="400" y="76" font-size="14" text-anchor="middle" fill="#16202E">サイトごとに広告が</text>
+      <text x="400" y="96" font-size="14" text-anchor="middle" fill="#16202E">最良の事後確率</text>
+      <text x="565" y="76" font-size="14" text-anchor="middle" fill="#16202E">その割合で次の</text>
+      <text x="565" y="96" font-size="14" text-anchor="middle" fill="#16202E">週の表示を配分</text>
+      <g stroke="#5B6676" stroke-width="2" fill="none"><path d="M142 80 H166"/><path d="M302 80 H326"/><path d="M472 80 H496"/><path d="M565 112 V140 H75 V114"/></g>
+      <text x="320" y="160" font-size="13" text-anchor="middle" fill="#5B6676">約1週間ごとに繰り返す（62 日間で 10 期間）</text>
+    </svg>
+    <p class="src">模式図（解説者による）。</p>
+  </section>
+
+  <section id="experiments">
+    <div class="kicker">実験</div>
+    <h2>実際のキャンペーンで、均等な配信と比べて獲得率が 8% 上がる</h2>
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead><tr><th>項目</th><th>値</th></tr></thead>
+        <tbody>
+          <tr><td>広告主</td><td>米国の大手金融サービス企業（普通預金の口座の獲得）</td></tr>
+          <tr><td>期間</td><td>2012年6月6日〜8月6日の 62 日間</td></tr>
+          <tr><td>広告</td><td>12（4つのコンセプト × 3つの大きさ）</td></tr>
+          <tr><td>サイト</td><td>59</td></tr>
+          <tr><td>表示回数</td><td>7億5千万回超</td></tr>
+          <tr><td>割当</td><td>各期間の表示の 80% を提案の方策、20% を均等な配信（表示単位で無作為）</td></tr>
+          <tr><td>媒体費</td><td>事前に購入済み。方策は表示の配分を変えるだけで、費用は増えない</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <ul class="def">
+      <li><strong>フィールド実験の結果</strong>：提案の方策（TS-HGLM）は均等な配信と比べて全体の獲得率を 8% 高めた。対照の約 3,000 人の獲得に加えて約 240 人を多く獲得した計算で、同じ費用で獲得が増えたので獲得単価は下がる。</li>
+      <li><strong>反実仮想のシミュレーション</strong>：推定したモデルから作った多数の世界で方策を比べると、TS-HGLM は均等な配信を平均で 8% 上回る。サイトごとに独立に扱う（プールしない）方策も強く、ベータ二項モデルの Thompson sampling は 10%、Gittins 指数と UCB-tuned はそれぞれ 13%、14% 上回る。著者は、方策の性能を最も左右するのは、割当の規則よりも分析の単位（サイトごとにプールするかどうか）だとまとめる。</li>
+      <li><strong>何を最適化するか</strong>：獲得ではなくクリックを最適化すると、獲得率は獲得を直接最適化する場合より最大で 12% 悪くなる。</li>
+      <li><strong>限界</strong>：同じ人への繰り返しの表示、獲得率の時間変化、個人単位のデータ、顧客生涯価値はモデルに入っていない。実験そのものの費用はモデル化しておらず、論文はそれが無視できるほど小さいなら学んでから稼ぐやり方と差がなくなると述べる。</li>
+    </ul>
+    <p class="src">数値は抽出した本文の記述による。シミュレーションの方策ごとの表は読めておらず、本文中で述べられた値だけを載せた。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">エリアA/Bテスト（地域単位の実験）の研究の中での位置づけ</div>
+    <h2>広告の実験の探索のコストを、配信を動的に変えて減らす実務の事例</h2>
+    <ul class="def">
+      <li><strong>実験のコストと学習</strong>：均等に割り当てる実験は、劣る案に割り当てた分の成果を失う。論文は、その損失をバンディットで減らしながら広告の良し悪しも学べることを、実際の広告キャンペーンの無作為な比較で示した。ジオ実験でも、施策を当てない地域の機会損失は実験のコストになる。ただし地域の数は少なく、割当を頻繁に変えると地域間の比較がしにくくなるので、この方法をそのまま地域の割当に使うことは考えにくい。</li>
+      <li><strong>バッチとデータの薄さ</strong>：割当を週ごとにしか変えられないこと、組合せごとのデータが薄いことを、バッチ更新と階層モデルで扱う。この2つは地域を単位にした実験にも共通する制約である。</li>
+      <li><strong>その後</strong>：<a href="../feit-berman-2019/">Feit と Berman（2019）</a>は、この論文を広告の実験を動的なバンディットで行う方法として引き、テストと展開の2段階のまま標本サイズを利益で最適化する方法と対比する。応答が遅れて届く場合や、動的な仕組みの運用が難しい場合には2段階の方が実用的だとする。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@article{schwartz2017customer,
+  title   = {Customer Acquisition via Display Advertising Using Multi-Armed Bandit Experiments},
+  author  = {Schwartz, Eric M. and Bradlow, Eric T. and Fader, Peter S.},
+  journal = {Marketing Science},
+  volume  = {36},
+  number  = {4},
+  pages   = {500--522},
+  year    = {2017},
+  doi     = {10.1287/mksc.2016.1023}
+}</pre>
+    </div>
+    <p class="src">ページの記述は Penn ScholarlyCommons の著者原稿（2016年3月29日付、"Forthcoming at Marketing Science"）による。PDF を直接取得できず、ウェブ取得ツールで抽出した本文を通して読み、主な数値は原文の文で照合した。抽出は本文の後半で途切れ、シミュレーションの方策ごとの表、付録、参考文献の後半は読めていない。表示回数は、原稿の本文で「7億回超」、リポジトリの抄録と原稿の表の合計で約7億5千万回と書かれており、後者に従った。掲載版（36巻4号）は読めていない。論文の図は使っていない。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

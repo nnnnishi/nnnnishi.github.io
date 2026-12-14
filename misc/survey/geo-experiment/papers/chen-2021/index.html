@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chen ら（2021）：Trimmed Match を設計段階に広げたペア化ジオ実験の設計（論文解説）</title>
+<meta name="description" content="Trimmed Match Design for Randomized Paired Geo Experiments（arXiv:2105.07060）の非公式の解説。地域の部分集合を最適にペア化し、ペア化と検出力の評価に事前データの別々の期間を使い、Trimmed Match による RMSE から最小検出 iROAS を決める設計の手順を紹介する。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = naive design (all geos, rank pairing, power evaluated on the pairing data); --b (blue) = Trimmed Match Design
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+@media (max-width: 760px) { .notice a { white-space: normal; } }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+html[data-lang="en"] .lead { line-height: 1.45; letter-spacing: -0.005em; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-en); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+html[data-lang="ja"] .tb { font-family: var(--font-ja); }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.5rem/1.15 var(--font-en); letter-spacing: -0.02em; }
+html[data-lang="ja"] .points .k { font-family: var(--font-ja); font-size: 1.3rem; letter-spacing: 0; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+html[data-lang="ja"] .kicker { letter-spacing: 0.08em; }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 30ch; }
+html[data-lang="en"] h2 { line-height: 1.2; letter-spacing: -0.018em; }
+html[data-lang="ja"] h2 { max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.75rem; }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- interactive figure (optional; markup in the example page) ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: minmax(14rem, 18rem) 1fr; gap: 1.6rem; background: var(--paper); }
+.ctrl { display: flex; flex-direction: column; gap: 1.1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl .mix { height: 10px; border-radius: 999px; overflow: hidden; display: flex; background: var(--a); }
+.ctrl .mix i { display: block; background: var(--b); height: 100%; }
+.ctrl .legend { display: flex; justify-content: space-between; font-size: 0.82rem; color: var(--muted); }
+.grid { display: grid; grid-template-columns: auto 1fr 1fr; gap: 0.5rem 0.75rem; align-items: stretch; font-size: 0.92rem; }
+.grid .h { font-weight: 600; color: var(--muted); font-size: 0.82rem; align-self: end; }
+.cell { border: 1px solid var(--hair); border-radius: 10px; padding: 0.65rem 0.75rem; display: flex; flex-direction: column; gap: 0.4rem; }
+.cell .bar { height: 8px; background: var(--panel); border-radius: 999px; overflow: hidden; display: flex; }
+.cell .bar i { display: block; height: 100%; }
+.cell .bar i.fa { background: var(--a); } .cell .bar i.fb { background: var(--b); }
+.cell .nums { display: flex; justify-content: space-between; font: 500 0.85rem var(--font-mono); gap: 0.5rem; }
+.cell.bad { border-color: var(--a); background: var(--a-soft); }
+.rowlab { display: flex; flex-direction: column; justify-content: center; font-weight: 600; font-size: 0.88rem; line-height: 1.35; }
+.rowlab small { font-weight: 400; color: var(--muted); }
+.note { font-size: 0.88rem; color: var(--muted); grid-column: 1 / -1; line-height: 1.6; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); overflow-wrap: anywhere; }
+.points .k .katex { font-size: 1.1em; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  .lab { grid-template-columns: 1fr; padding: 1rem; }
+  .cell .nums { flex-direction: column; gap: 0; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.4rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { max-width: var(--prose); overflow-x: auto; }
+</style>
+
+
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。読んだのは arXiv の第2版（2021年5月）です。正確な内容は論文本文を確認してください。<a href="../../">← エリアA/Bテスト（地域単位の実験）の設計と分析 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">arXiv · 2021</div>
+  <h1>Trimmed Match Design for Randomized Paired Geo Experiments</h1>
+  <p class="subtitle">ペア化したランダム化ジオ実験のための Trimmed Match Design</p>
+
+  <ul class="authors">
+    <li><b>Aiyou Chen</b><span>Google</span></li>
+    <li><b>Marco Longfils</b><span>Google</span></li>
+    <li><b>Nicolas Remy</b><span>Google</span></li>
+  </ul>
+
+  <p class="lead">ジオ実験では地域の数が少なく、売上は地域によって桁違いで、時間とともに大きく動く。そのため<span class="A">すべての地域をペアにして実験に入れると、釣り合わない大きな地域のペアが誤差を支配し</span>、事前データで検出力を見積もると楽観的になりやすい。論文は、<span class="B">どの地域を何ペア使うかを最適化し、ペア化と検出力の評価に事前データの別々の期間を使う</span>設計の手順を、外れたペアを刈り込む推定量 Trimmed Match の上に組み立てる。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://arxiv.org/abs/2105.07060">論文（arXiv）</a>
+    <a class="btn" href="https://github.com/google/trimmed_match">コード（GitHub）</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。大きさが裾の重い分布に従う地域、疑似地域を使った部分集合の最適なペア化、事前データをペア化の期間と評価の期間に分けるサンプル分割、RMSE と予算の比からペアの数を選ぶ手順、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">地域の部分集合をペアに</span><span class="d">\(N\) 地域から \(n\) ペアを選ぶ問題を、\(N - 2n\) 個の疑似地域を足した非2部マッチングとして多項式時間で解く。</span></li>
+    <li><span class="k">ペア化と評価で期間を分ける</span><span class="d">同じ事前データでペアを作って検出力も評価すると、RMSE を過小評価する。評価用の期間を別にとる。</span></li>
+    <li><span class="k">RMSE から最小検出 iROAS へ</span><span class="d">\(\theta_0 = \mathrm{RMSE} \times (q_{1-\alpha} + q_\beta)\) で、ペアの数ごとの検出力と予算の比を並べて設計を選ぶ。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>地域が少なく裾が重いと、ランダム化しても釣り合わない</h2>
+    <p>広告の増分 ROAS（iROAS）を測る標準的な道具が、地域を処置と対照に分けるジオ実験である。地域の境界を越えた移動の影響を抑えるには地域を大きくとる必要があり、その結果、実験に使える地域は少なく、売上の分布は裾が重くなる。ランダムに割り当てても処置群と対照群が釣り合いにくく、販促や災害、感染症の流行のような時間変化で、事前には釣り合っていた割当が崩れることもある。さらに処置群の広告費の総額が決まっていると、地域ごとの広告費がオークションで決まるため、地域どうしの測定値が独立でなくなる。</p>
+    <p>分析の側では、<a href="../vaver-koehler-2011/">Vaver と Koehler（2011）</a>の地域単位の回帰（GBR）は回帰の重みの選び方に敏感で、<a href="../kerman-2017/">Kerman ら（2017）</a>の TBR とそれに基づく <a href="../au-2018/">Au（2018）</a>の市場マッチングは、ランダム化しない設計で検証できない仮定に頼る。<a href="../chen-au-2022/">Chen と Au</a>（本文では 2019 年の技術報告として引用）は、ランダム化したペア実験で外れたペアを刈り込む Trimmed Match を示した。論文はこれを設計の段階に広げ、どの地域をどうペアにし、何ペア使えば十分な検出力があるかを決める手順を示す。</p>
+  </section>
+
+  <section id="method">
+    <div class="kicker">手法</div>
+    <h2>L1 の損失で地域の部分集合をペアにし、別の期間で Trimmed Match の RMSE を見積もる</h2>
+    <p>推定したいのは全体の iROAS \(\theta = \sum_g (R^T_g - R^C_g) / \sum_g (S^T_g - S^C_g)\) である（\(R\) は売上などの応答、\(S\) は広告費、\(T, C\) は処置と対照の潜在的な値）。\(n\) ペアの実験で、第 \(i\) ペアの処置地域と対照地域の応答の差を \(Y_i\)、広告費の差を \(X_i\) とし、Chen と Au の非母数的なモデルに従う。</p>
+    <div class="eq">\[ Y_i = \theta X_i + \varepsilon_i, \qquad \varepsilon_i = A_i (Z_{i1} - Z_{i2}), \qquad Z_{ij} = R_{ij} - \theta S_{ij} \]</div>
+    <p>\(A_i = \pm 1\) はペアの中の割当で、確率 \(1/2\) ずつである。広告の影響を引いた応答 \(Z_{ij}\) は割当によらないので、\(\varepsilon_i\) は 0 を中心に対称になる。ただし \(X_i\) と相関してよく、裾も重くてよい。Trimmed Match は \(\varepsilon_i(\theta) = Y_i - \theta X_i\) の両端の \(\lceil n\lambda \rceil\) 個ずつを除いた平均が 0 になる \(\hat\theta\) を推定値とする。刈り込みの率 \(\lambda\) はデータから選び、事後の分析では上限 0.25、設計では保守的に 0.10 程度を勧める。刈り込まれなかったペアの集合を \(I\) とすると \(\hat\theta = \sum_{i \in I} Y_i / \sum_{i \in I} X_i\) と読める。</p>
+    <ul class="def">
+      <li><strong>ペア化の基準</strong>：広告費の差の合計を予算 \(B\) に固定し、刈り込みなし（\(\lambda = 0\)）で近似すると \(\mathrm{Var}(\hat\theta) = \frac{1}{B^2}\sum_i (Z_{i1} - Z_{i2})^2\) になる。これは外れたペアに敏感なので、Lasso にならって L1 の損失 \(L = \sum_i |Z_{i1} - Z_{i2}|\) を最小にするペアを選ぶ。\(\theta |S_{i1} - S_{i2}|\) は応答の差より十分小さいとみて、事前データの応答で \(Z\) を代用し、地域 \(g, g'\) の距離を、試験期間に似せた部分期間 \(\mathcal{T}\) ごとの応答の合計の差の2乗を足した平方根とする。</li>
+      <li><strong>部分集合の最適なペア化</strong>：\(n = \lfloor N/2 \rfloor\) なら最小重みの非2部マッチングで多項式時間で解ける。\(n\) をそれより小さくするには、実在の地域との距離が 0、疑似地域どうしの距離が無限大の疑似地域を \(N - 2n\) 個足してマッチングを解き、疑似地域と組んだ地域を除く（Lu ら（2001）の手法）。</li>
+      <li><strong>サンプル分割による検出力の評価</strong>：事前データを、ペア化に使う期間 \(T_p\) と評価に使う期間 \(T_e\) に分ける。\(T_e\) のデータに、割当を乱数で決めて広告費（予算 \(B\) に合わせて比例配分）と効果 \(\theta\) を注入し、Trimmed Match で推定することを \(K\) 回（例えば1000回）繰り返して RMSE を求める（アルゴリズム1）。正規近似で、有意水準 \(\alpha\)、検出力 \(\beta\) の片側検定の最小検出 iROAS は</li>
+    </ul>
+    <div class="eq">\[ \theta_0 = \mathrm{RMSE} \times \bigl(q_{1-\alpha} + q_\beta\bigr) \]</div>
+    <p>となる。\(\lambda = 0\) に固定すると、この手順は通常の並べ替え検定に基づく設計と同じになる。予算が固定されていると、あるペアの広告費は他のペアの割当にも依存し、SUTVA が成り立たない。それでも \(Z\) は割当によらないので、モデルと Trimmed Match による評価は有効だと論文は述べる。</p>
+    <p>手順全体は次のとおりである。(1) 事前データを \(T_p\) と \(T_e\) に分ける。(2) 各 \(n \le N/2\) について \(T_p\) で最適な \(n\) ペアを作る（目安として \(n \ge 10\)）。(3) 各候補を \(T_e\) で評価する。(4) ペアの中で割り当て、必要なら釣り合いの検査を満たすまで割当をやり直す（再ランダム化。正のペアの割合が 1/2 に近いか、広告費を模擬して推定した iROAS が 0 に近いか、など）。(5) RMSE が十分小さい候補から、予算などの事情を加味して選ぶ。</p>
+    <svg class="fig" viewBox="0 0 640 230" role="img" aria-label="模式図。事前データの時間軸を、古い評価の期間 T_e と新しいペア化の期間 T_p に分け、その後に試験期間が続く。ペア化は T_p、RMSE の評価は T_e で行う。">
+      <rect x="40" y="70" width="170" height="56" rx="8" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="2"/>
+      <rect x="220" y="70" width="230" height="56" rx="8" fill="#F2F4F7" stroke="#5B6676" stroke-width="2"/>
+      <rect x="470" y="70" width="130" height="56" rx="8" fill="#fff" stroke="#16202E" stroke-width="2" stroke-dasharray="6 4"/>
+      <text x="125" y="104" font-size="15" text-anchor="middle" fill="#1D4ED8">評価 T_e</text>
+      <text x="335" y="104" font-size="15" text-anchor="middle" fill="#16202E">ペア化 T_p</text>
+      <text x="535" y="104" font-size="15" text-anchor="middle" fill="#16202E">試験期間</text>
+      <text x="245" y="40" font-size="14" fill="#5B6676" text-anchor="middle">事前データ</text>
+      <line x1="40" y1="52" x2="450" y2="52" stroke="#5B6676" stroke-width="1.2"/>
+      <text x="125" y="160" font-size="14" fill="#1D4ED8" text-anchor="middle">効果を注入し RMSE を評価</text>
+      <text x="335" y="160" font-size="14" fill="#16202E" text-anchor="middle">L1 の損失で最適なペアを作る</text>
+      <text x="600" y="200" font-size="14" fill="#5B6676" text-anchor="end">時間</text>
+      <line x1="40" y1="186" x2="600" y2="186" stroke="#16202E" stroke-width="1.5"/>
+    </svg>
+    <p class="src">模式図（解説者による）。シミュレーションでは、6週間の事前データのうち新しい4週間をペア化に、最初の2週間を評価に使っている。新しい期間をペア化に使うのは、ペアの良さを試験期間まで保つためである。</p>
+  </section>
+
+  <section id="experiments">
+    <div class="kicker">評価</div>
+    <h2>シミュレーションと実例で、地域を絞ることとサンプル分割の効果を確かめた</h2>
+    <p>シミュレーションでは、大きさが対数正規分布に従う \(N = 100\) の地域に、曜日の周期と AR(1) のノイズを持つ日次の応答と、応答に比例する広告費の代理変数を作る。6週間の事前データから、予算 \(B = 10^6\)、試験期間2週間のホールドバック実験（対照群の広告費を 0 にする）を \(n = 10, \dots, 50\) について設計し、全体を5000回繰り返して平均した。</p>
+    <ul class="def">
+      <li><strong>地域を絞る効果</strong>：\(n\) を減らすほど RMSE は大きく下がり、50ペアから45ペアに減らすだけで RMSE がほぼ半分になった。例えば \(\theta_0 = 2.56\)、有意水準 10%、検出力 90% なら RMSE が 1 以下であればよく（\(q_{0.9} + q_{0.9} \approx 2.56\)）、図からは \(n &lt; 30\) が必要になる。一方で予算を処置群のもとの応答の 2% 以下に抑えたいなら \(n \ge 24\) が必要なので、両方を満たして RMSE が最小の \(n = 24\) を選ぶ、という使い方を示している。</li>
+      <li><strong>サンプル分割の効果</strong>：ペア化の期間で RMSE を評価すると、同じ \(n\) で評価の期間を分けた場合より明らかに小さく、過学習による過小評価が起きた。データを8週間に伸ばして7、8週目を試験期間とみなした RMSE は、分けて評価した RMSE とほぼ重なった。</li>
+      <li><strong>刈り込みの効果</strong>：並べ替え検定に基づく設計（\(\lambda = 0\)）と比べると、\(n\) が小さいとほぼ同じだが、\(n = 50\) では Trimmed Match が RMSE を2分の1より小さくした。\(n\) を減らすと釣り合う相手のいない大きな地域が先に外れ、残るペアの差の裾が軽くなるからだと説明している。</li>
+      <li><strong>距離の時間の単位と広告費の代理変数</strong>：距離の部分期間 \(\mathcal{T}\) を週にすると \(n\) が大きいときに、日にすると \(n\) が小さいときに RMSE が小さかった。広告費の代理変数を応答の2乗に比例させる極端な場合は、\(n\) が50に近いと RMSE が悪化したが、\(n\) がおよそ40未満では差は小さかった。</li>
+    </ul>
+    <p>実例は新しい広告の種類を試す実験で、Nielsen の210 DMA（いくつかを除く）について1年分を超える日次の売上を使った。売上は Pareto 分布に近く、地域の約20%が売上の約80%を占めていた。試験は6週間に2週間の持ち越し期間を加えたもので、評価の期間は前年の同じ8週間、その後のデータをペア化に使った。最適なペア化は、売上の順位で隣り合う地域を組む単純な方法より全体として RMSE が明らかに小さく、RMSE の比は最大で3倍に達した。実際の実験は、当時は最適なペア化が実装されていなかったため順位による方法で約60ペアを使い、事後に Trimmed Match で求めた 80% 信頼区間の半幅は、設計時の RMSE の1.28倍に近かった。</p>
+    <p>今後の課題として、刈り込みの率をデータで選ぶことの不確実性を L の基準に入れること、再ランダム化の釣り合いの検査をより厳密に決めること、評価の期間と試験期間の違いに応じて RMSE を補正することを挙げている。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">エリアA/Bテスト（地域単位の実験）の研究の中での位置づけ</div>
+    <h2>Trimmed Match の推定を、ペアの作り方と検出力の評価に広げる</h2>
+    <ul class="def">
+      <li><strong>先行研究</strong>：iROAS のモデルと推定量は <a href="../chen-au-2022/">Chen と Au（2022）</a>の Trimmed Match をそのまま使い、設計の段階に広げる。比較の相手として、回帰による <a href="../vaver-koehler-2011/">Vaver と Koehler（2011）</a>の GBR、<a href="../kerman-2017/">Kerman ら（2017）</a>の TBR、それに基づく <a href="../au-2018/">Au（2018）</a>のランダム化しない市場マッチングを挙げる。地域を地理的にクラスタ化する <a href="../rolnick-2019/">Rolnick ら（2019）</a>は関連が薄いとして触れるにとどめる。</li>
+      <li><strong>再ランダム化</strong>：割当の偏りを、釣り合いの検査を満たすまで割当をやり直して調整する考え方は <a href="../morgan-rubin-2012/">Morgan と Rubin（2012）</a>によるもので、地域の数が少ないときの最適な検査の決め方は未解決だとしている。</li>
+      <li><strong>その後</strong>：<a href="../chen-2023/">Chen ら（2023）</a>の Supergeo Design は、設計段階の刈り込みが効果の不均一なときに偏りを生む点を指摘し、地域を除く代わりに複数の地域を束ねてペアにする方向に一般化した。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@misc{chen2021trimmed,
+  title         = {Trimmed Match Design for Randomized Paired Geo Experiments},
+  author        = {Chen, Aiyou and Longfils, Marco and Remy, Nicolas},
+  year          = {2021},
+  eprint        = {2105.07060},
+  archivePrefix = {arXiv},
+  primaryClass  = {stat.ME}
+}</pre>
+    </div>
+    <p class="src">ページの記述は arXiv の第2版（2105.07060v2、2021年5月19日）の本文による（全19ページを通読）。論文本文には所属の記載がなく、所属は Google Research の論文ページに掲載されていることによる。シミュレーションの結果のうち \(n &lt; 30\) などの値は論文の本文に書かれたもので、ほかの比較は本文の記述に従い、図からは数値を読み取っていない。論文の図は使っていない。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ito &amp; Fujimaki：ネットワークフローによる大規模な価格最適化（論文解説）</title>
+<meta name="description" content="Large-Scale Price Optimization via Network Flow（S. Ito, R. Fujimaki, NIPS 2016）の非公式の解説。代替財の性質のもとで粗利が優モジュラになり最小カットで厳密に解けることを示し、一般の場合は最小カットを繰り返す緩和で近似解と上界を出す。ビール50商品×20日の1,000個の価格を36秒で決めた。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE — Japanese-only unofficial explainer
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Section: kicker label -> one-sentence claim (h2) -> short prose -> one figure.
+   Colour : two semantic accents only, used consistently in text, maths, figures and the teaser.
+            --a  (orange) = NP-hard general binary quadratic program, complementary pairs, QPBO
+            --b  (blue)   = substitute-goods property, supermodularity, min-cut exact solution, proposed method
+   Lang   : Japanese only (unofficial explainer). data-lang="ja" is fixed for shared teaser-engine.js.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.1rem); font-weight: 650; line-height: 1.12; letter-spacing: -0.022em; max-width: 26ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.22rem; line-height: 1.65; max-width: 42rem; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-ja); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.25rem/1.2 var(--font-ja); }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+.points .k .katex { font-size: 1.02em; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-ja); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 24em; }
+h2, .lead, .subtitle, .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.55rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 56rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+
+/* ---------- interactive figure ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: 1fr; gap: 1.4rem; background: var(--paper); }
+@media (min-width: 761px) {
+  .lab { grid-template-columns: minmax(15rem, 19rem) 1fr; gap: 1.6rem; }
+}
+.ctrl { display: flex; flex-direction: column; gap: 1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); color: var(--ink); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl .hint { font-size: 0.82rem; font-weight: 400; color: var(--muted); line-height: 1.5; }
+.lab-right { display: flex; flex-direction: column; gap: 0.85rem; }
+.lab-cards { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0.75rem; align-content: start; }
+.lcard { border: 1px solid var(--hair); border-radius: 10px; padding: 0.75rem 0.9rem; display: flex; flex-direction: column; gap: 0.25rem; background: #fff; }
+.lcard.ok { border-color: var(--b); background: var(--b-soft); }
+.lcard.bad { border-color: var(--a); background: var(--a-soft); }
+.lcard .lt { font-size: 0.82rem; font-weight: 600; color: var(--muted); }
+.lcard .lv { font: 650 1.08rem/1.3 var(--font-mono); color: var(--ink); }
+.lcard.ok .lv { color: var(--b); }
+.lcard.bad .lv { color: var(--a); }
+.lcard .ls { font-size: 0.83rem; color: var(--muted); line-height: 1.5; }
+.lab-plot { width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 10px; background: #fff; display: block; }
+.lab-plot text { font-family: var(--font-ja); }
+.lab .note { font-size: 0.88rem; color: var(--muted); grid-column: 1 / -1; line-height: 1.6; }
+
+/* ---------- tables ---------- */
+.tblwrap { max-width: var(--wide); overflow-x: auto; }
+table.tbl { border-collapse: collapse; font-size: 0.9rem; max-width: var(--wide); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.48rem 0.65rem; text-align: left; border-bottom: 1px solid var(--hair); vertical-align: top; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); white-space: nowrap; }
+table.tbl th.num, table.tbl td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+table.tbl th.ctr, table.tbl td.ctr { text-align: center; white-space: nowrap; }
+table.tbl th.A, table.tbl td.A { color: var(--a); font-weight: 600; }
+table.tbl th.B, table.tbl td.B { color: var(--b); font-weight: 600; }
+table.tbl tr.sep td { border-top: 1.5px solid var(--ink); font-weight: 600; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; font-family: var(--font-ja); }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .lab { padding: 1rem; }
+  .lab-cards { grid-template-columns: 1fr; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではなく、論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← データ駆動の価格最適化 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">NeurIPS (NIPS) 2016 · Oral</div>
+  <h1>Large-Scale Price Optimization via Network Flow</h1>
+  <p class="subtitle">ネットワークフローによる大規模な価格最適化</p>
+
+  <ul class="authors">
+    <li><b>Shinji Ito</b><span>NEC Corporation</span></li>
+    <li><b>Ryohei Fujimaki</b><span>NEC Corporation</span></li>
+  </ul>
+
+  <p class="lead">回帰で学んだ需要の式から多数の商品の価格をまとめて決める問題は、一般には <span class="A">NP 困難な二値二次計画</span>になる。本論文は、ほかの商品の値上げが自分の需要を増やす（または減らさない）という<span class="B">代替財の性質</span>のもとでは粗利が優モジュラ関数になり、<span class="B">最小カット（ネットワークフロー）で厳密な最適解が求まる</span>ことを示した。代替財でない組を含む一般の場合にも、最小カットを繰り返す緩和で近似解と最適値の上界を出す。スーパーのビール 50 商品・20 日分の 1,000 個の価格を 36 秒で決め、その解は上界まで 1% 未満の差だった。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://proceedings.neurips.cc/paper_files/paper/2016/file/cb79f8fa58b91d3af6c9c991f63962d3-Paper.pdf">PDF（NeurIPS Proceedings）</a>
+    <a class="btn" href="https://neurips.cc/virtual/2016/poster/7419">NeurIPS 2016</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。多数の商品の価格を候補から選ぶ二値二次計画がNP困難であること、代替財の性質のもとで粗利が優モジュラになること、最小カットで厳密解を求める仕組み、代替財でない組を含む一般の場合の緩和と上界、ビール50商品20日分の実験で36秒・上界まで1%未満だった結果の5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">代替財なら厳密解</span><span class="d">すべての交差効果が「相手の値上げで自分の需要が減らない」形なら、粗利は優モジュラになり、最小カット 1 回で最適な価格の組が求まる（Proposition 2）。</span></li>
+    <li><span class="k">1,000 個の価格を 36 秒</span><span class="d">ビール 50 商品 × 20 日の実データで、提案法は 36 秒、QPBO は 964 秒だった。QPBOI と SDP 緩和は 8 時間で終わらなかった（Table 2）。</span></li>
+    <li><span class="k">上界まで 1% 未満</span><span class="d">同じ実験で、提案法の解の推定粗利 1,883,252 に対し、緩和から得た最適値の上界は 1,897,393 だった（差は約 0.75%、解説者の計算）。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>商品間の交差効果を入れて多数の価格を同時に決めると、組合せの数が爆発する</h2>
+    <p>小売の価格の最適化では、ある商品を値下げするとほかの商品の売上を奪う、といった交差価格効果が重要になる。同じ著者らの処方的価格最適化（<a href="../ppo/">Ito &amp; Fujimaki</a>、本論文の時点では arXiv の原稿）は、販売数を全商品の価格の回帰で予測し、その予測式を目的関数にした最適化を半正定値計画（SDP）の緩和で解いた。しかし SDP 緩和は計算量が大きく、数百を超える商品や、商品ごとに複数の日の価格を決める問題には重い。</p>
+    <p>本論文は、需要の予測式が満たす経済的な性質に注目し、その性質があれば問題が多項式時間で厳密に解けることを示す。論文は、数百から数千の商品を扱え、交差弾力性についての仮定のもとで厳密な最適解を返すことを主な貢献として挙げる。</p>
+  </section>
+
+  <section id="problem">
+    <div class="kicker">問題設定</div>
+    <h2>価格を候補から 1 つずつ選ぶと、粗利の最大化は二値二次計画になる</h2>
+    <p>商品が \(M\) 個あり、商品 \(i\) の販売数（需要）を、自分の価格の効果 \(f_{ii}\) とほかの商品の価格の効果 \(f_{ij}\)（\(j \ne i\)）の和で表す回帰式で予測する。\(f_{ii}\) は価格弾力性、\(f_{ij}\) は交差弾力性にあたる。</p>
+    <div class="eq">\[ q_i(\mathbf p) = \alpha_i + f_{ii}(p_i) + \sum_{j \ne i} f_{ij}(p_j), \qquad \ell(\mathbf p) = \sum_{i=1}^{M} (p_i - c_i)\, q_i(\mathbf p) \]</div>
+    <p>各商品の価格は有限個の候補から選ぶ。選択を二値変数で表すと、粗利 \(\ell\) はその変数の二次式になり、問題は二値二次計画になる。論文は、一般にはこの問題が NP 困難であると述べる。式の記法は解説者が論文の定義をまとめたもので、外部の特徴量の項などは省いている。</p>
+  </section>
+
+  <section id="method">
+    <div class="kicker">提案手法（代替財の場合）</div>
+    <h2>代替財の性質があれば粗利は優モジュラになり、最小 s-t カットで厳密に最大化できる</h2>
+    <p>論文の Definition 1 は、商品 \(i\) の需要の式で、ほかの商品の価格の効果 \(f_{ij}\) がすべて単調非減少であるとき、その式は<span class="B">代替財の性質（substitute-goods property）</span>をもつとする。ほかの商品が値上げすると、自分の需要は減らない、という意味である。</p>
+    <p>すべての商品の需要の式がこの性質をもつとき、粗利の関数は優モジュラになる（Proposition 2）。優モジュラ関数の最大化は劣モジュラ関数の最小化と同じで、ここでは二次の係数がすべて 0 以下の二値二次計画に書き直せる。この形の問題は、有向グラフを作って最小 s-t カットを求めれば厳密に解ける。各商品で価格を 1 つだけ選ぶという制約は、重みが無限大の辺を加えて、その辺を切るカットが選ばれないようにして表す。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 880 300" role="img" aria-label="最小カットによる価格選択の模式図。始点sと終点tの間に商品ごとの価格候補のノードが縦に並び、カットの線が各商品の列をちょうど1か所で横切る。横切った位置がその商品の価格になる。商品の列の間には交差効果に対応する辺があり、列の中には無限大の重みの辺がある。">
+        <rect x="14" y="14" width="852" height="272" rx="12" fill="#FFFFFF" stroke="#D9DEE6" stroke-width="1.4"/>
+        <circle cx="80" cy="150" r="22" fill="#16202E"/>
+        <text x="80" y="156" font-size="16" font-weight="700" fill="#FFFFFF" text-anchor="middle">s</text>
+        <circle cx="620" cy="150" r="22" fill="#16202E"/>
+        <text x="620" y="156" font-size="16" font-weight="700" fill="#FFFFFF" text-anchor="middle">t</text>
+        <g font-size="12.5" fill="#5B6676" text-anchor="middle">
+          <text x="200" y="40">商品 1</text><text x="290" y="40">商品 2</text><text x="380" y="40">商品 3</text><text x="470" y="40">商品 4</text>
+        </g>
+        <g stroke="#D9DEE6" stroke-width="1.3">
+          <line x1="102" y1="150" x2="186" y2="70"/><line x1="102" y1="150" x2="276" y2="70"/><line x1="102" y1="150" x2="366" y2="70"/><line x1="102" y1="150" x2="456" y2="70"/>
+          <line x1="598" y1="150" x2="214" y2="250"/><line x1="598" y1="150" x2="304" y2="250"/><line x1="598" y1="150" x2="394" y2="250"/><line x1="598" y1="150" x2="484" y2="250"/>
+        </g>
+        <g stroke="#1D4ED8" stroke-width="1.6" stroke-dasharray="5 4" fill="none">
+          <line x1="214" y1="130" x2="276" y2="170"/><line x1="304" y1="110" x2="366" y2="150"/><line x1="394" y1="190" x2="456" y2="150"/><line x1="214" y1="210" x2="276" y2="190"/>
+        </g>
+        <g fill="#F2F4F7" stroke="#5B6676" stroke-width="1.3">
+          <circle cx="200" cy="70" r="12"/><circle cx="200" cy="130" r="12"/><circle cx="200" cy="190" r="12"/><circle cx="200" cy="250" r="12"/>
+          <circle cx="290" cy="70" r="12"/><circle cx="290" cy="110" r="12"/><circle cx="290" cy="170" r="12"/><circle cx="290" cy="250" r="12"/>
+          <circle cx="380" cy="70" r="12"/><circle cx="380" cy="150" r="12"/><circle cx="380" cy="190" r="12"/><circle cx="380" cy="250" r="12"/>
+          <circle cx="470" cy="70" r="12"/><circle cx="470" cy="150" r="12"/><circle cx="470" cy="210" r="12"/><circle cx="470" cy="250" r="12"/>
+        </g>
+        <g stroke="#16202E" stroke-width="2.2">
+          <line x1="200" y1="82" x2="200" y2="118"/><line x1="200" y1="142" x2="200" y2="178"/><line x1="200" y1="202" x2="200" y2="238"/>
+          <line x1="290" y1="82" x2="290" y2="98"/><line x1="290" y1="122" x2="290" y2="158"/><line x1="290" y1="182" x2="290" y2="238"/>
+          <line x1="380" y1="82" x2="380" y2="138"/><line x1="380" y1="162" x2="380" y2="178"/><line x1="380" y1="202" x2="380" y2="238"/>
+          <line x1="470" y1="82" x2="470" y2="138"/><line x1="470" y1="162" x2="470" y2="198"/><line x1="470" y1="222" x2="470" y2="238"/>
+        </g>
+        <path d="M150,100 C190,100 210,160 245,160 C275,160 300,90 335,90 C365,90 395,170 425,170 C450,170 455,230 510,230" fill="none" stroke="#1D4ED8" stroke-width="3"/>
+        <text x="516" y="236" font-size="13" font-weight="700" fill="#1D4ED8">カット</text>
+        <g font-size="12.5" fill="#16202E">
+          <text x="664" y="78" font-weight="700">読み方（模式図）</text>
+          <text x="664" y="104">・各列は 1 商品の価格の候補</text>
+          <text x="664" y="128">・カットが列を横切る位置が</text>
+          <text x="664" y="148">　その商品の価格</text>
+          <text x="664" y="172">・列の中の太線は無限大の重み</text>
+          <text x="664" y="192">　（1 列を 2 回切れない）</text>
+          <text x="664" y="216" fill="#1D4ED8">・破線は交差効果の辺</text>
+          <text x="664" y="236" fill="#1D4ED8">　（重みは非負）</text>
+        </g>
+        <text x="866" y="276" font-size="11.5" fill="#5B6676" text-anchor="end">模式図（グラフの形は解説者による簡略化）</text>
+      </svg>
+      <figcaption>図1　最小カットで価格を選ぶ考え方の模式図。代替財の性質があると交差効果の辺の重みが非負になり、カットの容量の最小化が粗利の最大化に一致する。実際のグラフの作り方は論文 3 節を参照のこと。</figcaption>
+    </figure>
+  </section>
+
+  <section id="general">
+    <div class="kicker">一般の場合</div>
+    <h2>補完財の組が混じる場合は、優モジュラな部分を一次式で下から抑え、最小カットを繰り返して近似解と上界を出す</h2>
+    <p>実際の需要の推定では、代替財の性質を満たさない組（補完財の関係）も現れる。論文は二次の係数の行列を非負の部分と非正の部分に分け、扱いにくい側の部分を、行列 \(\Gamma\)（成分は \([0, 1]\)）をパラメータとする一次式で抑える。すると \(\Gamma\) を固定するたびに最小カットで解ける問題ができ、その最適値は元の問題の最適値の上界になる。</p>
+    <p>\(\Gamma\) は、上界が小さくなる方向に近接勾配法（ステップ幅は \(1/\sqrt{t}\) の程度）で更新する。各反復で得た価格の組が近似解になり、上界との差で解の良さを確かめられる。初期値 \(\Gamma = \tfrac{1}{2}\mathbf 1\mathbf 1^\top\) には性能の保証がある（Proposition 3）。</p>
+  </section>
+
+  <section id="experiments">
+    <div class="kicker">実験</div>
+    <h2>人工データでは最良の目的関数値を最短時間で得て、ビール 50 商品 × 20 日では 36 秒で上界に近い解を出した</h2>
+    <ul class="def">
+      <li><strong>人工データ</strong>：回帰式の係数を一様分布で生成し、価格の候補を \(\{0.6, 0.7, \dots, 1.0\}\) とした。商品数 \(M = 30, 60, \dots, 300\)、各 5 問題の平均で、すべて代替財・混在・すべて補完財の 3 通りを比べた。比較手法は QPBO、QPBOI、SDP 緩和である。提案法は、代替財だけの場合は厳密解を返し、それ以外でも最良の手法と同じ目的関数値を最も短い時間で得た。QPBO は混在と補完財の場合に悪い解を返し、QPBOI と SDP 緩和はずっと遅かった。数値は図でだけ示されているので、ここでは載せない。</li>
+      <li><strong>実データ</strong>：東京のスーパーのビール 50 商品について、20 日分の価格（50 × 20 = 1,000 個の価格）を決める問題を解いた。推定した需要の式では、代替財の関係の組が 310,293、補完財の関係の組が 189,207 あった。</li>
+    </ul>
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead><tr><th></th><th class="num">実際の価格</th><th class="num B">提案法</th><th class="num A">QPBO</th></tr></thead>
+        <tbody>
+          <tr><td>計算時間</td><td class="num">—</td><td class="num B">36 秒</td><td class="num A">964 秒</td></tr>
+          <tr><td>推定した粗利</td><td class="num">1,403,700</td><td class="num B">1,883,252</td><td class="num A">1,245,568</td></tr>
+          <tr><td>最適値の上界</td><td class="num">—</td><td class="num">1,897,393</td><td class="num">1,894,555</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表1　ビール 50 商品・20 日分の価格の最適化（論文 Table 2 の値）。QPBOI と SDP 緩和は 8 時間で終わらなかったので表にない。粗利は推定した需要の式で計算した値で、実際に販売した結果ではない。</p>
+    <p>推定した粗利で見ると、提案法の解は実際の価格より約 34% 高い（解説者の計算）。ただしこれは推定した式の上での値である。同じ著者らの<a href="../ppo/">処方的価格最適化</a>の論文は、推定した式で最適化すると予測上の利益が実際より楽観的になることを示しており、この差をそのまま実際の改善と読むことはできない。論文は、並列化すれば計算は数秒で終わると述べる。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">価格最適化の研究の中での位置づけ</div>
+    <h2>処方的価格最適化を、代替財の構造を使って数千変数まで広げた</h2>
+    <ul class="def">
+      <li><strong>系統</strong>：予測→最適化。需要の回帰式を学習し、その式で価格を最適化する 2 段階の枠組みのうち、最適化の段階を大規模にする。</li>
+      <li><strong>主な前提と限界</strong>：需要の式が商品ごとの項の和で書けること（二次式の形になること）、価格が有限個の候補から選ばれること。厳密解の保証は代替財の性質を満たす場合だけである。推定誤差は扱わず、推定した式を真の式として最適化する。</li>
+    </ul>
+    <p>（解説者の注）論文は、需要予測と価格最適化を組み合わせた実務の例として <a href="../ferreira-2016/">Ferreira et al.（2016）</a>を、直前の研究として同じ著者らの<a href="../ppo/">処方的価格最適化</a>を引用している。文献リストでは、推定誤差に頑健な二次計画の <a href="../robust-qp/">Yabe et al.（2017）</a>が本論文の方法を頑健でない問題を解く部品として使い、比較の基準にもしている。生鮮品の値下げの <a href="../hua-markdown-2021/">Hua et al.（2021）</a>、価格の上下限を推定する <a href="../inokuma-2025/">Inokuma et al.（2025）</a>、旅行商品の価格の <a href="../ikeda-travel-2023/">Ikeda et al.（2023）</a>も、大規模な価格最適化の先行研究として本論文を挙げている。</p>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@inproceedings{ito2016largescale,
+  title     = {Large-Scale Price Optimization via Network Flow},
+  author    = {Ito, Shinji and Fujimaki, Ryohei},
+  booktitle = {Advances in Neural Information Processing Systems 29 (NIPS 2016)},
+  year      = {2016},
+  url       = {https://proceedings.neurips.cc/paper_files/paper/2016/file/cb79f8fa58b91d3af6c9c991f63962d3-Paper.pdf}
+}</pre>
+    </div>
+    <p class="src">本文の要約と数値は NeurIPS 2016 のプロシーディングス版の本文（テキスト抽出）による。抽出で数式の記号が崩れていたため、式は論文の定義を解説者が整理して書いた。人工データの結果は図でだけ示されているので数値は載せていない。Proposition 3 の保証の具体的な式と、補足資料は確認できていない。論文中の図は転載せず、模式図と本文・表の値だけで構成した。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、論文を読んでまとめた非公式の解説です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+if (window.renderMathInElement) renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

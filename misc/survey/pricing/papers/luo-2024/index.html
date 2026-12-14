@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Luo, Sun &amp; Liu：雑音の分布を仮定しない特徴量つき動的価格（論文解説）</title>
+<meta name="description" content="Distribution-Free Contextual Dynamic Pricing（Mathematics of Operations Research 2024 / arXiv 2109.07340）の非公式の解説。評価額が特徴量の線形関数と分布が未知の雑音の和の動的価格で、ロジスティック回帰で線形の部分を推定し、価格決定を摂動のある線形バンディットとして UCB で解く DIP を提案し、regret Õ(T^(2/3)) と推定誤差の項の和を示す。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE — Japanese-only unofficial explainer
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Section: kicker label -> one-sentence claim (h2) -> short prose -> one figure.
+   Colour : two semantic accents only, used consistently in text, maths, figures and the teaser.
+            --a  (orange) = known or log-concave noise assumptions (RMLP / RMLP-2), linear regret under misspecification, the perturbation term
+            --b  (blue)   = the DIP policy (logistic-regression estimate of theta, midpoint discretisation, M-LinUCB on the perturbed linear bandit) and its regret
+   Lang   : Japanese only (unofficial explainer). data-lang="ja" is fixed for shared teaser-engine.js.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-ja); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.3rem/1.15 var(--font-ja); }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-ja); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 24em; }
+h2, .lead, .subtitle, .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.75rem; }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 54rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+.points .k .katex { font-size: 1.05em; }
+
+/* ---------- interactive figure ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: 1fr; gap: 1.4rem; background: var(--paper); }
+@media (min-width: 761px) {
+  .lab { grid-template-columns: minmax(15rem, 19rem) 1fr; gap: 1.6rem; }
+}
+.ctrl { display: flex; flex-direction: column; gap: 1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); color: var(--ink); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl .hint { font-size: 0.82rem; font-weight: 400; color: var(--muted); line-height: 1.5; }
+.lab-cards { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0.75rem; align-content: start; }
+.lcard { border: 1px solid var(--hair); border-radius: 10px; padding: 0.75rem 0.9rem; display: flex; flex-direction: column; gap: 0.3rem; background: #fff; }
+.lcard.ok { border-color: var(--b); background: var(--b-soft); }
+.lcard.bad { border-color: var(--a); background: var(--a-soft); }
+.lcard.wide { grid-column: 1 / -1; }
+.lcard .lt { font-size: 0.82rem; font-weight: 600; color: var(--muted); }
+.lcard .lv { font: 650 1.15rem/1.3 var(--font-mono); color: var(--ink); }
+.lcard.ok .lv { color: var(--b); }
+.lcard.bad .lv { color: var(--a); }
+.lcard .ls { font-size: 0.84rem; color: var(--muted); line-height: 1.5; }
+.gauge-wrap { position: relative; height: 14px; background: var(--panel); border-radius: 999px; margin: 0.35rem 0 0.2rem; overflow: visible; }
+.gauge-fill { height: 100%; border-radius: 999px; transition: width 0.12s; }
+.gauge-mark { position: absolute; top: -4px; bottom: -4px; width: 2.5px; background: var(--ink); border-radius: 2px; }
+.gauge-labels { display: flex; justify-content: space-between; font: 500 0.78rem var(--font-mono); color: var(--muted); }
+.lab .note { font-size: 0.88rem; color: var(--muted); grid-column: 1 / -1; line-height: 1.6; }
+
+/* ---------- small results table ---------- */
+.tblwrap { max-width: var(--wide); overflow-x: auto; }
+table.tbl { border-collapse: collapse; font-size: 0.93rem; max-width: var(--wide); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.45rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); }
+table.tbl th.B, table.tbl td.B { color: var(--b); }
+table.tbl td.txt, table.tbl th.txt { text-align: left; }
+table.tbl td.ctr, table.tbl th.ctr { text-align: center; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; font-family: var(--font-ja); }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .lab { padding: 1rem; }
+  .lab-cards { grid-template-columns: 1fr; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではなく、論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← データ駆動の価格最適化 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">Math. Oper. Res. 2024 · arXiv 2109.07340</div>
+  <h1>Distribution-Free Contextual Dynamic Pricing</h1>
+  <p class="subtitle">評価額の雑音の分布を仮定しない、特徴量つきの動的価格</p>
+
+  <ul class="authors">
+    <li><b>Yiyun Luo</b><span>The University of North Carolina at Chapel Hill</span></li>
+    <li><b>Will Wei Sun</b><span>Purdue University</span></li>
+    <li><b>Yufeng Liu</b><span>The University of North Carolina at Chapel Hill</span></li>
+  </ul>
+
+  <p class="lead">顧客の評価額が特徴量の線形関数と市場の雑音の和で、売り手は買ったかどうかだけを観測する特徴量つきの動的価格を扱う。既存の方法は<span class="A">雑音の分布を既知、または対数凹の族</span>と仮定するが、観測できない特徴量があると雑音は多峰の混合分布にもなる。論文は、<span class="B">ロジスティック回帰で線形の部分を推定し、その推定のもとでの価格決定を「摂動のある線形バンディット」として UCB で解く DIP</span> を提案する。regret は \(\widetilde{O}(T^{2/3})\) と線形の部分の推定誤差の項の和で抑えられ、自動車ローンのデータでは比較手法 RMLP-2 より累積 regret を 80% 改善した。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://doi.org/10.1287/moor.2023.1369">Paper (MOR)</a>
+    <a class="btn" href="https://arxiv.org/abs/2109.07340">arXiv</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。多峰の雑音で既存手法の仮定が崩れる問題、ロジスティック回帰の決定境界から線形の部分を推定する仕組み、価格を区間の中点に合わせて購買確率をUCBで学ぶ仕組み、摂動のある線形バンディットのregret、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">\(\widetilde{O}(T^{2/3})\) ＋ 推定誤差の項</span><span class="d">DIP の期待 regret（Theorem 1）。第 2 項は各エピソードの \(\lVert\hat\theta_k - \theta_0\rVert_1\) に比例し、誤差が \(\ell_k^{-\alpha}\) で減れば全体は \(\widetilde{O}(T^{2/3 \vee (1-\alpha)})\)。</span></li>
+    <li><span class="k">摂動の項は避けられない</span><span class="d">摂動 \(C_p\) のある線形バンディットで M-LinUCB の regret は \(\widetilde{O}(\sqrt{T_0} + C_pT_0)\)（Lemma 3）。\(\Omega(C_pT_0)\) の下界（Proposition 2）があり、線形の項は除けない。</span></li>
+    <li><span class="k">RMLP-2 より 80% 改善</span><span class="d">自動車ローンのデータ（208,085 件）から作ったシミュレーションで、DIP の累積 regret は対象期間で RMLP-2 より 80% 小さかった（1 節・5 節）。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>雑音の分布を既知の族と仮定すると、多峰の雑音では regret が線形に増える</h2>
+    <p>毎期、商品に関心のある顧客が来て、売り手は特徴量 \(x_t \in \mathbb{R}^{d_0}\)（\(\lVert x_t\rVert_\infty \le 1\)）を見て価格 \(p_t\) を決める。顧客の評価額は \(v_t = x_t^\top\theta_0 + z_t\) で、雑音 \(z_t\) は未知の分布関数 \(F\) に従う。\(v_t \ge p_t\) なら購入し、売り手が観測するのは購入したかどうか \(y_t\) だけである（2.1 節）。期待収益は \(p\,(1 - F(p - x^\top\theta_0))\) で、最適価格は \(\theta_0\) と \(F\) の両方に依存する。</p>
+    <p><a href="../javanmard-nazerzadeh/">Javanmard &amp; Nazerzadeh（2019）</a>の RMLP は \(F\) を既知とし、RMLP-2 は \(F\) が既知の対数凹の族に入ると仮定する。しかし観測できない特徴量があると、雑音は多くの分布の混合になり、対数凹の族から外れうる。論文の自動車ローンのデータでも、4 つの州で推定した雑音の密度は明らかに対数凹ではなかった（図 1）。<a href="../shah-2019/">Shah et al.（2019）</a>は対数線形の評価額で \(F\) を未知にしたが、その方法は最適価格が線形の部分と雑音の部分に分かれる構造に頼っており、線形の評価額には使えない（1.1 節）。</p>
+  </section>
+
+  <section id="method">
+    <div class="kicker">手法</div>
+    <h2>線形の部分は分類問題として推定し、価格は区間の中点の購買確率を UCB で学ぶ線形バンディットとして決める</h2>
+    <p>DIP（DIstribution-free Pricing）は時間を長さが倍々に伸びるエピソードに分け、最初のエピソードでは価格を \((0, p_{\max})\) からランダムに選ぶ（Algorithm 1）。以降は、前のエピソードのデータで \(\theta_0\) を推定し（内側の算法 A）、その推定を固定して今のエピソードの価格を決める（内側の算法 B）。</p>
+    <ul class="def">
+      <li><strong>算法 A：ロジスティック回帰で \(\theta_0\) を推定</strong>　購入確率が 1/2 を超えるのは \(F^{-1}(1/2) + x_t^\top\theta_0 - p_t &gt; 0\) のときなので、\((1, x_t^\top, p_t)\) を説明変数、\(y_t\) を応答とする分類問題のベイズ決定境界は \((F^{-1}(1/2), \theta_0^\top, -1)\) に比例する。<span class="B">ロジスティック回帰の係数 \((\hat c, \hat\beta, \hat b)\) から \(-\hat\beta/\hat b\) を作り、\(\ell_1\) 球 \(\lVert\theta\rVert_1 \le W\) に射影する</span>（Algorithm 2）。\(F\) の知識はいらない。</li>
+      <li><strong>算法 B：中点に合わせた価格と UCB</strong>　\(p - x_t^\top\hat\theta\) がとりうる区間 \([-\lVert\hat\theta\rVert_1, p_{\max} + \lVert\hat\theta\rVert_1]\) を \(d\) 等分し、中点 \(m_1, \dots, m_d\) を作る。候補価格は \(p = m_j + x_t^\top\hat\theta\) に限るので、価格 \(p\) の購買確率はほぼ \(1 - F(m_j)\) で、どの顧客の観測も同じ中点の推定に使える。<span class="B">\(1 - F(m_j)\) の推定値と信頼半径の和（UCB）に価格を掛けた値が最大の候補を選ぶ</span>（Algorithm 3）。</li>
+    </ul>
+    <p><strong>摂動のある線形バンディット（2.2.4 節）</strong>：価格 \(m_j + x_t^\top\hat\theta\) を「\(j\) 番目の成分だけがその価格のベクトル」という行動に対応させると、収益は \(Z_t = \langle\xi_t, A_t\rangle + \eta_t\) と書ける。\(\xi_t\) の成分は \(1 - F(m_j + x_t^\top\hat\theta - x_t^\top\theta_0)\) で、中心の \(\xi^* = (1 - F(m_1), \dots, 1 - F(m_d))\) から \(L\lVert\hat\theta - \theta_0\rVert_1\) 以内でずれる（Lemma 1、\(L\) は \(F\) のリプシッツ定数）。論文はこれを摂動 \(C_p\) のある線形バンディット（PLB）と呼び、算法 B が修正した LinUCB（M-LinUCB、Algorithm 5）と同じになることを示す（Lemma 2）。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 860 280" role="img" aria-label="算法Bの模式図。p − xᵀθ̂ の区間を等分した中点の購買確率の推定値と信頼半径、その和に価格を掛けた値が最大の候補が選ばれる。">
+        <rect x="14" y="14" width="832" height="246" rx="12" fill="#FFFFFF" stroke="#D9DEE6" stroke-width="1.4"/>
+        <line x1="70" y1="210" x2="560" y2="210" stroke="#16202E" stroke-width="1.5"/>
+        <line x1="70" y1="210" x2="70" y2="40" stroke="#16202E" stroke-width="1.5"/>
+        <text x="560" y="234" font-size="12.5" fill="#5B6676" text-anchor="end">p − xᵀθ̂（区間を d 等分）</text>
+        <text x="78" y="50" font-size="12.5" fill="#5B6676">購買確率 1 − F</text>
+        <path d="M70,60 C200,62 300,120 360,160 C420,195 480,205 560,207" fill="none" stroke="#5B6676" stroke-width="2" stroke-dasharray="6 5"/>
+        <g font-size="12" fill="#5B6676" text-anchor="middle">
+          <text x="131" y="226">m₁</text><text x="254" y="226">m₂</text><text x="376" y="226">m₃</text><text x="499" y="226">m₄</text>
+        </g>
+        <g stroke="#1D4ED8" stroke-width="2">
+          <line x1="254" y1="80" x2="254" y2="128"/><line x1="376" y1="140" x2="376" y2="196"/>
+        </g>
+        <circle cx="254" cy="104" r="5" fill="#C2410C"/><circle cx="376" cy="168" r="5" fill="#C2410C"/>
+        <polygon points="248,74 260,74 254,82" fill="#1D4ED8"/><polygon points="370,134 382,134 376,142" fill="#1D4ED8"/>
+        <g font-size="13">
+          <circle cx="600" cy="70" r="5" fill="#C2410C"/><text x="614" y="75" fill="#16202E">推定値 EST(1 − F(mⱼ))</text>
+          <line x1="600" y1="96" x2="600" y2="116" stroke="#1D4ED8" stroke-width="2"/><text x="614" y="111" fill="#16202E">信頼半径 CR</text>
+          <polygon points="594,134 606,134 600,142" fill="#1D4ED8"/><text x="614" y="143" fill="#16202E">UCB ＝ EST ＋ CR</text>
+          <text x="590" y="182" fill="#1D4ED8" font-weight="700">価格 mⱼ ＋ xᵀθ̂ と UCB の積が</text>
+          <text x="590" y="204" fill="#1D4ED8" font-weight="700">最大の候補を選ぶ</text>
+        </g>
+        <text x="836" y="250" font-size="12" fill="#5B6676" text-anchor="end">模式図（論文の Example 1・図 3 の考え方を簡略化、値は説明のための例）</text>
+      </svg>
+      <figcaption>図1　算法 B の考え方（模式図）。範囲 \((0, p_{\max})\) に入る中点（ここでは \(m_2, m_3\)）だけが候補になる。</figcaption>
+    </figure>
+  </section>
+
+  <section id="experiments">
+    <div class="kicker">理論と数値実験</div>
+    <h2>regret は \(\widetilde{O}(T^{2/3})\) と推定誤差の項で抑えられ、多峰や裾の重い雑音で既存手法を上回った</h2>
+    <ul class="def">
+      <li><strong>摂動のある線形バンディット（3.1 節）</strong>：条件 1〜4 のもとで M-LinUCB の regret は \(2\sqrt{2dT_0\tilde\beta_{T_0}\log(\cdot)} + 2a_{\max}C_pT_0 + 2d\) 以下（Lemma 3）。各行動の非ゼロの成分が 1 つだけという構造を使い、誤指定のある線形バンディットの一般の結果より \(\sqrt{d}\) だけ良い。</li>
+      <li><strong>DIP の regret（Theorem 1）</strong>：\(F\) がリプシッツ（Assumption 1）で、最適価格の近くで収益の差が価格の差の二乗で抑えられる（Assumption 2、\(F''\) が有界なら成り立つ）とき、\(\mathbb{E}(R_T) = \widetilde{O}(T^{2/3}) + 4p_{\max}L\sum_{k=2}^{n}2^{k-2}\ell_2\,\mathbb{E}\lVert\hat\theta_{k-1} - \theta_0\rVert_1\)。論文は一致する下界を示しておらず、\(T^{2/3}\) が最適に近いと予想している（Remark 2）。</li>
+      <li><strong>推定誤差の収束（4.1 節）</strong>：適応的に集めたデータでの \(\hat\theta\) の収束のレートは理論では示せていない。Example 7 で \(\log_2\) の平均 \(\ell_1\) 誤差を \(\log_2\) のデータ数に直線で当てはめると傾きは −0.354 で、論文はこれを \(\widetilde{O}(T^{2/3})\) が実際に達成できる根拠とする。</li>
+    </ul>
+    <p><strong>シミュレーション（4 節）</strong>：RMLP と RMLP-2（Javanmard &amp; Nazerzadeh, 2019）と比べた。スカラーの特徴量 \(x_t \sim \mathrm{Unif}[0, 1]\)、\(\theta_0 = 30\) で、雑音を 2〜4 峰の正規混合などにした Example 1〜6（100 回の平均）では、Example 1〜5 で DIP が両者より regret が小さく、RMLP と RMLP-2 は分布の誤指定で regret が線形に増えた。雑音が正規分布に近い Example 6 では RMLP と RMLP-2 のほうが良かった。雑音を標準正規分布にした Example 7〜9 では、Example 7・8 で DIP が RMLP-2 を上回り、Example 9 では RMLP-2 のほうが良かった。コーシー分布を使った裾の重い雑音の Example 10〜12 では、DIP がどちらよりも良かった。</p>
+    <p><strong>実データにもとづくシミュレーション（5 節）</strong>：Columbia 大学の Center for Pricing and Revenue Management の自動車ローンのデータ（米国の大手オンライン貸し手が 2002 年 7 月〜2004 年 11 月に受けた 208,085 件の申し込み）を使う。特徴量は承認額、FICO スコア、プライムレート、競合の金利の 4 つで、価格は月々の返済額の現在価値から融資額を引いた値とする。全データでロジスティック回帰とカーネル密度推定により \(\theta_0\) と \(F\) を推定して真のモデルとし、\(2^{16}\) 件の申し込みを 50 回抜き出して DIP と RMLP-2 を比べた（\(p_{\max} = 30\)）。</p>
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead><tr><th>データ</th><th>抜き出した件数 × 回数</th><th>論文の記述</th></tr></thead>
+        <tbody>
+          <tr><td>米国全体</td><td>\(2^{16}\) 件 × 50 回</td><td class="B">\(10^4\) 期を過ぎると DIP が RMLP-2 を上回り、差は期間が長いほど広がる。DIP の累積 regret は劣線形、RMLP-2 は線形に増える。対象期間で 80% の改善。</td></tr>
+          <tr><td>カリフォルニア州（約 30,000 件）</td><td>\(2^{14}\) 件 × 50 回</td><td>推定した雑音の密度は多峰で対数凹でない。DIP は劣線形の regret で、最終的に RMLP-2 を上回る。</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表1　実データにもとづくシミュレーション（論文 5 節・図 11・12 にもとづく）。80% は 1 節の記述による。曲線の値は図にしかないので、ここでは本文に書かれた傾向だけを記した。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">価格最適化の研究の中での位置づけ</div>
+    <h2>線形の評価額で雑音の分布を仮定しない特徴量つき動的価格を、摂動のある線形バンディットに帰着させた</h2>
+    <ul class="def">
+      <li><strong>系統</strong>：特徴量つき動的価格。<a href="../javanmard-nazerzadeh/">Javanmard &amp; Nazerzadeh（2019）</a>の線形の評価額のモデルから雑音の分布の仮定を外し、価格決定を摂動のある線形バンディットとして解析した。雑音を未知にする先行研究の <a href="../shah-2019/">Shah et al.（2019）</a>は対数線形の評価額に限られ、共変量の空間を分割する <a href="../chen-gallego-2021/">Chen &amp; Gallego（2021）</a>の \(\widetilde{O}(T^{(2+d_0)/(4+d_0)})\) より、\(d_0 \ge 3\) では DIP のほうが良い（1.1 節）。</li>
+      <li><strong>同時期の研究との比較（Remark 3）</strong>：初回の投稿の後に出た <a href="../fan-2024/">Fan, Guo &amp; Yu</a>（論文が引用するのは 2021 年の arXiv 版）は \(F\) が \(m\) 回微分可能なとき \(\widetilde{O}(T^{(2m+1)/(4m-1)})\) を示しており、\(m = 2\) の \(T^{5/7}\) は DIP の主要項 \(T^{2/3}\) より大きい。Xu &amp; Wang（2022）の D2-EXP4 は敵対的な設定で \(\widetilde{O}(T^{3/4})\) である。</li>
+      <li><strong>主な前提と限界</strong>：\(\lVert\theta_0\rVert_1\) の上限 \(W\) と価格の上限 \(p_{\max}\) を既知とし、\(F\) のリプシッツ性と最適価格の近くでの二次の条件を仮定する。regret の上界には適応的に集めたデータでの推定誤差の項が残り、その収束のレートは理論では示されていない。</li>
+    </ul>
+    <p>（解説者の注）文献リストでは、この論文の離散化と摂動のある線形バンディットの定式化は後の研究に引き継がれている。<a href="../tullii-improved-2024/">Tullii et al.（2024）</a>は、この論文が予想した \(\widetilde{O}(T^{2/3})\) を \(F''\) の有界性などの仮定なしで達成し、<a href="../gong-minimax-2026/">Gong et al.（2026）</a>は同じ定式化で信頼区間の作り方を変えて上界を改善している。</p>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@article{luo2024distribution,
+  title   = {Distribution-Free Contextual Dynamic Pricing},
+  author  = {Luo, Yiyun and Sun, Will Wei and Liu, Yufeng},
+  journal = {Mathematics of Operations Research},
+  year    = {2024},
+  doi     = {10.1287/moor.2023.1369},
+  eprint  = {2109.07340},
+  archivePrefix = {arXiv}
+}</pre>
+    </div>
+    <p class="src">本文の要約と数値は arXiv 2109.07340v2（2023 年 3 月 6 日）の本文を読んだものによる。Mathematics of Operations Research に掲載されたことと DOI は出版社と NSF の公開記録のページで確認したが、出版版の本文と巻・号・ページは確認できておらず、BibTeX からは省いた。掲載の年（2024）は文献リストの記録によるもので、原典では確かめられていない。arXiv 版の題名は「Distribution-free」と綴っている。論文の図は使っていない。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、論文を読んでまとめた非公式の解説です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

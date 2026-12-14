@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Learn to Match（Zong ら 2026）：情報が時間をかけて明らかになる二面マッチングのベンチマーク（論文解説）</title>
+<meta name="description" content="Learn to Match: Two-Sided Matching with Temporally Extended Feedback（arXiv 2026）の非公式の解説。面接、マッチ後の段階的な観測、潜在的な特徴の変化、マッチの解消を含む二面マッチングを部分観測マルコフゲームとして定式化したベンチマーク Learn2Match と、PPO とバンディットの方法 CA-ETC の比較を紹介する。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = the one-step bandit view of matching and the CA-ETC baseline
+            --b (blue)   = temporally extended feedback (Learn2Match) and independent PPO
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+html[data-lang="en"] .lead { line-height: 1.45; letter-spacing: -0.005em; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-en); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+html[data-lang="ja"] .tb { font-family: var(--font-ja); }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.5rem/1.15 var(--font-en); letter-spacing: -0.02em; }
+html[data-lang="ja"] .points .k { font-family: var(--font-ja); font-size: 1.3rem; letter-spacing: 0; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+html[data-lang="ja"] .kicker { letter-spacing: 0.08em; }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 30ch; }
+html[data-lang="en"] h2 { line-height: 1.2; letter-spacing: -0.018em; }
+html[data-lang="ja"] h2 { max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.75rem; }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- interactive figure (optional; markup in the example page) ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: minmax(14rem, 18rem) 1fr; gap: 1.6rem; background: var(--paper); }
+.ctrl { display: flex; flex-direction: column; gap: 1.1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl .mix { height: 10px; border-radius: 999px; overflow: hidden; display: flex; background: var(--a); }
+.ctrl .mix i { display: block; background: var(--b); height: 100%; }
+.ctrl .legend { display: flex; justify-content: space-between; font-size: 0.82rem; color: var(--muted); }
+.grid { display: grid; grid-template-columns: auto 1fr 1fr; gap: 0.5rem 0.75rem; align-items: stretch; font-size: 0.92rem; }
+.grid .h { font-weight: 600; color: var(--muted); font-size: 0.82rem; align-self: end; }
+.cell { border: 1px solid var(--hair); border-radius: 10px; padding: 0.65rem 0.75rem; display: flex; flex-direction: column; gap: 0.4rem; }
+.cell .bar { height: 8px; background: var(--panel); border-radius: 999px; overflow: hidden; display: flex; }
+.cell .bar i { display: block; height: 100%; }
+.cell .bar i.fa { background: var(--a); } .cell .bar i.fb { background: var(--b); }
+.cell .nums { display: flex; justify-content: space-between; font: 500 0.85rem var(--font-mono); gap: 0.5rem; }
+.cell.bad { border-color: var(--a); background: var(--a-soft); }
+.rowlab { display: flex; flex-direction: column; justify-content: center; font-weight: 600; font-size: 0.88rem; line-height: 1.35; }
+.rowlab small { font-weight: 400; color: var(--muted); }
+.note { font-size: 0.88rem; color: var(--muted); grid-column: 1 / -1; line-height: 1.6; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+.points .k .katex { font-size: 1.1em; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  .lab { grid-template-columns: 1fr; padding: 1rem; }
+  .cell .nums { flex-direction: column; gap: 0; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.4rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { max-width: var(--prose); overflow-x: auto; }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← 双方向市場の推薦 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">arXiv · 2026</div>
+  <h1>Learn to Match: Two-Sided Matching with Temporally Extended Feedback</h1>
+  <p class="subtitle">情報が時間をかけて明らかになる二面マッチングを、マルチエージェント強化学習のベンチマークにする</p>
+
+  <ul class="authors">
+    <li><b>Haijing Zong</b><span>University of Washington（経済学）</span></li>
+    <li><b>Yancheng Liang</b><span>University of Washington（Allen School）</span></li>
+    <li><b>Boyang Zhou</b><span>University of Washington（Allen School）</span></li>
+    <li><b>Natasha Jaques</b><span>University of Washington（Allen School）</span></li>
+  </ul>
+
+  <p class="lead">マッチングのバンディットの研究は、組を作るたびに<span class="A">固定された選好についての雑音つきの報酬がすぐ返ってくる</span>と仮定することが多い。Zong らは、面接での選別、マッチ後に少しずつ分かる相性、在職中の変化、マッチの解消を含む市場を部分観測マルコフゲームとして定式化し、<span class="B">ベンチマーク Learn2Match</span> を作った。各エージェントが独立に学ぶ PPO は、バンディットの方法 CA-ETC より後悔が小さく社会厚生が大きかったが、探索の不足による損失は CA-ETC より大きかった。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://arxiv.org/abs/2606.06744">arXiv</a>
+    <a class="btn" href="https://sites.google.com/view/learn-to-match/home">Project</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。一度で報酬が返るバンディットの見方と、面接・マッチ・在職中の学習・継続か解消かの4段階の比較、在職期間とともに観測が真の値に近づく様子、評価に使う後悔・社会厚生・情報摩擦の損失、PPO と CA-ETC の比較、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">面接・マッチ・在職・解消</span><span class="d">各期に、面接の申し込みと受諾、マッチの申し込みと受諾、マッチの解消の順に行動する。報酬は解消されずに残った組だけが受け取る。</span></li>
+    <li><span class="k">PPO の後悔は約半分</span><span class="d">雑音がほぼない設定の小さな市場（5 対 5、200 期）でも、200 期の時点で PPO の両側の累積後悔は CA-ETC の約半分だった（本文の記述）。</span></li>
+    <li><span class="k">探索は CA-ETC が上</span><span class="d">同じ設定で情報摩擦の損失は CA-ETC がほぼ 0、PPO は約 400。PPO は少ない組だけを面接して長く続けるので、多くの組の相性が分からないまま残る。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>マッチングのバンディットは、組を作るとすぐに固定された選好の雑音つきの観測が返ると仮定している</h2>
+    <p>二面マッチングの学習の研究は、選好が分からない市場で安定マッチングを学ぶ問題を、組を作るたびにゼロ平均の準ガウス雑音つきの報酬が返るバンディットとして扱ってきた（<a href="../decentralized-bandit/">Liu ら（2021）</a>、<a href="../jagadeesan-2023/">Jagadeesan ら（2023）</a>、<a href="../parikh-2024/">Parikh ら（2024）</a>など）。論文は、現実の市場では情報が時間をかけて明らかになると指摘する。労働市場では、採用の前に面接や交渉に時間と手間がかかり、採用のあとも働き手が経験を積み、企業が生産性を学び、両者が続けるか別れるかを決める。デートの市場でも、相手の特徴は年齢や経験とともに変わる。</p>
+    <p>論文はこれを「時間的に広がったフィードバック（temporally extended feedback）」と呼ぶ。マッチの判断の結果は 1 期の報酬ではなく、その後の状態の変化を通じて現れる。強化学習でマッチング市場を扱った Min ら（2022）も、各期は中央の計画者が近視眼的に安定マッチングを作り、組ごとにすぐ報酬が返る設定だった。この論文は、各エージェントが分散して決める部分観測の設定で、面接、マッチ後の段階的な情報の開示、自分から関係を解消することを同時に扱う。</p>
+  </section>
+
+  <section id="model">
+    <div class="kicker">問題設定</div>
+    <h2>働き手と企業が潜在的な特徴を持ち、面接とマッチ後の在職期間を通じて互いの特徴を少しずつ観測する</h2>
+    <p>働き手 \(N^W\) 人と企業 \(N^F\) 社（学生と学校、男女などにも読み替えられる）の市場を、部分観測マルコフゲームとして書く。状態 \(s = (X(s), Y(s), M(s), H(s))\) は、両側の特徴、現在のマッチの集合、履歴からなる。働き手 \(i\) と企業 \(j\) は潜在的な特徴 \(x_i, y_j \in \mathbb{R}^d\) を持ち、相手の特徴は観測 \(\hat x_{ij}, \hat y_{ij}\) としてしか分からない。</p>
+    <ul class="def">
+      <li><strong>行動</strong>：申し込み（面接とマッチ）、受諾か拒否、解消の 3 種類。マッチの申し込みは働き手の側だけができ、面接した企業にだけ申し込める。解消はどちらの側からでもいつでもできる。</li>
+      <li><strong>報酬</strong>：マッチしている組では、働き手は \(\langle x_i, \hat y_{ij}(s)\rangle\)、企業は \(\langle \hat x_{ij}(s), y_j\rangle\) を受け取り、マッチしていなければ 0 である。</li>
+      <li><strong>漸近的な開示</strong>：同じ組が無限回マッチすれば、観測は潜在的な特徴に（定数 \(\epsilon\) の範囲まで）近づくと仮定する。</li>
+    </ul>
+    <p>ベンチマーク Learn2Match では、潜在的な特徴を \(N(0, I_d)\) から引く。面接では \(\hat y_{ij} = y_j + \varepsilon\)、\(\varepsilon \sim N(0, \sigma^2_{\text{interview}})\) を観測する。マッチ後は在職期間 \(\text{tenure}_{ij}\) に応じて次の観測を得て、それに応じた報酬を受け取る（\(\sigma^2_{\text{interview}} > \sigma^2_{\text{match}}\)）。</p>
+    <div class="eq">\[ \hat y_{ij} = \frac{y_j}{1 + e^{-\lambda_{\text{reveal}} \cdot \text{tenure}_{ij}}} + \epsilon_{\text{match}} \]</div>
+    <p>在職期間が 0 のとき観測の平均は真の値の半分で、長く続くほど真の値に近づく。\(\lambda_{\text{reveal}}\) は、実務経験による学習や人的資本の蓄積の速さを表す。そのため、今の見込みでは良いマッチがあとで望ましくなくなることもあり、マッチ後の学習と解消は 1 回の安定マッチングに帰着できない。同じ期の中でマッチして解消した組は報酬を得ないので、失敗したマッチには機会費用がかかる。</p>
+    <p>評価には 3 つの量を使う。</p>
+    <ul class="def">
+      <li><strong>後悔</strong>：潜在的な特徴のもとでの働き手最適の安定マッチング \(M^*\) の価値と、各期に実際に得た報酬との差を、働き手の側と企業の側でそれぞれ累積する。</li>
+      <li><strong>社会厚生</strong>：両側が受け取った報酬の合計。</li>
+      <li><strong>情報摩擦の損失</strong>：その時点の観測にもとづく選好での安定マッチング \(M^*(s_t)\) を、潜在的な特徴で評価した価値と、\(M^*\) の価値の差の累積。選好をまだ十分に知らないことによる損失を測る。</li>
+    </ul>
+  </section>
+
+  <section id="method">
+    <div class="kicker">比べた方法</div>
+    <h2>各エージェントが独立に学ぶ PPO と、探索してから安定マッチングに固定するバンディットの方法を比べる</h2>
+    <ul class="def">
+      <li><strong>独立 PPO</strong>：各エージェントが自分の局所的な状態（マッチの状況、届いた申し込み、面接の履歴、推定した特徴、在職期間、最近の報酬）を見て、面接の申し込み、マッチの申し込みと返事、解消を選ぶ。GRU を 1 層持つ再帰型の方策で、エピソードの累積報酬を最大化するように学ぶ。</li>
+      <li><strong>CA-ETC</strong>（Pagare と Ghosh 2024）：働き手をプレイヤー、企業を腕とみなす。探索の段階では衝突を避ける総当たりの予定に沿って、すべての組を面接、申し込み、受諾の順に通し、マッチした時点の報酬で選好を推定する。活用の段階では推定した選好で働き手が申し込む Gale–Shapley を実行し、そのマッチを保つ。これを段階ごとに繰り返す。</li>
+    </ul>
+    <p>論文は付録で、雑音がほぼない設定なら CA-ETC を Learn2Match の中で動かしても元の論文と同じ形の後悔の曲線（最初の探索で増え、固定すると横ばいになる）が出ることを確かめている。</p>
+  </section>
+
+  <section id="results">
+    <div class="kicker">実験の結果</div>
+    <h2>PPO は後悔と社会厚生で CA-ETC を上回ったが、情報摩擦の損失は大きかった</h2>
+    <div class="tblwrap">
+    <table class="tbl">
+      <thead><tr><th>設定</th><th>市場</th><th>\(d\)</th><th>\(T\)</th><th>\(\sigma_{\text{interview}}\)</th><th>\(\sigma_{\text{match}}\)</th><th>\(\lambda_{\text{reveal}}\)</th></tr></thead>
+      <tbody>
+        <tr><td>雑音がほぼない</td><td>5 対 5</td><td>3</td><td>200</td><td>\(10^{-6}\)</td><td>0</td><td>100</td></tr>
+        <tr><td>時間的に広がったフィードバック（小）</td><td>5 対 5</td><td>3</td><td>200</td><td>1</td><td>0.6</td><td>1</td></tr>
+        <tr><td>時間的に広がったフィードバック（大）</td><td>20 対 20</td><td>5</td><td>600</td><td>1</td><td>0.6</td><td>1</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="src">表1　実験の設定（論文 6.2 節）。雑音がほぼない設定の市場の大きさは、本文と Figure 2 の見出しから小さな市場と読んだ。</p>
+    <ul class="def">
+      <li><strong>雑音がほぼない設定</strong>：1 回の面接で潜在的な特徴が分かり、マッチ後もすぐに真の値が見える。マッチングのバンディットの情報の仮定に合わせた、CA-ETC に有利な設定である。それでも 200 期の時点で、PPO の企業の側と働き手の側の累積後悔は CA-ETC の約半分で、社会厚生も高かった。情報摩擦の損失は CA-ETC がほぼ 0、PPO は約 400 だった（本文の記述）。</li>
+      <li><strong>時間的に広がったフィードバックの設定</strong>：小さな市場でも大きな市場でも、PPO は 4 つの指標のうち 3 つ（2 つの後悔と社会厚生）で CA-ETC を上回り、情報摩擦の損失は CA-ETC が小さかった。論文は数値ではなく累積の曲線（Figure 3、5）で示している。大きな市場での PPO の学習曲線では、後悔は学習とともに減り、社会厚生は増えて収束するが、情報摩擦の損失は 0 にならずに収束した（Figure 4）。</li>
+    </ul>
+    <p>論文は、PPO が少ない組だけを面接し、見込みのある相手と長く続けることを、面接した組の割合と組ごとの在職期間の図（Figure 6）で示す。在職期間を通じた学習で実際の厚生は上がるが、面接しなかった多くの組は事前の見込みのまま残る。論文はこれを、関係が在職期間とともに持続的になる労働経済学の「キャリアの経路依存」になぞらえ、PPO のような適応性と、CA-ETC のような協調した探索や安定マッチングの構造を組み合わせる必要があるとまとめる。なお結論の節には、強化学習の方策が時間とともに情報摩擦の損失を減らすという記述もあるが、6.4 節の結果では PPO の情報摩擦の損失は CA-ETC より大きい。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">双方向市場の推薦の研究の中での位置づけ</div>
+    <h2>マッチングのバンディットの「すぐ返る報酬」という仮定を外し、面接と在職中の学習と解消を含む実験環境を作った</h2>
+    <ul class="def">
+      <li><strong>目的</strong>：アルゴリズムそのものより、時間的に広がったフィードバックのもとでマッチングの学習方法を比べるための共通の実験環境を作ること。</li>
+      <li><strong>解き方</strong>：市場を部分観測マルコフゲームとして実装し、分散したエージェントに面接、マッチ、解消を選ばせる。評価は安定マッチングにもとづく後悔、社会厚生、情報摩擦の損失。</li>
+      <li><strong>限界</strong>：論文自身が挙げるとおり、市場は小さく（最大 20 対 20）一対一のマッチングだけで、潜在的な特徴は正規分布、報酬は線形、情報の開示はシグモイドという特定の関数形に頼る。比べたのは PPO と CA-ETC の 1 つずつで、データは合成だけである。推薦システムが仲介する設定ではなく、エージェント自身が相手を選ぶ分散した市場を扱う。</li>
+      <li><strong>関係する研究</strong>：分散した市場でのバンディット学習（<a href="../decentralized-bandit/">Liu ら（2021）</a>）、文脈つきの拡張（<a href="../parikh-2024/">Parikh ら（2024）</a>）、市場の均衡の学習（<a href="../jagadeesan-2023/">Jagadeesan ら（2023）</a>）を、静的な選好を雑音つきの観測から学ぶ研究として引用し、その仮定を外す方向に進む。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@article{zong2026learn,
+  title   = {Learn to Match: Two-Sided Matching with Temporally Extended Feedback},
+  author  = {Zong, Haijing and Liang, Yancheng and Zhou, Boyang and Jaques, Natasha},
+  journal = {arXiv preprint arXiv:2606.06744},
+  year    = {2026}
+}</pre>
+    </div>
+    <p class="src">ページの数式と数値は arXiv 版（2606.06744v2、2026 年 6 月 8 日）を付録まで通読して書いた。v1（6 月 4 日）との違いは確認した範囲では抄録の末尾にプロジェクトのサイトへの案内が加わった点である。結果の数値は本文の記述（「約半分」「約 400」）だけで、図の曲線からは数値を読み取っていない。プロジェクトのサイトとコードは見ていない。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

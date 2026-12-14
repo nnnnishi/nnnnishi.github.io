@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inokuma et al.：処方的価格最適化の利益の出る価格の上下限の推定（論文解説）</title>
+<meta name="description" content="Estimating profitable price bounds for prescriptive price optimization（M. Inokuma, S. Ikeda, Y. Takano, arXiv:2508.15248）の非公式の解説。需要予測と価格最適化からなる処方的価格最適化で、最適化した価格での将来の総収益が大きくなるように価格の上下限を決める問題を2段階の最適化として書き、ブートストラップで最適価格の信頼区間を求める方法と、交差検証で推定した収益を Nelder–Mead 法で最大にする方法を提案する。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE — Japanese-only unofficial explainer
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Section: kicker label -> one-sentence claim (h2) -> short prose -> one figure.
+   Colour : two semantic accents only, used consistently in text, maths, figures and the teaser.
+            --a  (orange) = what goes wrong with fixed ranges: too narrow (missed opportunities), too wide
+                            (unrealistic prices), the quantile baseline that ignores revenue
+            --b  (blue)   = the proposed bounds: bootstrap confidence intervals of optimal prices and
+                            cross-validation-guided Nelder-Mead search for revenue-maximising bounds
+   Lang   : Japanese only (unofficial explainer). data-lang="ja" is fixed for shared teaser-engine.js.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.1rem); font-weight: 650; line-height: 1.12; letter-spacing: -0.022em; max-width: 26ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.22rem; line-height: 1.65; max-width: 42rem; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-ja); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.25rem/1.2 var(--font-ja); }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+.points .k .katex { font-size: 1.02em; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-ja); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 24em; }
+h2, .lead, .subtitle, .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.55rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 56rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+
+/* ---------- interactive figure ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: 1fr; gap: 1.4rem; background: var(--paper); }
+@media (min-width: 761px) {
+  .lab { grid-template-columns: minmax(15rem, 19rem) 1fr; gap: 1.6rem; }
+}
+.ctrl { display: flex; flex-direction: column; gap: 1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); color: var(--ink); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl .hint { font-size: 0.82rem; font-weight: 400; color: var(--muted); line-height: 1.5; }
+.lab-right { display: flex; flex-direction: column; gap: 0.85rem; }
+.lab-cards { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0.75rem; align-content: start; }
+.lcard { border: 1px solid var(--hair); border-radius: 10px; padding: 0.75rem 0.9rem; display: flex; flex-direction: column; gap: 0.25rem; background: #fff; }
+.lcard.ok { border-color: var(--b); background: var(--b-soft); }
+.lcard.bad { border-color: var(--a); background: var(--a-soft); }
+.lcard .lt { font-size: 0.82rem; font-weight: 600; color: var(--muted); }
+.lcard .lv { font: 650 1.08rem/1.3 var(--font-mono); color: var(--ink); }
+.lcard.ok .lv { color: var(--b); }
+.lcard.bad .lv { color: var(--a); }
+.lcard .ls { font-size: 0.83rem; color: var(--muted); line-height: 1.5; }
+.lab-plot { width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 10px; background: #fff; display: block; }
+.lab-plot text { font-family: var(--font-ja); }
+.lab .note { font-size: 0.88rem; color: var(--muted); grid-column: 1 / -1; line-height: 1.6; }
+
+/* ---------- tables ---------- */
+.tblwrap { max-width: var(--wide); overflow-x: auto; }
+table.tbl { border-collapse: collapse; font-size: 0.9rem; max-width: var(--wide); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.48rem 0.65rem; text-align: left; border-bottom: 1px solid var(--hair); vertical-align: top; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); white-space: nowrap; }
+table.tbl th.num, table.tbl td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+table.tbl th.ctr, table.tbl td.ctr { text-align: center; white-space: nowrap; }
+table.tbl th.A, table.tbl td.A { color: var(--a); font-weight: 600; }
+table.tbl th.B, table.tbl td.B { color: var(--b); font-weight: 600; }
+table.tbl tr.sep td { border-top: 1.5px solid var(--ink); font-weight: 600; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; font-family: var(--font-ja); }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .lab { padding: 1rem; }
+  .lab-cards { grid-template-columns: 1fr; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではなく、論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← データ駆動の価格最適化 文献リストへ</a></p>
+</div>
+<header class="hero">
+  <div class="venue">arXiv 2025 · arXiv:2508.15248</div>
+  <h1>Estimating profitable price bounds for prescriptive price optimization</h1>
+  <p class="subtitle">処方的価格最適化のための、利益の出る価格の上下限の推定</p>
+
+  <ul class="authors">
+    <li><b>Masato Inokuma</b><span>University of Tsukuba</span></li>
+    <li><b>Shunnosuke Ikeda</b><span>University of Tsukuba</span></li>
+    <li><b>Yuichi Takano</b><span>University of Tsukuba</span></li>
+  </ul>
+
+  <p class="lead">需要予測のモデルを作ってから価格を最適化する処方的価格最適化では、各商品の価格を下限と上限の間に制限するのがふつうである。<span class="A">範囲が狭すぎれば機会を逃し、広すぎれば現実的でない価格を提案する</span>。これまでの価格の範囲の推定は、過去のデータとの整合性や解釈しやすさを重視しており、収益の最大化は目的にしていなかった。本論文は、最適化した価格での将来の総収益が大きくなるように価格の上下限を決める問題を2段階の最適化として書き、<span class="B">ブートストラップで最適価格の信頼区間を求める方法</span>と、<span class="B">交差検証で推定した総収益を Nelder–Mead 法で最大にする方法</span>を提案した。合成データでは、商品数が少なく雑音が小さいとき、収益を保ったまま価格の範囲を狭められた。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://arxiv.org/abs/2508.15248">arXiv (2508.15248)</a>
+    <a class="btn" href="https://arxiv.org/pdf/2508.15248">PDF</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。価格の範囲が狭すぎると最適な価格を逃し、広すぎると非現実的な価格を提案するという問題、真の需要が分からないので上下限の選び方を2段階の最適化として書くこと、ブートストラップで最適価格のばらつきから区間を作る方法と交差検証の収益を Nelder–Mead 法で最大にする方法、データの大きさ・商品数・雑音の12条件でどの方法が良かったかの表、まとめとタイトルの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">上下限を2段階の最適化で書く</span><span class="d">内側の問題は推定した需要での価格最適化、外側は真の需要での総収益を、範囲の幅の合計 \(\Gamma\) 以下の制約のもとで最大にする（式 (5)〜(8)）。真の需要は未知なので、2つの近似の方法を作る。</span></li>
+    <li><span class="k">ブートストラップと交差検証</span><span class="d">方法1は復元抽出した 100 組のデータで最適価格を計算し、その平均 ± \(\kappa\) × 標準偏差を上下限にする（Algorithm 1）。方法2は K 分割の交差検証で推定した総収益を、ペナルティつきの Nelder–Mead 法で上下限について最大にする（Algorithm 2、式 (16)）。</span></li>
+    <li><span class="k">商品が少なく雑音が小さいと有効</span><span class="d">商品数 5 では、データが 1,000 件ならどの雑音でも分位点の方法を上回った。商品数 10 で雑音が大きいと分位点の方法のほうが良い条件もあった（図からの読み取りではなく本文の記述）。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景と問題設定</div>
+    <h2>処方的価格最適化の結果は価格の上下限で大きく変わるのに、上下限を収益のために決める方法はなかった</h2>
+    <p>処方的価格最適化（<a href="../ppo/">Ito &amp; Fujimaki, 2017</a>; <a href="../ikeda-ort-2023/">Ikeda et al., 2023</a>）は2段階からなる。まず過去の価格と販売数のデータで、複数の商品の価格が各商品の需要に与える影響を回帰モデルで表す。次にその需要予測のモデルを使って、総収益などを最大にする価格を最適化で求める。本論文では需要を価格の線形関数 \(d_j(p, \hat\theta_j) = \hat\theta_{j0} + \sum_{\ell}\hat\theta_{j\ell}p_\ell\) とし、係数は最小二乗で推定する（式 (2)）。価格最適化は次の問題である（式 (3)(4)）。</p>
+    <div class="eq">\[ \max_{p \in \mathbb R^m}\ f(p, \hat\Theta) = \sum_{j=1}^m d_j(p, \hat\theta_j)\,p_j \qquad \text{s.t.}\quad \alpha \le p \le \beta \]</div>
+    <p>先行研究の課題は主に2つあった（1 節）。需要予測のモデルと最適化の方法によっては計算が重いこと（<a href="../ferreira-2016/">Ferreira et al., 2016</a>; <a href="../ito-netflow-2016/">Ito &amp; Fujimaki, 2016</a> など）と、需要予測の誤差のせいで最適化した収益が楽観的に偏ること（<a href="../robust-qp/">Yabe et al., 2017</a>; <a href="../ito-unbiased-2018/">Ito et al., 2018</a>）である。どの研究も価格の上下限 \(\alpha, \beta\) の制約のもとで最適価格を求めているが、上下限そのものをどう決めるかは扱っていなかった。上下限は商品の種類や販売の時期で変わり、収益にも大きく効く。<span class="A">狭すぎれば大きな価格の変更ができずに機会を逃し、広すぎれば現実的でない価格を提案する危険がある</span>。</p>
+    <p>最近 Ikeda et al. は、過去の価格のデータから上下限を推定し、形状制約つきの最適化で調整する枠組みを提案した（<a href="../ikeda-range-2023/">Ikeda et al., 2023</a>; <a href="../ikeda-bounds-2025/">Ikeda et al., 2025</a>）。ただしこの枠組みは最適価格の解釈しやすさと観測データとの整合性を重視しており、価格最適化で得られる総収益や利益の最大化は目的にしていない。本論文はこの点を埋め、収益を最大にする上下限の推定を計算の枠組みとして作ることを目的にする。</p>
+  </section>
+
+  <section id="method">
+    <div class="kicker">提案手法</div>
+    <h2>真の需要での総収益を最大にする上下限は直接は求められないので、ブートストラップと交差検証で近似する</h2>
+    <p>推定した係数 \(\hat\Theta\) には誤差があるので、問題 (3)(4) を解いても真の総収益 \(f(p, \Theta^\star)\) が最大になるとは限らない。そこで機械学習のモデル選択の2段階の最適化の考え方（Bennett et al., 2008 ほか）にならい、上下限の推定を次の問題として書く（式 (5)〜(8)）。</p>
+    <div class="eq">\[ \max_{\hat p, \alpha, \beta}\ f(\hat p, \Theta^\star) \quad \text{s.t.}\quad \hat p \in \operatorname*{arg\,max}_{p}\bigl\{f(p, \hat\Theta) \bigm| \alpha \le p \le \beta\bigr\},\quad \sum_{j=1}^m(\beta_j - \alpha_j) \le \Gamma,\quad p^{\min} \le \alpha \le \beta \le p^{\max} \]</div>
+    <p>\(\Gamma\) は範囲の幅の合計を抑えるパラメータである。外側の目的に真の係数 \(\Theta^\star\) が入っているので、この問題は実際には解けない。論文はこれを近似する2つの方法を提案する。</p>
+    <ul class="def">
+      <li><strong>方法1：ブートストラップ（Algorithm 1）</strong>：過去のデータ \(n\) 件から復元抽出したデータを \(N^{bs}\) 組作り、それぞれで係数を推定して最適価格 \(\hat p^{(b)}\) を求める。商品ごとに最適価格の標本平均 \(\bar p_j\) と標本標準偏差 \(s_j\) を計算し、\(\alpha_j = \max\{p_j^{\min}, \bar p_j - \kappa s_j\}\)、\(\beta_j = \min\{p_j^{\max}, \bar p_j + \kappa s_j\}\) とする（式 (9)(10)）。\(\kappa\) は信頼区間の臨界値で、範囲の幅を決める。</li>
+      <li><strong>方法2：交差検証で導くブラックボックス最適化（Algorithm 2）</strong>：Ito et al. (2018) の K 分割の交差検証で、上下限 \((\alpha, \beta)\) を与えたときの真の総収益を推定する。各分割で、学習用のデータの係数 \(\Theta^{trn}_k\) で最適価格を求め、検証用のデータだけで推定した係数 \(\Theta^{vld}_k\) で収益を評価して平均する（式 (11)(12)）。この推定値 \(CV_X(\alpha, \beta)\) は閉じた式で書けないので、幅の制約と \(\alpha \le \beta\) を2乗のペナルティにして目的に入れ、箱の制約だけを残した問題を Nelder–Mead 法で解く（式 (16)(17)）。</li>
+    </ul>
+    <figure>
+      <svg class="fig" viewBox="0 0 880 300" role="img" aria-label="2つの方法の模式図。左はブートストラップで、復元抽出したデータごとの最適価格の分布の平均の前後 κ 標準偏差を上下限にする。右は交差検証で、上下限を変えながら学習用のデータで最適化し検証用のデータで収益を評価し、その平均が最大になる上下限を Nelder–Mead 法で探す。">
+        <rect x="14" y="14" width="420" height="272" rx="12" fill="#FFFFFF" stroke="#D9DEE6" stroke-width="1.4"/>
+        <text x="32" y="44" font-size="14.5" font-weight="700" fill="#1D4ED8">方法1：ブートストラップ</text>
+        <line x1="40" y1="220" x2="410" y2="220" stroke="#16202E" stroke-width="1.4"/>
+        <text x="410" y="240" font-size="12" fill="#5B6676" text-anchor="end">商品 j の最適価格 p̂ⱼ⁽ᵇ⁾</text>
+        <g fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1">
+          <rect x="120" y="204" width="22" height="16"/><rect x="144" y="186" width="22" height="34"/><rect x="168" y="150" width="22" height="70"/><rect x="192" y="118" width="22" height="102"/><rect x="216" y="104" width="22" height="116"/><rect x="240" y="128" width="22" height="92"/><rect x="264" y="160" width="22" height="60"/><rect x="288" y="190" width="22" height="30"/><rect x="312" y="208" width="22" height="12"/>
+        </g>
+        <line x1="227" y1="84" x2="227" y2="226" stroke="#16202E" stroke-width="1.6" stroke-dasharray="4 3"/>
+        <text x="227" y="76" font-size="12.5" fill="#16202E" text-anchor="middle">平均 p̄ⱼ</text>
+        <line x1="160" y1="96" x2="160" y2="232" stroke="#1D4ED8" stroke-width="2.4"/>
+        <line x1="294" y1="96" x2="294" y2="232" stroke="#1D4ED8" stroke-width="2.4"/>
+        <text x="160" y="256" font-size="12.5" font-weight="700" fill="#1D4ED8" text-anchor="middle">αⱼ = p̄ⱼ − κsⱼ</text>
+        <text x="294" y="256" font-size="12.5" font-weight="700" fill="#1D4ED8" text-anchor="middle">βⱼ = p̄ⱼ + κsⱼ</text>
+        <text x="40" y="276" font-size="12" fill="#5B6676">予測が不正確だと最適価格がばらつき、範囲が広がる</text>
+        <rect x="446" y="14" width="420" height="272" rx="12" fill="#FFFFFF" stroke="#D9DEE6" stroke-width="1.4"/>
+        <text x="464" y="44" font-size="14.5" font-weight="700" fill="#1D4ED8">方法2：交差検証＋Nelder–Mead 法</text>
+        <g font-size="12.5" text-anchor="middle">
+          <rect x="468" y="62" width="160" height="46" rx="8" fill="#F2F4F7" stroke="#5B6676"/>
+          <text x="548" y="82" fill="#16202E">候補の上下限</text><text x="548" y="100" fill="#16202E">(α, β)</text>
+          <rect x="468" y="132" width="160" height="46" rx="8" fill="#F2F4F7" stroke="#5B6676"/>
+          <text x="548" y="152" fill="#16202E">学習用の係数 Θₖᵗʳⁿ で</text><text x="548" y="170" fill="#16202E">最適価格を求める</text>
+          <rect x="468" y="202" width="160" height="46" rx="8" fill="#E7EEFC" stroke="#1D4ED8"/>
+          <text x="548" y="222" fill="#16202E">検証用の係数 Θₖᵛˡᵈ で</text><text x="548" y="240" fill="#16202E">収益を評価して平均</text>
+          <rect x="676" y="118" width="170" height="74" rx="8" fill="#E7EEFC" stroke="#1D4ED8"/>
+          <text x="761" y="142" font-weight="700" fill="#1D4ED8">Nelder–Mead 法</text>
+          <text x="761" y="162" fill="#16202E">CV(α, β) − ペナルティ</text>
+          <text x="761" y="180" fill="#16202E">を最大にする</text>
+        </g>
+        <g stroke="#5B6676" stroke-width="1.6" fill="none"><path d="M548,108 L548,128"/><path d="M548,178 L548,198"/><path d="M628,225 C660,225 700,215 720,196"/><path d="M720,118 C700,90 660,85 632,85"/></g>
+        <g fill="#5B6676"><polygon points="543,126 553,126 548,132"/><polygon points="543,196 553,196 548,202"/><polygon points="716,198 726,194 722,190"/><polygon points="636,80 628,85 636,90"/></g>
+        <text x="464" y="276" font-size="12" fill="#5B6676">商品数が増えると探索の次元（2m）が増え、時間がかかる</text>
+      </svg>
+      <figcaption>図1　2つの上下限の推定の方法（解説者による模式図。Algorithm 1・2 と式 (9)〜(17) を整理した。ヒストグラムは例）。</figcaption>
+    </figure>
+  </section>
+
+  <section id="experiments">
+    <div class="kicker">数値実験</div>
+    <h2>商品が少なく雑音が小さいときは収益を保ったまま範囲を狭められ、データが増えるほど分位点の方法との差が開いた</h2>
+    <p>実験は線形の需要の合成データで行った（3 節）。真の係数は、切片を \(U(m, 3m)\)、自己の価格の係数を \(U(-2m, -3m)\)、ほかの商品の価格の係数を \(U(0, 3)\) から引き、価格は \(N(0.8, 0.1^2)\) から引いた。需要には正規の雑音を足し、雑音の水準 \(\delta = \sqrt{\sigma^2/\mathbb E[d^2]}\) を \(\{0.25, 0.50, 0.75\}\) とした（式 (18)(19)）。価格の可能な範囲は \([0.5, 1.1]\) である。比べたのは、過去の価格の \(q\) 分位点を上下限にする<span class="A">分位点の方法</span>（\(q \in \{60\%, 65\%, \dots, 100\%\}\)、Ikeda et al., 2025）、ブートストラップ（\(N^{bs} = 100\)、\(\kappa\) は 60%〜100% の信頼区間に対応）、交差検証（\(\lambda_1 = \lambda_2 = 1\)、\(\Gamma \in \{0.25, 0.50, \dots, 3.00\}\)）の3つである。評価は、真の最適価格での収益に対する比（相対収益、式 (21)）と、商品あたりの範囲の幅の平均（式 (22)）で、100 回の独立な試行の平均をとった。</p>
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead><tr><th>データ数 \(n\)</th><th>商品数 \(m\)</th><th class="ctr">\(\delta = 0.25\)</th><th class="ctr">\(\delta = 0.50\)</th><th class="ctr">\(\delta = 0.75\)</th></tr></thead>
+        <tbody>
+          <tr><td>300</td><td>5</td><td class="ctr B">提案の2つ</td><td class="ctr B">提案の2つ</td><td class="ctr">交差検証（ブートストラップは低下）</td></tr>
+          <tr><td>300</td><td>10</td><td class="ctr B">提案の2つ</td><td class="ctr A">分位点</td><td class="ctr A">分位点</td></tr>
+          <tr><td>1,000</td><td>5</td><td class="ctr B">提案の2つ</td><td class="ctr B">提案の2つ</td><td class="ctr B">提案の2つ</td></tr>
+          <tr><td>1,000</td><td>10</td><td class="ctr B">提案の2つ</td><td class="ctr B">提案の2つ</td><td class="ctr A">分位点（提案がやや劣る）</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表1　範囲を狭めたときに相対収益が高かった方法（論文の結果の節の本文の記述を解説者が表にまとめた。Figure 1・2 の曲線の数値は本文にないので載せていない）。</p>
+    <p>分位点の方法は過去の価格の分布だけに頼るので、範囲を狭めると最適価格を範囲から外して収益が下がった。一方、提案の2つの方法は商品数が少なく雑音が小さいときに、収益を保ったまま範囲を狭められた。著者らは、高次元で雑音の大きいデータでは提案の方法がうまく働かないことがあり、そうした非常に難しい状況では分位点のような単純な方法のほうが役に立つかもしれないと述べている。</p>
+    <p>商品ごとの需要予測の精度 \(R^2\) と範囲の幅の関係（\(m = 5\)、\(n = 1000\)、\(\kappa = 1.645\)、\(\Gamma = 2.5\)、Figure 3）では、2つの方法が逆の傾向を示した。ブートストラップは雑音が小さいと全体に狭い範囲を設定し、雑音が大きくなると \(R^2\) の低い商品で範囲を広げた。予測の精度が低いとブートストラップの最適価格がばらつくためである。交差検証は雑音が小さいと全体に広い範囲を設定し、雑音が大きくなると \(R^2\) の低い商品で範囲を狭めた。予測が不安定なほど最適価格が信頼できないので、範囲を狭めて価格の誤りの危険を抑えるためだと著者らは説明する。計算時間（\(m = 2, \dots, 10\)、Figure 4）は、ブートストラップでは商品数とともにわずかに増えるだけだったが、交差検証では商品数が多いと Nelder–Mead 法に時間がかかり大きく増えた。どちらもデータの大きさにはほとんど影響されなかった。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">価格最適化の研究の中での位置づけ</div>
+    <h2>処方的価格最適化の価格の上下限を、解釈しやすさではなく将来の収益のために推定する方向を開いた</h2>
+    <ul class="def">
+      <li><strong>解く問題と前提</strong>：複数の商品の過去の価格と販売数から線形の需要を最小二乗で推定し、総収益を最大にする処方的価格最適化で、各商品の価格の上下限を決める。範囲の幅の合計 \(\Gamma\) やブートストラップの臨界値 \(\kappa\) は使う側が決めるパラメータで、実験ではいくつもの値を並べて比べている。</li>
+      <li><strong>先行研究との違い</strong>：上下限を過去の価格から推定して形状制約で調整する <a href="../ikeda-range-2023/">Ikeda et al. (2023)</a> と <a href="../ikeda-bounds-2025/">Ikeda et al. (2025)</a> の枠組みは解釈しやすさとデータとの整合性を目的にしていたのに対し、本論文は最適化した価格での総収益を目的にする。方法2の収益の推定には、処方的価格最適化の楽観的な偏りを補正する <a href="../ito-unbiased-2018/">Ito et al. (2018)</a> の交差検証をそのまま使う。（解説者の注）需要予測の誤差に対処する点では、頑健な最適化の <a href="../robust-qp/">Yabe et al. (2017)</a> や <a href="../ikeda-robust-2025/">Ikeda et al. (2025)</a> とも目的が近いが、本論文は最適化の問題は変えずに制約の範囲を調整する。</li>
+      <li><strong>限界と今後の課題</strong>：線形回帰の需要予測に限っており、回帰木などの非線形の予測モデルへの拡張を今後の課題に挙げる。K 分割の交差検証を、需要予測のハイパーパラメータや頑健な価格最適化の不確かさの集合の調整に使うことも挙げている（結論）。（解説者の注）実験は合成データだけで、実データでの検証はない。目的は総収益で、費用を引いた利益は扱っていない。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <p class="src">このページの数式・表・記述は arXiv 2508.15248v1（2025 年 8 月 21 日）の PDF の全文にもとづく。価格の分布の分散は PDF のテキストでは読み取りにくかったので、arXiv の HTML 版で \(N(0.8, 0.1^2)\) であることを確かめた。自己の価格の係数の分布は原文どおり \(U(-2m, -3m)\) と書いた。結果の図（Figure 1〜4）の曲線の値は本文に数値がないので使わず、本文の記述だけを表1にまとめた。2026 年 12 月の時点で査読つきの出版版は確認できていない。</p>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@article{inokuma2025estimating,
+  title   = {Estimating profitable price bounds for prescriptive price optimization},
+  author  = {Inokuma, Masato and Ikeda, Shunnosuke and Takano, Yuichi},
+  journal = {arXiv preprint arXiv:2508.15248},
+  year    = {2025}
+}</pre>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、論文を読んでまとめた非公式の解説です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

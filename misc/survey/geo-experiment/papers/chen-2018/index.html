@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chen ら（2018）：検索クエリの量で調整してメディアミックスモデルの検索広告の偏りを補正する（論文解説）</title>
+<meta name="description" content="Bias Correction For Paid Search In Media Mix Modeling（arXiv, 2018）の非公式の解説。検索広告の選択バイアスを因果ダイアグラムで整理し、関連する検索クエリ量が back-door 基準を満たすことを使った補正法（SBC）と、無作為化ジオ実験の結果と照合した事例を紹介する。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = naive regression / selection bias; --b (blue) = search bias correction (SBC) via search query volume
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+@media (max-width: 760px) { .notice a { white-space: normal; } }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+html[data-lang="en"] .lead { line-height: 1.45; letter-spacing: -0.005em; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-en); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+html[data-lang="ja"] .tb { font-family: var(--font-ja); }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.5rem/1.15 var(--font-en); letter-spacing: -0.02em; }
+html[data-lang="ja"] .points .k { font-family: var(--font-ja); font-size: 1.3rem; letter-spacing: 0; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+html[data-lang="ja"] .kicker { letter-spacing: 0.08em; }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 30ch; }
+html[data-lang="en"] h2 { line-height: 1.2; letter-spacing: -0.018em; }
+html[data-lang="ja"] h2 { max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.75rem; }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+.points .k .katex { font-size: 1.1em; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.4rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { max-width: var(--prose); overflow-x: auto; }
+table.tbl.txt th, table.tbl.txt td { text-align: left; }
+</style>
+
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← エリアA/Bテスト（地域単位の実験）の設計と分析 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">arXiv · Google 技術報告 · 2018</div>
+  <h1>Bias Correction For Paid Search In Media Mix Modeling</h1>
+  <p class="subtitle">メディアミックスモデルにおける検索広告の偏りの補正</p>
+
+  <ul class="authors">
+    <li><b>Aiyou Chen</b><span>Google</span></li>
+    <li><b>David Chan</b><span>Google</span></li>
+    <li><b>Mike Perry</b><span>Google</span></li>
+    <li><b>Yuxue Jin</b><span>Google</span></li>
+    <li><b>Yunting Sun</b><span>Google</span></li>
+    <li><b>Yueqing Wang</b><span>Google</span></li>
+    <li><b>Jim Koehler</b><span>Google</span></li>
+  </ul>
+
+  <p class="lead">検索広告は需要があるところに出るため、メディアミックスモデル（MMM）で売上を広告費に回帰すると効果が大きく出すぎる。著者らはこの選択バイアスを因果ダイアグラムで整理し、<span class="B">関連する検索クエリの量</span>が Pearl の back-door 基準を満たすことを示して、それを滑らかな関数で調整する補正法（SBC）を導いた。3つの事例で、<span class="A">素朴な回帰</span>が無作為化ジオ実験の約3〜15倍の ROAS を出す一方、補正後の推定は実験の値にずっと近づいた。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://arxiv.org/abs/1807.03292">論文（arXiv）</a>
+    <a class="btn" href="https://arxiv.org/pdf/1807.03292v1">PDF</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。検索広告の選択バイアス、検索クエリ量による back-door 調整、クエリの3分類と加法モデル、3つの事例での素朴な推定と補正後の推定の比較、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">検索クエリ量で back-door を閉じる</span><span class="d">検索広告の予算に上限がなく、クエリ量を固定すれば需要が入札に影響しないという仮定のもとで、関連クエリ量 \(V\) が広告費と売上の間の裏口の経路をすべてふさぐ。</span></li>
+    <li><span class="k">素朴な推定は実験の約15倍</span><span class="d">事例1（実験の推定値を1に指数化）では、素朴な回帰が 14.7、カテゴリ検索量で需要を調整しても 7.1 だったのに対し、補正法（SBC）は 3.0（標準誤差 1.02）だった。</span></li>
+    <li><span class="k">広告以外のメディアのデータは不要</span><span class="d">検索の予算が他のメディアの予算と連動しない場合は、検索広告費・関連クエリ量・KPI の3つだけで検索広告の ROAS を一致推定できる。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>検索広告は需要が高いときに多く出るため MMM の回帰では効果が過大になる</h2>
+    <p>メディアミックスモデル（MMM）は、売上などの KPI を各メディアの出稿量・価格・経済要因に回帰して、メディアごとの効果を推定する観察データの手法である。論文は、MMM の課題（データの収集、モデルの特定、広告のターゲティングによる選択バイアス）を整理した <a href="../chan-perry-2017/">Chan と Perry（2017）</a>を受け、その中でも検索広告の選択バイアスに絞って補正法を導く。</p>
+    <p>検索広告は、利用者が関連する語を検索したときにだけオークションを経て表示される。需要が高まると検索が増え、広告費も売上も同時に増えるため、売上を広告費に回帰すると、需要による売上の増加まで広告の効果として数えてしまう。さらに、検索結果の自然検索（オーガニック）のリンク経由の売上も広告費と正に相関する。論文はこれらを因果ダイアグラムで表し、どの変数で調整すれば広告の因果効果（ROAS：広告費1単位あたりの KPI の増分）が識別できるかを Pearl の back-door 基準で判定する。</p>
+  </section>
+
+  <section id="method">
+    <div class="kicker">手法</div>
+    <h2>関連する検索クエリの量を滑らかな関数で調整する加法モデルで ROAS を推定する</h2>
+    <p>期間 \(t\) の検索広告費を \(X_t\)、売上を \(Y_t\) として、関心のあるパラメータは \(Y_t = \beta_0 + \beta_1 X_t + \varepsilon_t\) の \(\beta_1\)（検索広告の ROAS）である。誤差 \(\varepsilon\) には需要そのものの効果 \(\varepsilon_0\) と自然検索の効果 \(\varepsilon_1\) が含まれ、どちらも広告費と正に相関するため、最小二乗の推定値の期待値は \(\beta_1 + \mathrm{cov}(X, \varepsilon)/\mathrm{var}(X)\) と上に偏る。</p>
+    <p>論文は次の2つの仮定を置く。（a）検索広告の予算に上限がない（入札の最適化で出稿量を管理している）。（b）関連する検索クエリの量を固定すれば、需要などが入札や競合の行動を通じて広告費に与える影響は無視できる。このとき、需要から広告費への経路はすべて検索クエリの量 \(V\) を通るので、\(V\) は back-door 基準を満たす。定理1は、\(X\) と \(V\) が完全相関でなければ、次の加法モデルで \(\beta_1\) を一致推定できることを示す。</p>
+    <div class="eq">\[ Y = \beta_0 + \beta_1 X + f(V) + \eta \]</div>
+    <ul class="def">
+      <li><strong>検索クエリの3分類</strong>：対象地域・期間の全クエリについて、自然検索の結果に表示された URL を（1）広告主、（2）上位の競合、（3）同じ業種のその他、（4）業種外に分ける。業種の表示が少ないクエリは捨て、広告主の比率がしきい値を超えれば「広告主寄り」、競合の比率が超えれば「競合寄り」、それ以外を「一般の関心」とする。しきい値は経験的に 50% が妥当だったとされる。各期間の検索回数を3系列 \(V_1, V_2, V_3\) に集計する。</li>
+      <li><strong>当てはめ</strong>：\(f(V)\) を \(s(V_1) + s(V_2) + s(V_3)\) と加法の滑らかな関数で近似し、R の mgcv の GAM（REML）で \(Y \sim \beta_0 + \beta_1 X + s(V_1) + s(V_2) + s(V_3)\) を当てはめる。観測が多ければ3次元のテンソル積の平滑化 \(te(V_1, V_2, V_3)\) も使える。比較のために、素朴な回帰 \(Y \sim \beta_0 + \beta_1 X\) と、カテゴリ全体の検索量 \(S\) で需要を調整した \(Y \sim \beta_0 + \beta_1 X + s(S)\) も推定する。</li>
+      <li><strong>他のメディアがある場合</strong>（定理2）：検索の予算が他のメディアの予算と連動しなければ、他のメディアの変数を入れずに同じ回帰で \(\beta_1\) を推定できる。予算を通じて連動する場合は \((V, X_2)\) で調整する必要があり、他のメディアの遅れの効果も問題になる。一方、\((X_1, V)\) は他のメディア \(X_2\) の効果の back-door 基準を満たさないため、同じデータから \(X_2\) の効果は一致推定できない。論文は、検索の効果を先に補正つきで推定して固定し、その後で他のメディアを通常の MMM で推定する手順を挙げている。</li>
+    </ul>
+
+    <svg class="fig" viewBox="0 0 640 260" role="img" aria-label="模式図。消費者の需要が検索クエリ量を通じて検索広告費に影響し、需要と自然検索が売上にも影響する。検索クエリ量で条件づけると、広告費から売上への裏口の経路がふさがる。">
+      <rect x="20" y="104" width="120" height="48" rx="10" fill="#F2F4F7" stroke="#5B6676" stroke-width="1.5"/>
+      <text x="80" y="133" font-size="14" fill="#16202E" text-anchor="middle">消費者の需要</text>
+      <rect x="196" y="104" width="130" height="48" rx="10" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="2.5"/>
+      <text x="261" y="126" font-size="14" font-weight="600" fill="#1D4ED8" text-anchor="middle">関連クエリ量 V</text>
+      <text x="261" y="144" font-size="12" fill="#1D4ED8" text-anchor="middle">（調整する）</text>
+      <rect x="390" y="30" width="120" height="48" rx="10" fill="#FCEBDF" stroke="#C2410C" stroke-width="2"/>
+      <text x="450" y="59" font-size="14" fill="#C2410C" text-anchor="middle">検索広告費 X</text>
+      <rect x="390" y="178" width="120" height="48" rx="10" fill="#F2F4F7" stroke="#5B6676" stroke-width="1.5"/>
+      <text x="450" y="207" font-size="14" fill="#16202E" text-anchor="middle">自然検索</text>
+      <rect x="548" y="104" width="76" height="48" rx="10" fill="#16202E"/>
+      <text x="586" y="133" font-size="14" fill="#fff" text-anchor="middle">売上 Y</text>
+      <g stroke="#5B6676" stroke-width="1.6" fill="none">
+        <line x1="140" y1="128" x2="192" y2="128"/>
+        <line x1="326" y1="118" x2="386" y2="62"/>
+        <line x1="326" y1="138" x2="386" y2="196"/>
+        <line x1="510" y1="196" x2="548" y2="146"/>
+        <path d="M80 152 Q80 248 300 248 Q540 248 580 156"/>
+      </g>
+      <line x1="510" y1="62" x2="548" y2="110" stroke="#1D4ED8" stroke-width="3"/>
+      <text x="536" y="76" font-size="12" fill="#1D4ED8">β₁</text>
+      <text x="320" y="20" font-size="12.5" fill="#5B6676" text-anchor="middle">X への矢印は V からだけ（仮定 a・b）。V で条件づけると裏口の経路がふさがる（模式図）。</text>
+    </svg>
+  </section>
+
+  <section id="experiments">
+    <div class="kicker">事例による検証</div>
+    <h2>3つの事例で無作為化ジオ実験の結果と比べると補正後の推定は実験に近づいた</h2>
+    <p>検索広告が支出の大半を占める3つの広告主（業種が異なる）で、日次の検索広告費・KPI・クエリ量を使って推定し、同じ時期に広告主が実施した無作為化ジオ実験（DMA を人口構成で対にして対ごとに処置と対照に割り付け、<a href="../kerman-2017/">Kerman ら（2017）</a>の方法で ROAS を推定）の結果を基準にした。データの秘匿のため、各事例の値は実験の点推定を1とした指数で示されている。</p>
+
+    <div class="tblwrap">
+    <table class="tbl">
+      <thead>
+        <tr>
+          <th>事例（KPI・期間）</th>
+          <th class="A">素朴な回帰</th>
+          <th>需要調整（カテゴリ検索量）</th>
+          <th class="B">SBC（補正法）</th>
+          <th>ジオ実験</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td>事例1（店舗の取引額、65日）</td><td class="A">14.7 (0.83)</td><td>7.1 (1.51)</td><td class="B">3.0 (1.02)</td><td>1 (0.66)</td></tr>
+        <tr><td>事例2（問い合わせ件数、135日）</td><td class="A">8.4 (1.30)</td><td>7.3 (1.14)</td><td class="B">1.9 (0.71)</td><td>1 (0.14)</td></tr>
+        <tr><td>事例3（サイト訪問数、88日）</td><td class="A">2.9 (0.23)</td><td>1.4 (0.33)</td><td class="B">0.8 (0.28)</td><td>1</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="src">論文 6.1〜6.3 節の本文の値。ジオ実験の点推定を1とした指数で、括弧内は標準誤差（事例3の実験の標準誤差は本文に数値がない）。</p>
+
+    <ul class="def">
+      <li><strong>3つの事例に共通する傾向</strong>：素朴な回帰は ROAS を大きく過大評価し、カテゴリ検索量による需要の調整は偏りを減らすが十分ではなく、SBC は標準誤差を考えると実験の値とおおむね整合した。事例1では広告主寄りのクエリ量と広告費の相関が 0.91 と高く、事例2では 0.47 と低かったが、どちらでも補正が効いた。当てはめた \(s(V_1)\)（広告主寄りのクエリ量）はほぼ直線の単調増加で、競合寄りのクエリ量は有意でなかった。</li>
+      <li><strong>複雑な事例（事例4）</strong>：3年間に十数のメディアに出稿し、検索広告が支出の3分の1超を占める広告主で、検索の予算に上限がないことから定理2の単純な場合とみなして年ごとに推定した。SBC の2013年の値を1とすると、素朴な推定は 3.43、3.57、3.54（2013〜2015年）とほぼ一定だったが、SBC は 1、1.29、1.80 と年々上がった。この事例には実験の基準がない。</li>
+      <li><strong>使えない場面</strong>：論文は、上位の競合や重要なクエリを取りこぼすなどデータの質が悪い場合、検索広告の効果に遅れがある場合、\(V\) を従来の MMM に共変量として足すだけの場合、メディア間の相乗効果が強い場合、競合のマーケティングの影響が大きくデータがない場合、市場環境が急変した場合を、そのまま適用すると不十分な例に挙げている。受賞で映画の需要とクリック率が同時に上がる例のように、需要が \(V\) を通らずに広告費に影響する場合も仮定が崩れる。</li>
+    </ul>
+  </section>
+
+  <section id="position">
+    <div class="kicker">エリアA/Bテスト（地域単位の実験）の研究の中での位置づけ</div>
+    <h2>無作為化ジオ実験を真値として観察データの MMM を検証した Google の初期の例である</h2>
+    <ul class="def">
+      <li><strong>MMM の課題への一つの答え</strong>：<a href="../chan-perry-2017/">Chan と Perry（2017）</a>が挙げた MMM の選択バイアスのうち、検索広告について補正法を与え、ベイズ MMM の <a href="../jin-2017/">Jin ら（2017）</a>の枠組みとの組み合わせ方（検索の効果を先に固定する）も述べている。検索広告の偏りは、eBay の実験で検索広告の効果を測った <a href="../blake-2015/">Blake ら（2015）</a>や、観察データが広告効果を過大評価することを示した <a href="../lewis-2011/">Lewis ら（2011）</a>、<a href="../gordon-2019/">Gordon ら</a>（引用は2016年の白書版）の問題意識と重なる。</li>
+      <li><strong>ジオ実験を基準に使う</strong>：検証の基準には、<a href="../vaver-koehler-2011/">Vaver と Koehler（2011）</a>以来の Google のジオ実験と、<a href="../kerman-2017/">Kerman ら（2017）</a>の時系列回帰による ROAS の推定を使っている。実験で観察手法を検証・較正するという使い方は、のちに同じグループの <a href="../chen-au-2022/">Chen と Au（2022）</a>が対にしたジオ実験の頑健な推定を扱う際にも参考文献として引かれている。</li>
+      <li><strong>観察データと実験の分担</strong>：SBC は日次の全国データで検索広告の ROAS を推定するが、仮定（予算の上限がない、需要はクエリ量を通じてだけ広告費に効く）は観察データからは検証しにくく、論文自身も広告主に仮定を確かめるよう勧めている。仮定に頼らずに効果を測るにはジオ実験が必要であり、ジオ実験の結果は観察モデルの当否を判断する基準として位置づけられている。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@misc{chen2018bias,
+  title         = {Bias Correction For Paid Search In Media Mix Modeling},
+  author        = {Chen, Aiyou and Chan, David and Perry, Mike and Jin, Yuxue and Sun, Yunting and Wang, Yueqing and Koehler, Jim},
+  year          = {2018},
+  eprint        = {1807.03292},
+  archivePrefix = {arXiv},
+  primaryClass  = {stat.AP},
+  url           = {https://arxiv.org/abs/1807.03292}
+}</pre>
+    </div>
+    <p class="src">ページの記述と数値は arXiv の第1版（1807.03292v1、2018年7月9日投稿、本文の日付は2018年7月10日）の本文と表7.1による。arXiv にはこの版しかない。事例の値は論文が実験の点推定（事例4は SBC の2013年の値）を1に指数化して示したもので、実際の規模は公開されていない。図 6.2 の棒グラフから値は読まず、本文に書かれた数値だけを載せた。論文の図は使っていない。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

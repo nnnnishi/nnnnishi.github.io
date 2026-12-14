@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nambiar, Simchi-Levi & Wang：需要モデルの誤りのもとでの動的な学習と価格設定（論文解説）</title>
+<meta name="description" content="Dynamic Learning and Pricing with Model Misspecification（Management Science 2019）の非公式の解説。線形の需要モデルの誤りが価格と予測誤差の相関（価格の内生性）を生むことを示し、価格に無作為の揺らぎを加えて操作変数に使う RPS で O(√T) の regret を示す。ファッション小売のデータの模擬では貪欲法より収益が 7〜21% 高い。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* Japanese-only unofficial explainer. Colour: --a (orange) = misspecified linear model, greedy / one-stage regression and their biased elasticity; --b (blue) = random price shocks (RPS) used as an instrument. */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.1rem); font-weight: 650; line-height: 1.12; letter-spacing: -0.022em; max-width: 26ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.22rem; line-height: 1.65; max-width: 42rem; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-ja); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.25rem/1.2 var(--font-ja); }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+.points .k .katex { font-size: 1.02em; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-ja); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 24em; }
+h2, .lead, .subtitle, .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.55rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 56rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+
+/* ---------- interactive figure ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: 1fr; gap: 1.4rem; background: var(--paper); }
+@media (min-width: 761px) {
+  .lab { grid-template-columns: minmax(15rem, 19rem) 1fr; gap: 1.6rem; }
+}
+.ctrl { display: flex; flex-direction: column; gap: 1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); color: var(--ink); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl .hint { font-size: 0.82rem; font-weight: 400; color: var(--muted); line-height: 1.5; }
+.lab-right { display: flex; flex-direction: column; gap: 0.85rem; }
+.lab-cards { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0.75rem; align-content: start; }
+.lcard { border: 1px solid var(--hair); border-radius: 10px; padding: 0.75rem 0.9rem; display: flex; flex-direction: column; gap: 0.25rem; background: #fff; }
+.lcard.ok { border-color: var(--b); background: var(--b-soft); }
+.lcard.bad { border-color: var(--a); background: var(--a-soft); }
+.lcard .lt { font-size: 0.82rem; font-weight: 600; color: var(--muted); }
+.lcard .lv { font: 650 1.08rem/1.3 var(--font-mono); color: var(--ink); }
+.lcard.ok .lv { color: var(--b); }
+.lcard.bad .lv { color: var(--a); }
+.lcard .ls { font-size: 0.83rem; color: var(--muted); line-height: 1.5; }
+.lab-plot { width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 10px; background: #fff; display: block; }
+.lab-plot text { font-family: var(--font-ja); }
+.lab .note { font-size: 0.88rem; color: var(--muted); grid-column: 1 / -1; line-height: 1.6; }
+
+/* ---------- tables ---------- */
+.tblwrap { max-width: var(--wide); overflow-x: auto; }
+table.tbl { border-collapse: collapse; font-size: 0.9rem; max-width: var(--wide); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.48rem 0.65rem; text-align: left; border-bottom: 1px solid var(--hair); vertical-align: top; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); white-space: nowrap; }
+table.tbl th.num, table.tbl td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+table.tbl th.ctr, table.tbl td.ctr { text-align: center; white-space: nowrap; }
+table.tbl th.A, table.tbl td.A { color: var(--a); font-weight: 600; }
+table.tbl th.B, table.tbl td.B { color: var(--b); font-weight: 600; }
+table.tbl tr.sep td { border-top: 1.5px solid var(--ink); font-weight: 600; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; font-family: var(--font-ja); }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .lab { padding: 1rem; }
+  .lab-cards { grid-template-columns: 1fr; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではなく、論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← データ駆動の価格最適化 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">Management Science 2019 · Vol. 65, No. 11</div>
+  <h1>Dynamic Learning and Pricing with Model Misspecification</h1>
+  <p class="subtitle">需要モデルの誤りが生む価格の内生性を、価格に加えた無作為の揺らぎで断ち切る</p>
+
+  <ul class="authors">
+    <li><b>Mila Nambiar</b><span>MIT（Operations Research Center）</span></li>
+    <li><b>David Simchi-Levi</b><span>MIT</span></li>
+    <li><b>He Wang</b><span>Georgia Institute of Technology</span></li>
+  </ul>
+
+  <p class="lead">特徴量つきの動的価格では、売り手は需要を価格と特徴量の線形モデルで表して学習することが多い。しかし真の需要が特徴量について非線形なら、<span class="A">モデルの誤りの分だけ予測誤差が特徴量と相関し、特徴量を見て決めた価格もその誤差と相関する</span>。こうして価格が内生的になり、価格弾力性の推定が一致性を失い、貪欲に価格を決める方策は誤った価格に収束する。本論文は<span class="B">貪欲な価格に符号が無作為の小さな揺らぎを加え、その揺らぎを操作変数として価格の係数を推定する Random Price Shock（RPS）</span>を提案し、regret が \(O(\sqrt{T})\) で下界 \(\Omega(\sqrt{T})\) に一致することを示した。百貨店チェーンのファッション商品のデータによる模擬では、RPS の収益は貪欲法より 7.91〜21.23% 高かった。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://doi.org/10.1287/mnsc.2018.3194">Management Science (DOI)</a>
+    <a class="btn" href="https://hdl.handle.net/1721.1/125840">MIT DSpace（著者最終稿）</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。非線形な真の需要を線形モデルで近似したときの誤差、その誤差と価格の相関による弾力性の推定の偏り、貪欲な価格に無作為の揺らぎを加える RPS、揺らぎを操作変数にした推定が真の値に近づく様子、ファッション小売のデータでの収益の比較の5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">regret \(O(\sqrt{T})\)</span><span class="d">RPS の regret は \(O(\sqrt{T})\)（Theorem 1、定数は特徴量の次元 \(m\) と設計行列の最小固有値に依存）で、任意の方策の下界 \(\Omega(\sqrt{T})\)（Theorem 2）に一致する。</span></li>
+    <li><span class="k">揺らぎ \(\pm\delta_t\) が操作変数</span><span class="d">揺らぎの大きさは \(\delta_t \propto t^{-1/4}\)、符号は特徴量や雑音と独立に確率 1/2 で決める。価格の係数は揺らぎと販売数の比で推定する（3 節）。</span></li>
+    <li><span class="k">貪欲法より 7.91〜21.23% 高い</span><span class="d">百貨店チェーンの 4 つのサブクラスの模擬で、RPS の収益は貪欲法より 7.91〜21.23%、一段階の回帰より 3.32〜20.30% 高く、真のモデルを知る方策との差は −0.85〜−3.53%（Table 8）。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>需要モデルの誤りは、特徴量を通じて価格と予測誤差を相関させる</h2>
+    <p>売り手は \(T\) 期にわたり、各期の特徴量 \(x_t \in [-1, 1]^m\)（i.i.d.）を見て価格を決め、需要を観測する。真の需要は価格について線形で、特徴量については未知の関数 \(f\) で決まる準線形の形 \(D_t(p) = bp + f(x_t) + \varepsilon_t\)（\(b &lt; 0\)）とする。一方で売り手は線形のモデル \(D_t(p) = a + bp + c^\top x_t + \nu_t\) を使う（2 節）。</p>
+    <div class="eq">
+      \[
+        \underbrace{D_t(p) = b\,p + f(x_t) + \varepsilon_t}_{\text{真の需要}}
+        \qquad
+        \underbrace{D_t(p) = a + b\,p + c^\top x_t + \nu_t}_{\text{売り手のモデル}},
+        \quad
+        \nu_t = f(x_t) - a - c^\top x_t + \varepsilon_t
+      \]
+    </div>
+    <p>\(f\) が線形でなければ、売り手のモデルの誤差 \(\nu_t\) には特徴量の関数が残る。売り手は特徴量を見て価格を決めるので、価格 \(p_t\) も \(\nu_t\) と相関する。つまりモデルの誤りそのものが価格の内生性を生み、最小二乗の価格の係数は一致性を失う。論文は、貪欲に価格を決めて回帰する方策や、全データを一段階で回帰する方策が、偏った係数のまま止まることを示す。</p>
+    <p class="src">\(\nu_t\) の式は、論文の 2 つのモデルの差から解説者が書き下したもの。</p>
+  </section>
+
+  <section id="method">
+    <div class="kicker">手法</div>
+    <h2>貪欲な価格に符号が無作為の揺らぎを加え、その揺らぎを操作変数にする</h2>
+    <ul class="def">
+      <li><strong>揺らぎの大きさ</strong>：\(\delta_t = (\delta / 2)\, t^{-1/4}\) とし、時間とともに小さくする。</li>
+      <li><strong>価格</strong>：現在の推定値で求めた貪欲な価格を、価格の範囲の内側（両端から \(\delta_t\) 離れた区間）に射影し、確率 1/2 ずつで \(+\delta_t\) か \(-\delta_t\) を加える。揺らぎ \(\Delta p_t\) は特徴量と雑音の両方と独立である。</li>
+      <li><strong>価格の係数</strong>：揺らぎを操作変数として \(\hat b_t = \sum_s \Delta p_s\, d_s / \sum_s \Delta p_s^2\) で推定する。揺らぎは \(\nu_t\) と独立なので、モデルが誤っていても \(b\) を一致推定できる。</li>
+      <li><strong>残りの係数</strong>：切片 \(a\) と特徴量の係数 \(c\) は、価格の効果を差し引いた残りの回帰で推定する。</li>
+    </ul>
+    <p>論文は、既存の半近視眼的な方策の多くが決定的な揺らぎを使うのに対し、揺らぎを無作為にすることが本質的だと述べる。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 880 280" role="img" aria-label="RPS の価格の模式図。各期の貪欲な価格の線の上下に、無作為な符号の揺らぎ ±δ_t が加えられ、揺らぎの幅が t^(−1/4) で小さくなる様子を示す。">
+        <rect x="14" y="14" width="852" height="252" rx="12" fill="#FFFFFF" stroke="#D9DEE6" stroke-width="1.4"/>
+        <text x="34" y="42" font-size="14.5" font-weight="700" fill="#16202E">RPS の価格：貪欲な価格 ± δₜ（符号は無作為）</text>
+        <line x1="70" y1="230" x2="560" y2="230" stroke="#16202E" stroke-width="1.5"/>
+        <line x1="70" y1="230" x2="70" y2="60" stroke="#16202E" stroke-width="1.5"/>
+        <text x="560" y="252" font-size="12.5" fill="#5B6676" text-anchor="end">期 t</text>
+        <text x="78" y="70" font-size="12.5" fill="#5B6676">価格</text>
+        <path d="M70,170 C150,120 230,160 310,135 C390,110 470,150 550,140" fill="none" stroke="#C2410C" stroke-width="2.4" stroke-dasharray="6 4"/>
+        <g fill="#1D4ED8">
+          <circle cx="90" cy="118" r="4.5"/><circle cx="115" cy="196" r="4.5"/><circle cx="140" cy="111" r="4.5"/><circle cx="165" cy="181" r="4.5"/><circle cx="190" cy="168" r="4.5"/><circle cx="215" cy="114" r="4.5"/><circle cx="240" cy="172" r="4.5"/><circle cx="265" cy="128" r="4.5"/><circle cx="290" cy="165" r="4.5"/><circle cx="315" cy="117" r="4.5"/><circle cx="340" cy="152" r="4.5"/><circle cx="365" cy="104" r="4.5"/><circle cx="390" cy="141" r="4.5"/><circle cx="415" cy="102" r="4.5"/><circle cx="440" cy="148" r="4.5"/><circle cx="465" cy="127" r="4.5"/><circle cx="490" cy="157" r="4.5"/><circle cx="515" cy="128" r="4.5"/><circle cx="540" cy="155" r="4.5"/>
+        </g>
+        <text x="600" y="90" font-size="13" font-weight="700" fill="#C2410C">破線：貪欲な価格（特徴量で上下する）</text>
+        <text x="600" y="116" font-size="13" font-weight="700" fill="#1D4ED8">点：実際に出す価格</text>
+        <text x="600" y="150" font-size="13" fill="#16202E">揺らぎの符号は特徴量・雑音と独立</text>
+        <text x="600" y="172" font-size="13" fill="#16202E">なので操作変数になる。</text>
+        <text x="600" y="206" font-size="13" fill="#16202E">幅 δₜ は t^(−1/4) で小さくなり、</text>
+        <text x="600" y="228" font-size="13" fill="#16202E">探索の損失を抑える。</text>
+      </svg>
+      <figcaption>図1　RPS の価格の出し方の模式図（解説者作成、論文 3 節の Algorithm 1 の説明にもとづく）。値は説明用。</figcaption>
+    </figure>
+    <p>理論では、RPS の regret は \(O(\sqrt{T})\)（Theorem 1）で、任意の非予見的な方策の regret は \(\Omega(\sqrt{T})\)（Theorem 2）なので、\(T\) について最適である。論文は、Keskin &amp; Zeevi（2014）の \(O(\sqrt{T}\log T)\) の上界を \(\log T\) の因子だけ改善すると述べる。価格が離散的な候補（price ladder）に限られる場合は \(O(T^{2/3})\)（Theorem 3）、特徴量が i.i.d. でない場合は Vovk–Azoury–Warmuth の推定量を使って \(O(T^{2/3})\)（Theorem 4、論文はこれが最適とは限らないとする）を示す。</p>
+  </section>
+
+  <section id="experiments">
+    <div class="kicker">実験</div>
+    <h2>合成データでは偏りなく係数を推定し、ファッション小売のデータでは貪欲法より収益が高い</h2>
+    <p>合成データの実験では、真の需要を \(D_t(p) = 1/(2(x_t + 1.03)) + 1 - 0.9p + \varepsilon_t\)（\(m = 1\)、\(x_t\) は \([-1, 1]\) の一様、雑音は標準偏差 0.1 の正規）、価格の範囲を 0.69〜9.81 ドルとし、5,000 期を 200 回繰り返した（4.1 節）。比較の相手は貪欲法、一段階の回帰、特徴量を使わずに真の値を知る方策などである。論文は、RPS の価格の係数の推定は真の値 −0.9 に近づき、貪欲法と一段階の回帰の推定は偏ったままだと報告する。regret の推移は図にだけ示されている。</p>
+    <p>実データの事例（4.2 節）には、Oracle Retail が提供した百貨店チェーンの 2012 年 8 月〜2015 年 7 月の取引と商品の特徴量のデータを使った。4 つのサブクラスで内生性の検定（Wu–Hausman）はすべて \(p &lt; 0.05\) で、2 段階最小二乗の価格の係数は最小二乗よりかなり負に大きかった。このデータから作った需要で 35 週の販売を 100 回模擬し、方策の収益を比べた。</p>
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead><tr><th>サブクラス</th><th class="num">価格の係数 OLS</th><th class="num">価格の係数 2SLS</th><th class="num">RPS と貪欲法の差</th><th class="num">RPS と一段階の回帰の差</th><th class="num">RPS と真のモデルを知る方策の差</th></tr></thead>
+        <tbody>
+          <tr><td>1</td><td class="num A">−0.022</td><td class="num">−0.278</td><td class="num B">+7.91%</td><td class="num B">+3.32%</td><td class="num">−0.85%</td></tr>
+          <tr><td>2</td><td class="num A">−0.009</td><td class="num">−0.280</td><td class="num B">+6.98%</td><td class="num B">+6.97%</td><td class="num">−3.53%</td></tr>
+          <tr><td>3</td><td class="num A">−0.018</td><td class="num">−0.383</td><td class="num B">+21.23%</td><td class="num B">+20.30%</td><td class="num">−3.18%</td></tr>
+          <tr><td>4</td><td class="num A">+0.028</td><td class="num">−0.383</td><td class="num B">+21.04%</td><td class="num B">+15.28%</td><td class="num">−1.77%</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表1　価格の係数は論文 Table 4 の点推定、収益の差は Table 8 の平均（いずれも 95% 信頼区間は論文を参照）。数値はウェブ取得ツールで読んだ著者最終稿にもとづく。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">価格最適化の研究の中での位置づけ</div>
+    <h2>モデルの誤りを価格の内生性として捉え、動的価格の中で操作変数を自分で作り出す</h2>
+    <ul class="def">
+      <li><strong>系統</strong>：価格の内生性。観察データの価格の内生性を外から与えられた操作変数で扱う研究と違い、価格を決める側が無作為の揺らぎを入れることで操作変数を作る。動的価格の regret の解析と、計量経済学の 2 段階最小二乗をつなぐ。</li>
+      <li><strong>主な前提と限界（論文が挙げるもの）</strong>：価格の係数 \(b\) の範囲が既知であること、真の需要が価格について線形であること（特徴量の部分だけが誤る）を仮定する。regret の定数は特徴量の次元 \(m\) とともに大きくなり、非 i.i.d. の場合の上界が最適かは分かっていない。モデルの誤り以外の原因による内生性は対象外である。</li>
+    </ul>
+    <p>（解説者の注）文献リストでは、需要モデルが正しいことを前提にした半近視眼的な動的価格の <a href="../keskin-zeevi-2014/">Keskin &amp; Zeevi（2014）</a> を本論文が比較の基準に挙げる。<a href="../shah-2019/">Shah et al.（2019）</a> は本論文を、需要の値を観測できる設定で誤りと内生性を扱う研究として比べている。</p>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@article{nambiar2019dynamic,
+  title   = {Dynamic Learning and Pricing with Model Misspecification},
+  author  = {Nambiar, Mila and Simchi-Levi, David and Wang, He},
+  journal = {Management Science},
+  volume  = {65},
+  number  = {11},
+  pages   = {4980--5000},
+  year    = {2019},
+  doi     = {10.1287/mnsc.2018.3194}
+}</pre>
+    </div>
+    <p class="src">本文の要約と数値は、MIT DSpace にある著者最終稿（査読後・出版社の組版前、SSRN-id2859672 の PDF）にもとづく。この PDF は手元に保存できず、ウェブ取得ツールの要約と引用を通して読んだため、数値は要約に現れたものだけを使い、原文の表との一字一句の照合はしていない。Theorem 1 の定数の形は取得した文字列が崩れていたため、\(O(\sqrt{T})\) のオーダーだけを書いた。結論の後半と付録（e-companion）は読めていない。巻・号・ページは Crossref で確認した。論文中の図は転載せず、表と模式図は解説者が作った。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、論文を読んでまとめた非公式の解説です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

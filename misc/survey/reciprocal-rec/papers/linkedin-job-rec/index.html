@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kenthapadi ら（2017）：LinkedIn の求人推薦の実務の課題と教訓（論文解説）</title>
+<meta name="description" content="Personalized Job Recommendation System at LinkedIn: Practical Challenges and Lessons Learned（RecSys 2017）の非公式の解説。候補の求人を決定木から作った検索の式で絞ること、GLMix による大規模な個人化、応募の再配分という 3 つの課題を、著者らの発表スライドから紹介する。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = ranking by the probability of applying alone (engagement), and the marketplace problems it leaves
+            --b (blue)   = the system's fixes: tree-based candidate queries, GLMix personalisation and application redistribution
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+html[data-lang="en"] .lead { line-height: 1.45; letter-spacing: -0.005em; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-en); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+html[data-lang="ja"] .tb { font-family: var(--font-ja); }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.5rem/1.15 var(--font-en); letter-spacing: -0.02em; }
+html[data-lang="ja"] .points .k { font-family: var(--font-ja); font-size: 1.3rem; letter-spacing: 0; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+html[data-lang="ja"] .kicker { letter-spacing: 0.08em; }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 30ch; }
+html[data-lang="en"] h2 { line-height: 1.2; letter-spacing: -0.018em; }
+html[data-lang="ja"] h2 { max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.75rem; }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- interactive figure (optional; markup in the example page) ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: minmax(14rem, 18rem) 1fr; gap: 1.6rem; background: var(--paper); }
+.ctrl { display: flex; flex-direction: column; gap: 1.1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl .mix { height: 10px; border-radius: 999px; overflow: hidden; display: flex; background: var(--a); }
+.ctrl .mix i { display: block; background: var(--b); height: 100%; }
+.ctrl .legend { display: flex; justify-content: space-between; font-size: 0.82rem; color: var(--muted); }
+.grid { display: grid; grid-template-columns: auto 1fr 1fr; gap: 0.5rem 0.75rem; align-items: stretch; font-size: 0.92rem; }
+.grid .h { font-weight: 600; color: var(--muted); font-size: 0.82rem; align-self: end; }
+.cell { border: 1px solid var(--hair); border-radius: 10px; padding: 0.65rem 0.75rem; display: flex; flex-direction: column; gap: 0.4rem; }
+.cell .bar { height: 8px; background: var(--panel); border-radius: 999px; overflow: hidden; display: flex; }
+.cell .bar i { display: block; height: 100%; }
+.cell .bar i.fa { background: var(--a); } .cell .bar i.fb { background: var(--b); }
+.cell .nums { display: flex; justify-content: space-between; font: 500 0.85rem var(--font-mono); gap: 0.5rem; }
+.cell.bad { border-color: var(--a); background: var(--a-soft); }
+.rowlab { display: flex; flex-direction: column; justify-content: center; font-weight: 600; font-size: 0.88rem; line-height: 1.35; }
+.rowlab small { font-weight: 400; color: var(--muted); }
+.note { font-size: 0.88rem; color: var(--muted); grid-column: 1 / -1; line-height: 1.6; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+.points .k .katex { font-size: 1.1em; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  .lab { grid-template-columns: 1fr; padding: 1rem; }
+  .cell .nums { flex-direction: column; gap: 0; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.4rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { max-width: var(--prose); overflow-x: auto; }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。論文（2 ページの発表要旨）の本文も抄録も読めておらず、著者らが学会での発表に使ったスライドと書誌情報しか読めていません。正確な内容は論文本文を確認してください。<a href="../../">← 双方向市場の推薦 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">ACM RecSys · 2017</div>
+  <h1>Personalized Job Recommendation System at LinkedIn: Practical Challenges and Lessons Learned</h1>
+  <p class="subtitle">LinkedIn の個人化した求人推薦システム：実務の課題と教訓</p>
+
+  <ul class="authors">
+    <li><b>Krishnaram Kenthapadi</b><span>LinkedIn</span></li>
+    <li><b>Benjamin Le</b><span>LinkedIn</span></li>
+    <li><b>Ganesh Venkataraman</b><span>Airbnb（発表スライドの記載）</span></li>
+  </ul>
+
+  <p class="lead">LinkedIn の求人推薦（Jobs You May Be Interested In、JYMBII）は、利用者が求人に<span class="A">応募する確率の順</span>に求人を並べる。Kenthapadi らは、この仕組みを大規模に運用するうえでの 3 つの課題をまとめた。応答の速さのために<span class="B">候補の求人を絞る検索の式を決定木から作る</span>こと、全体のモデルに利用者ごとと求人ごとのモデルを足す GLMix で数十億のパラメータを学習すること、そして応募が一部の求人に集まらないように<span class="B">応募を再配分する</span>ことである。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://doi.org/10.1145/3109859.3109921">論文（RecSys）</a>
+    <a class="btn" href="https://www.slideshare.net/slideshow/personalized-job-recommendation-system-at-linkedin-practical-challenges-and-lessons-learned/79185642">発表スライド</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。求人推薦の処理の流れ、決定木から候補を絞る検索の式を作ること、全体のモデルに利用者ごとと求人ごとのモデルを足す GLMix、応募の数に応じて求人の得点を上げ下げする再配分、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">候補の絞り込み</span><span class="d">職種、技能、勤務地、役職の階層の一致を組み合わせた検索の式を、決定木の根から葉への道から作る。オンラインの A/B テストで反応の指標は下がらなかった。</span></li>
+    <li><span class="k">数十億のパラメータの個人化</span><span class="d">全体のロジスティック回帰に、利用者ごとと求人ごとのモデルを足す。数百万のモデルに数千の特徴があるので、モデルごとに並列に学習する。</span></li>
+    <li><span class="k">応募の再配分</span><span class="d">応募する確率の順に並べるだけでは市場がうまく回らない。締め切りまでの応募数を予測し、少なすぎる求人を上げ、多すぎる求人を下げる。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>求人推薦は、応募する確率の順に並べる問題として作られている</h2>
+    <p>JYMBII は、利用者 \(u\) が求人 \(j\) に応募する確率 \(P(u \text{ が } j \text{ に応募})\) を推定し、その順に求人を並べる。利用者の側の入力は職歴、技能、学歴、つながり、求人の側の入力は職種、説明文、勤務地、会社である。オフラインでは閲覧と応募のログから特徴とモデルを作り、オンラインでは検索による候補の絞り込み、順位づけ、並べ替えと除外を行う。</p>
+    <p>発表は、この仕組みを LinkedIn の規模で動かすときに出てくる課題を 3 つに分けて述べる。候補の求人の絞り込み、規模の大きい個人化のモデル、求人の市場としての健全さである。</p>
+  </section>
+
+  <section id="method">
+    <div class="kicker">3 つの課題と対処</div>
+    <h2>候補を検索の式で絞り、GLMix で個人化し、応募の偏りを後から直す</h2>
+    <ul class="def">
+      <li><strong>候補の絞り込み</strong>：全部の求人に重いモデルをかけると応答が遅くなり、利用者に関係のある求人は分野や経験でごく一部に限られる。そこで、検索の式で候補を先に絞る。式の部品は、過去に応募した職種と求人の職種、利用者の技能と求人の技能、希望の勤務地と求人の勤務地、目指す役職の階層と求人の階層のような一致の条件である。どの条件をどう組み合わせるかを、順位の上位の求人を正例、下位を負例にした決定木で学び、根から葉への道を条件の組み合わせとして取り出し、重みつきの WAND の式にする（Grover ら、CIKM 2017）。オンラインの A/B テストで反応の指標は下がらなかったとスライドは述べる。</li>
+      <li><strong>個人化のモデル</strong>：一般化線形混合モデル（GLMix、Zhang ら、KDD 2016）を使う。全体に共通の固定効果のモデルに、利用者ごとと求人ごとの変量効果のモデルを足したロジスティック回帰である。全体のモデルには職種の類似度のような密な特徴を入れて一般化を担わせ、利用者ごとと求人ごとのモデルには疎な交差特徴を入れて個別の傾向を覚えさせる。数百万の変量効果のモデルに数千の特徴があり、パラメータは数十億になる。各モデルは自分のデータだけで学べるので、データを利用者や求人ごとに分けて並列に学習し、固定効果と交互に更新する（並列のブロック座標降下法）。</li>
+      <li><strong>求人の市場</strong>：理想は、採用の確定を増やしつつ無駄な応募を減らすことである。応募する確率の順に並べることは反応を最適化するだけで、それには当たらない。面接や内定まで予測して並べる案は、そのデータが機密であることと、データにある社会的な偏りを持ち込むおそれから採らなかった。代わりに、応募が多すぎる求人も少なすぎる求人も出ないように応募を再配分する（<a href="../lijar/">LiJAR</a>）。</li>
+    </ul>
+  </section>
+
+  <section id="results">
+    <div class="kicker">評価と教訓</div>
+    <h2>読めた資料には、オンラインの A/B テストの具体的な数値は無い</h2>
+    <p>スライドは、候補の絞り込みと個人化のモデルのそれぞれについてオンラインの A/B テストを行ったと示すが、数値は載せていない（候補の絞り込みについては、反応の指標が下がらなかったとだけ書く）。応募の再配分の実験では、反応だけを最適化するモデルを対照とし、その日までの応募数で求人を 3 つの群（8 未満、8〜100、100 超）に分けて比べている。検索の式のオフラインの評価には、過去の検索を再生して、応募された求人がどれだけ候補に残るか、順位がどれだけ保たれるか（ケンドールの順位相関）を測る。</p>
+    <p>まとめと今後の課題として、市場の健全さを直接モデルにする定式化と、新しいモデルの偏りと公平性を測ることを挙げる。2 ページの論文本文が何を教訓として書いているかは確認できていない。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">双方向市場の推薦の研究の中での位置づけ</div>
+    <h2>大規模な求人推薦の実務で、片側の反応の最適化だけでは市場がうまく回らないことを示した事例報告である</h2>
+    <ul class="def">
+      <li><strong>目的</strong>：利用者が応募する確率の推定と、それを本番の規模で動かすこと。そのうえで、求人を出す側の受け取る応募の数という市場の側の目的を後から加える。</li>
+      <li><strong>解き方</strong>：検索の式による候補の絞り込み、GLMix による個人化、応募の数の予測にもとづく得点の上げ下げを組み合わせる。それぞれの詳細は別の論文（Grover ら 2017、Zhang ら 2016、Borisyuk ら 2017）にある。</li>
+      <li><strong>限界</strong>（解説者の見方）：採用に至ったかは直接は最適化せず、求人の側の選好も推薦の得点には入っていない。読めた資料には定量的な結果がない。</li>
+      <li><strong>関連</strong>：応募の再配分の詳細は同じグループの <a href="../lijar/">LiJAR（Borisyuk ら 2017）</a>にある。<a href="../bied-2023/">Bied ら（2023）</a>は、LinkedIn の求人推薦の例としてこの論文を関連研究に挙げる。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@inproceedings{kenthapadi2017personalized,
+  title     = {Personalized Job Recommendation System at LinkedIn: Practical Challenges and Lessons Learned},
+  author    = {Kenthapadi, Krishnaram and Le, Benjamin and Venkataraman, Ganesh},
+  booktitle = {Proceedings of the Eleventh ACM Conference on Recommender Systems (RecSys)},
+  pages     = {346--347},
+  year      = {2017},
+  doi       = {10.1145/3109859.3109921}
+}</pre>
+    </div>
+    <p class="src">論文は 2 ページ（pp. 346–347）の発表要旨で、本文も抄録もオープンな版が見つからず読めていない。このページは、著者らの発表スライド（34 枚、SlideShare で公開。Web 取得ツールで本文を抽出したもの）だけで書いた。スライドに書かれていない論文本文の内容は反映できていない。書誌（ページ番号）は書誌データベースの BibTeX による。所属は発表スライドの記載で、論文での記載は確認していない。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

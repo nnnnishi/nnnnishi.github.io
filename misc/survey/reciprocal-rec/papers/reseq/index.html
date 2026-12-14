@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Zheng ら（2023）：相互推薦を双方の行動系列の照合として解く ReSeq（論文解説）</title>
+<meta name="description" content="Reciprocal Sequential Recommendation（RecSys 2023）の非公式の解説。求職者と求人の双方の行動系列を選ぶ側と選ばれる側の 2 つの役で読み、時刻ごとの細かい照合を軽い内積の照合に自己蒸留する ReSeq を紹介する。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = static reciprocal models and one-sided sequential baselines, and the slow micro-level matching
+            --b (blue)   = ReSeq: dual-role sequence encoding, distilled macro-level matching and its results
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+html[data-lang="en"] .lead { line-height: 1.45; letter-spacing: -0.005em; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-en); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+html[data-lang="ja"] .tb { font-family: var(--font-ja); }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.5rem/1.15 var(--font-en); letter-spacing: -0.02em; }
+html[data-lang="ja"] .points .k { font-family: var(--font-ja); font-size: 1.3rem; letter-spacing: 0; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+html[data-lang="ja"] .kicker { letter-spacing: 0.08em; }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 30ch; }
+html[data-lang="en"] h2 { line-height: 1.2; letter-spacing: -0.018em; }
+html[data-lang="ja"] h2 { max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.75rem; }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- interactive figure (optional; markup in the example page) ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: minmax(14rem, 18rem) 1fr; gap: 1.6rem; background: var(--paper); }
+.ctrl { display: flex; flex-direction: column; gap: 1.1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl .mix { height: 10px; border-radius: 999px; overflow: hidden; display: flex; background: var(--a); }
+.ctrl .mix i { display: block; background: var(--b); height: 100%; }
+.ctrl .legend { display: flex; justify-content: space-between; font-size: 0.82rem; color: var(--muted); }
+.grid { display: grid; grid-template-columns: auto 1fr 1fr; gap: 0.5rem 0.75rem; align-items: stretch; font-size: 0.92rem; }
+.grid .h { font-weight: 600; color: var(--muted); font-size: 0.82rem; align-self: end; }
+.cell { border: 1px solid var(--hair); border-radius: 10px; padding: 0.65rem 0.75rem; display: flex; flex-direction: column; gap: 0.4rem; }
+.cell .bar { height: 8px; background: var(--panel); border-radius: 999px; overflow: hidden; display: flex; }
+.cell .bar i { display: block; height: 100%; }
+.cell .bar i.fa { background: var(--a); } .cell .bar i.fb { background: var(--b); }
+.cell .nums { display: flex; justify-content: space-between; font: 500 0.85rem var(--font-mono); gap: 0.5rem; }
+.cell.bad { border-color: var(--a); background: var(--a-soft); }
+.rowlab { display: flex; flex-direction: column; justify-content: center; font-weight: 600; font-size: 0.88rem; line-height: 1.35; }
+.rowlab small { font-weight: 400; color: var(--muted); }
+.note { font-size: 0.88rem; color: var(--muted); grid-column: 1 / -1; line-height: 1.6; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+.points .k .katex { font-size: 1.1em; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  .lab { grid-template-columns: 1fr; padding: 1rem; }
+  .cell .nums { flex-direction: column; gap: 0; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.4rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { max-width: var(--prose); overflow-x: auto; }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← 双方向市場の推薦 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">ACM RecSys · 2023</div>
+  <h1>Reciprocal Sequential Recommendation</h1>
+  <p class="subtitle">相互推薦を双方の行動系列の照合として解く</p>
+
+  <ul class="authors">
+    <li><b>Bowen Zheng</b><span>Renmin University of China</span></li>
+    <li><b>Yupeng Hou</b><span>Renmin University of China</span></li>
+    <li><b>Wayne Xin Zhao</b><span>Renmin University of China</span></li>
+    <li><b>Yang Song</b><span>BOSS Zhipin</span></li>
+    <li><b>Hengshu Zhu</b><span>BOSS Zhipin</span></li>
+  </ul>
+
+  <p class="lead">求人サービスやオンラインデートの相互推薦は、多くが利用者を<span class="A">時間で変わらない 1 本のベクトル</span>で表してきた。Zheng らは、求職者と求人の双方がこれまでに誰と組んだかという行動系列を Transformer で読み、<span class="B">「選ぶ側」と「選ばれる側」の両方の表現を時間とともに更新して照合する ReSeq</span> を提案した。中国の求人サイトのデータ 3 つでは、求職者の側の NDCG@5 が最良の比較手法の 0.12〜0.32 から 0.18〜0.56 に上がった。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://arxiv.org/abs/2306.14712">arXiv</a>
+    <a class="btn" href="https://github.com/RUCAIBox/ReSeq">コード</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。利用者の関心が時間とともに変わること、利用者ごとに選ぶ側と選ばれる側の 2 つの表現を行動系列から作ること、時刻ごとの細かい照合を教師にして軽い照合に蒸留すること、求人データでの NDCG@5 の比較、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">NDCG@5 0.165 → 0.302</span><span class="d">求人データ Design の求職者の側で、最良の比較手法 DPGNN と比べた値（論文 Table 2）。データ Technology では 0.322（FMLP-Rec）から 0.561。</span></li>
+    <li><span class="k">選ぶ側と選ばれる側を別々に系列で表す</span><span class="d">利用者ごとに能動（好み）と受動（特徴）の埋め込みを持ち、能動は直近を重く見る一方向のマスク、受動は系列全体を見る双方向のマスクで読む。</span></li>
+    <li><span class="k">細かい照合を軽い照合に自己蒸留</span><span class="d">時刻ごとの照合行列を使う重い照合を学習時の教師にし、運用では内積 2 回の照合だけを使う。予測の遅延は蒸留なしの約 30 分の 1（図 3 の値から解説者が計算）。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>相互推薦は利用者を静的に表し、系列推薦は片方の利用者の視点しか持たない</h2>
+    <p>相互推薦では、片方が相手に関心を持ち、相手の側もその人を受け入れたときに推薦が成功する。既存の手法は、プロフィールの照合にもとづく内容ベースの手法と、行動履歴から利用者の表現を学ぶ協調フィルタリングの手法に大きく分かれる（<a href="../neve-palomares/">LFRR</a>、<a href="../dpgnn/">DPGNN</a> など）。どちらも最後は時間で変わらない表現になり、経験を積んだ求職者が条件を上げていくような関心の変化を扱えない。</p>
+    <p>関心の変化を扱う系列推薦（SASRec、BERT4Rec など）は、利用者が商品を選ぶ一方向の設定で作られている。相互推薦では利用者が「選ぶ側」と「選ばれる側」の両方の役を持つので、そのままでは使いにくい。論文は、相互推薦を双方の行動系列どうしの照合の問題として定式化し、双方の行動系列を使う初めての相互推薦だとしている。</p>
+  </section>
+
+  <section id="model">
+    <div class="kicker">問題設定</div>
+    <h2>現在時刻までに双方が誰と組んだかの系列から、2 人の照合のスコアを両方向の和として予測する</h2>
+    <p>片方の側の利用者を \(u_i \in \mathcal{U}\)、もう片方を \(v_j \in \mathcal{V}\) とする。各利用者は現在時刻 \(T\) までに組んだ相手の系列を持つ。たとえば \(S^T_{u_i} = (v^{t_1}_1, \dots, v^{t_a}_a)\) は、\(u_i\) が時刻 \(t_1, \dots, t_a\) に組んだ相手の並びである。求人のデータでは面接に至った組を「組んだ」とする。目標は、両方向の関心の和としてスコアを出す関数である。</p>
+    <div class="eq">\[ \hat y_{i,j} = \overrightarrow{g}\big(u_i, S^T_{u_i}, v_j, S^T_{v_j}\big) + \overleftarrow{g}\big(u_i, S^T_{u_i}, v_j, S^T_{v_j}\big) \]</div>
+    <p>学習と評価では、相手の系列も現在時刻で打ち切ってデータの漏れを防ぐ。</p>
+  </section>
+
+  <section id="method">
+    <div class="kicker">手法</div>
+    <h2>2 つの役の表現を系列から作り、時刻ごとの細かい照合を教師にして、軽い内積の照合を学ばせる</h2>
+    <ul class="def">
+      <li><strong>2 つの役の埋め込み</strong>：各側に能動（好み）の埋め込み \(M_p\) と受動（特徴）の埋め込み \(M_f\) を持つ。片側の好みと反対側の特徴は同じ空間で照合されるので、\(M^U_p = AC\)、\(M^V_f = BC\) のように分解し、行列 \(C\) を共有する（式 1）。</li>
+      <li><strong>能動の系列</strong>：\(u_i\) が組んだ相手の特徴（受動）の埋め込みを並べ、先頭に [CLS] を置いて Transformer で読む。好みは最近の行動に強く表れるので、一方向（過去だけを見る）のマスクを使う。</li>
+      <li><strong>受動の系列</strong>：同じ相手の好み（能動）の埋め込みを並べる。組めたことは、\(u_i\) の特徴が相手の好みに合っていたことを表すからである。利用者の特徴は時間であまり変わらないので、系列全体を見る双方向のマスクを使う。どちらも [CLS] の出力を全体の表現 \(p_{u_i}, f_{u_i}\)、残りの出力を時刻ごとの表現 \(\tilde p_{u_i}, \tilde f_{u_i}\) とする。</li>
+      <li><strong>粗い照合</strong>：全体の表現の内積を両方向で足す（式 5）。計算量は \(O(d)\) で、ふつうの協調フィルタリングと同じである。</li>
+    </ul>
+    <div class="eq">\[ \hat y_{i,j} = p_{u_i}^\top f_{v_j} + p_{v_j}^\top f_{u_i} \]</div>
+    <ul class="def">
+      <li><strong>時刻を考えた細かい照合</strong>：時刻ごとの表現の照合行列 \(G = \tilde p_{u_i} \tilde f_{v_j}^\top\)（\(n \times n\)）を作り、受動の次元は元の埋め込みとの注意で、能動の次元は系列の末尾からの相対位置に学習できる重み \(\alpha\) を足した注意で集約して \(\delta^\top G \gamma\) を得る（式 7〜10）。計算量は \(O(n^2 d)\) で、利用者の多いサービスでは重すぎる。</li>
+      <li><strong>細かい照合から粗い照合への自己蒸留</strong>：学習では、粗い照合と細かい照合をそれぞれ BPR 損失で学び、正例と負例のスコアの差を揃える Margin-MSE で細かい照合の知識を粗い照合に移す。損失は \(\mathcal{L} = \mathcal{L}_{ma} + \lambda \mathcal{L}_{mi} + \mu \mathcal{L}_{sd}\) である（式 16）。負例は 2 人の 4 つの表現をそれぞれ別の利用者のものに入れ替えて作る。検証、テスト、運用では粗い照合だけを使う。</li>
+    </ul>
+  </section>
+
+  <section id="results">
+    <div class="kicker">実験の結果</div>
+    <h2>求人のデータ 3 つと Q&amp;A のデータ 2 つで、ほぼすべての指標で最も高い精度だった</h2>
+    <p>求人のデータは中国の求人サービスの 100 日あまりのログから作った 3 つ（Design、Sale、Technology）で、面接に至った組を正例とし、最後の 2 週間を検証とテストに使う。Q&amp;A のデータは Stack Exchange の StackOverflow と AskUbuntu で、質問者と回答者を組にする。正例ごとに双方の側から 100 人ずつ負例を抜き出し、HR@5、MRR@5、NDCG@5 を両方の側で測る。比較手法は協調フィルタリング 4 つ（BPR、<a href="../neve-palomares/">LFRR</a>、NeuMF、LightGCN）、系列推薦 4 つ（SASRec、SSE-PT、BERT4Rec、FMLP-Rec）、求人の適合のモデル 5 つ（<a href="../pjfnn/">PJFNN</a>、<a href="../apjfnn/">BPJFNN</a>、IPJF、PJFFF、<a href="../dpgnn/">DPGNN</a>）である。求人の適合のモデルは履歴書と求人票の文章も使う。</p>
+    <div class="tblwrap">
+    <table class="tbl">
+      <thead><tr><th>データ</th><th class="A">最良の比較手法</th><th class="B">ReSeq</th><th class="A">最良の比較手法</th><th class="B">ReSeq</th></tr></thead>
+      <tbody>
+        <tr><td></td><td colspan="2" style="text-align:center">求職者の側</td><td colspan="2" style="text-align:center">採用者の側</td></tr>
+        <tr><td>Design</td><td>0.1649（DPGNN）</td><td class="B">0.3020</td><td>0.1886（FMLP-Rec）</td><td class="B">0.2420</td></tr>
+        <tr><td>Sale</td><td>0.1234（DPGNN）</td><td class="B">0.1798</td><td>0.1121（DPGNN）</td><td class="B">0.1606</td></tr>
+        <tr><td>Technology</td><td>0.3215（FMLP-Rec）</td><td class="B">0.5606</td><td>0.3908（FMLP-Rec）</td><td class="B">0.5775</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="src">表1　求人のデータでの NDCG@5（論文 Table 2 から、各列で最も高い比較手法を解説者が選んだ）。ReSeq の改善は対応のある t 検定で 1% 水準で有意と論文は記す。</p>
+    <ul class="def">
+      <li><strong>Q&amp;A のデータ</strong>：AskUbuntu では両方の側のすべての指標で最も高い。StackOverflow の質問者の側では HR@5 は最も高い（0.4868）が、MRR@5 と NDCG@5 は FMLP-Rec（0.3428、0.3718）が ReSeq（0.3235、0.3640）を上回った（論文 Table 3）。</li>
+      <li><strong>アブレーション</strong>：埋め込みの分解と共有、2 種類のマスク、時刻を考えた注意、自己蒸留のどれを外しても、Design と StackOverflow で精度が下がった（論文 Table 4）。たとえば Design の求職者の側の NDCG@5 は、自己蒸留を外すと 0.3020 から 0.2813 に下がる。</li>
+      <li><strong>予測の速さ</strong>：バッチあたりの予測時間は、図 3 に書き込まれた値で、Design では SASRec 0.1024 ms、ReSeq 0.2832 ms、自己蒸留なし（細かい照合を使う）8.7105 ms である。StackOverflow でもほぼ同じ（0.1076、0.2918、8.7654 ms）。</li>
+      <li><strong>文章の追加</strong>：事前学習した 2 塔の BERT による文章の照合スコアを粗い照合に足すと、Technology の NDCG@5 は求職者の側で 0.5606 から 0.5943、採用者の側で 0.5775 から 0.6212 に上がった（図 4 に書き込まれた値）。Design の採用者の側では 0.2420 から 0.2359 にわずかに下がった。</li>
+    </ul>
+  </section>
+
+  <section id="position">
+    <div class="kicker">双方向市場の推薦の研究の中での位置づけ</div>
+    <h2>相互推薦に系列推薦を持ち込み、双方の関心の時間変化を照合のスコアに入れた研究</h2>
+    <ul class="def">
+      <li><strong>目的</strong>：2 人の組が成立するかを予測する精度。両方向の関心の和でスコアを作る点は従来の相互推薦と同じで、市場全体の混雑や推薦の配分は扱わない。</li>
+      <li><strong>解き方</strong>：双方の行動系列を 2 つの役の Transformer で読み、細かい照合を教師にした自己蒸留で、運用時の計算を内積に抑える。</li>
+      <li><strong>限界</strong>：評価は無作為に抜き出した 100 人の負例に対するオフラインの順位づけだけで、オンラインの実験はない。求人のデータは公開されていない。行動の種類（閲覧、応募など）や文章の情報は本体に入っておらず、文章は簡単な足し算で試しただけで、より良い統合は今後の課題としている。データの疎さへの対処（事前学習、データ拡張、自己教師あり学習）も今後の課題に挙げる。</li>
+      <li><strong>つながり</strong>：<a href="../neve-palomares/">LFRR（Neve と Palomares 2019）</a>、<a href="../dpgnn/">DPGNN（Yang ら 2022）</a>、<a href="../pjfnn/">PJFNN</a>、<a href="../apjfnn/">BPJFNN（Qin ら 2018）</a>を比較手法にし、評価の手順は DPGNN にならう。同じ中国人民大学と BOSS Zhipin のグループは、その後 <a href="../revisiting-rrs/">CRRS（Yang ら 2024）</a>で相互推薦の評価指標と定式化を見直した。<a href="../cupid-2024/">CUPID（Kim ら 2024）</a>は、二面市場の行動系列を扱う先行研究としてこの論文を挙げる。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@inproceedings{zheng2023reciprocal,
+  title     = {Reciprocal Sequential Recommendation},
+  author    = {Zheng, Bowen and Hou, Yupeng and Zhao, Wayne Xin and Song, Yang and Zhu, Hengshu},
+  booktitle = {Proceedings of the 17th ACM Conference on Recommender Systems (RecSys '23)},
+  year      = {2023}
+}</pre>
+    </div>
+    <p class="src">ページの数式と数値は arXiv 版（2306.14712v1、2023 年 6 月 26 日）による。RecSys 2023 での発表は arXiv 版の ACM Reference Format の欄で確かめた（DOI はこの版では空欄）。出版版の DOI とページ番号は確認できていない。図 3 と図 4 の数値は図に書き込まれた値を読んだ。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

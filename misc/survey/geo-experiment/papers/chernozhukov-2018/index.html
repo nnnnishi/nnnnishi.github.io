@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chernozhukov ら（2018）：交差適合で偏りを補正した合成コントロールの t 検定（論文解説）</title>
+<meta name="description" content="Debiasing and t-tests for synthetic control inference on average causal effects（arXiv 2018、Journal of Political Economy）の非公式の解説。処置前期間の K 分割による交差適合で合成コントロールの偏りを取り除き、長期分散の推定が不要な自己正規化 t 検定で処置後の平均効果に区間を付ける方法、シミュレーション、炭素税の再分析を紹介する。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = plain SC estimate / subsampling inference; --b (blue) = cross-fitted debiased SC and self-normalised t-test
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+@media (max-width: 760px) { .notice a { white-space: normal; } }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+html[data-lang="en"] .lead { line-height: 1.45; letter-spacing: -0.005em; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-en); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+html[data-lang="ja"] .tb { font-family: var(--font-ja); }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.5rem/1.15 var(--font-en); letter-spacing: -0.02em; }
+html[data-lang="ja"] .points .k { font-family: var(--font-ja); font-size: 1.3rem; letter-spacing: 0; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+html[data-lang="ja"] .kicker { letter-spacing: 0.08em; }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 30ch; }
+html[data-lang="en"] h2 { line-height: 1.2; letter-spacing: -0.018em; }
+html[data-lang="ja"] h2 { max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.75rem; }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+.points .k .katex { font-size: 1.1em; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.4rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { max-width: var(--prose); overflow-x: auto; }
+table.tbl.txt th, table.tbl.txt td { text-align: left; }
+</style>
+
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。読んだのは arXiv の第9版（2025年5月付）で、掲載版（Journal of Political Economy）と細部が違うかもしれません。正確な内容は論文本文を確認してください。<a href="../../">← エリアA/Bテスト（地域単位の実験）の設計と分析 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">Journal of Political Economy · arXiv 2018</div>
+  <h1>Debiasing and t-tests for synthetic control inference on average causal effects</h1>
+  <p class="subtitle">合成コントロールによる平均処置効果の推論のための偏り補正と t 検定</p>
+
+  <ul class="authors">
+    <li><b>Victor Chernozhukov</b><span>MIT</span></li>
+    <li><b>Kaspar Wüthrich</b><span>University of Michigan</span></li>
+    <li><b>Yinchu Zhu</b><span>Brandeis University</span></li>
+  </ul>
+
+  <p class="lead">処置を受けた単位が1つだけの合成コントロール法で、処置後の期間を平均した効果（ATT）に信頼区間を付けたい。<span class="A">通常の合成コントロールの推定値</span>は重みの推定のせいで偏り、標準誤差には推定の難しい長期分散が要る。著者らは処置前の期間を K 個のブロックに分ける<span class="B">交差適合で偏りを取り除き</span>、ブロックごとの推定値のばらつきで割る自己正規化 t 統計量が自由度 \(K-1\) の t 分布に従うことを示した。推定は既存の合成コントロールのソフトで重みを計算するだけでよい。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://arxiv.org/abs/1812.10820">論文（arXiv）</a>
+    <a class="btn" href="https://doi.org/10.1086/742424">掲載版（JPE）</a>
+    <a class="btn" href="https://github.com/kwuthrich/scinference">R パッケージ</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。合成コントロールの推定値の偏りと長期分散の問題、処置前期間の K 分割による交差適合、自己正規化 t 統計量、シミュレーションの被覆率と炭素税の再分析、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">K 分割の交差適合で偏りを除く</span><span class="d">処置前の1ブロックを除いて重みを推定し、そのブロックでの当てはめの誤差を処置後の差から引く。誤りのある特定でも偏りが消える。</span></li>
+    <li><span class="k">長期分散を推定しない t 検定</span><span class="d">K 個の推定値のばらつきで割った統計量が自由度 \(K-1\) の t 分布に近づく。定常でも、全単位に共通する非定常の傾向があっても成り立つ。</span></li>
+    <li><span class="k">炭素税の ATT は −0.27</span><span class="d">スウェーデンの炭素税（1990〜2005年）の交通部門の1人あたり CO2 排出への効果は −0.27 トン、90% 区間は [−0.41, −0.14]（K = 3）。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>処置単位が1つの合成コントロールでは偏りと長期分散のために標準の推論が使えない</h2>
+    <p>単位 \(i = 0\) が処置を受け、最初の \(T_0\) 期は未処置、残りの \(T_1\) 期は処置され、\(N\) 個の対照の単位は処置を受けない設定を考える。関心の対象は処置後の期間を平均した効果 \(\tau = T_1^{-1} \sum_{t > T_0} (Y_{0t}(1) - Y_{0t}(0))\) である。合成コントロール（SC）は、和が1で非負の重み \(\hat w\) を処置前のデータで推定し、処置後の差 \(Y_{0t} - \sum_i \hat w_i Y_{it}\) を平均して \(\tau\) を推定する。</p>
+    <p>この推定には2つの問題がある。第1に、\(T_0\) が \(N\) と同程度のことが多く、重みの推定誤差のために、正しい特定のもとでも推定値が偏り、特定が誤っていれば偏りは大きくなる。重みの制約は \(\ell_1\) 正則化にあたり、推定値を縮小させるためである。第2に、重みが既知でも標準誤差は系列相関を含む長期分散（LRV）に依存し、Newey–West のような従来の推定量は小標本では精度が足りず、被覆率が名目を大きく下回る。既存の推論の多くは「効果がまったくない」という sharp な帰無仮説や各期の効果を対象にしており、政策判断に使いやすい1つの数字としての平均効果の区間は手薄だった。</p>
+  </section>
+
+  <section id="method">
+    <div class="kicker">手法</div>
+    <h2>処置前を K ブロックに分けて偏りを推定し K 個の推定値から自己正規化 t 統計量を作る</h2>
+    <p>処置前期間から連続した \(K\) 個のブロック \(H_1, \dots, H_K\)（長さ \(r = \min\{\lfloor T_0/K \rfloor, T_1\}\)）を取る。各 \(k\) で、\(H_k\) を除いた処置前のデータから重み \(\hat w_{(k)}\) を推定し（本文では非負・和1の制約付き最小二乗）、次を計算する（論文の式 (5)）。</p>
+    <div class="eq">\[ \hat\tau_k = \frac{1}{T_1} \sum_{t=T_0+1}^{T} \Bigl( Y_{0t} - \sum_{i=1}^{N} \hat w_{i,(k)} Y_{it} \Bigr) - \frac{1}{|H_k|} \sum_{t \in H_k} \Bigl( Y_{0t} - \sum_{i=1}^{N} \hat w_{i,(k)} Y_{it} \Bigr) \]</div>
+    <p>第1項は重みを \(\hat w_{(k)}\) にした通常の SC 推定値、第2項は重みの推定に使っていない処置前のブロックで測ったその偏りである。偏りが処置前と処置後で同じなら、差をとると偏りが消える。最終的な推定値は \(\hat\tau = K^{-1} \sum_k \hat\tau_k\) で、検定統計量と信頼区間は次のとおりである。</p>
+    <div class="eq">\[ T_K = \frac{\sqrt{K}\,(\hat\tau - \tau)}{\hat\sigma_{\hat\tau}}, \quad \hat\sigma_{\hat\tau} = \sqrt{1 + \frac{K r}{T_1}} \sqrt{\frac{1}{K-1} \sum_{k=1}^{K} (\hat\tau_k - \hat\tau)^2}, \quad \hat\tau \pm t_{K-1}(1-\alpha/2)\, \frac{\hat\sigma_{\hat\tau}}{\sqrt{K}} \]</div>
+    <ul class="def">
+      <li><strong>なぜ t 分布か</strong>：分子と分母がどちらも長期標準偏差に比例するので、比をとると LRV が消える（自己正規化）。\(K\) 個の推定値は処置後の平均という共通の成分を持ち独立でないため、分母に \(\sqrt{1 + Kr/T_1}\) を掛けて補正する。Ibragimov と Müller（2010）の t 検定に近いが、ブロック推定値が交差適合から自然に生じる点と、共通成分を持つ点が違う。</li>
+      <li><strong>成り立つ条件</strong>：漸近論は \(T_0, T_1 \to \infty\)（\(N\) も増えてよい）で、定常なデータでは SC の特定が任意に誤っていても有効である。非定常でも、全単位が共通の非定常成分（決定的なトレンド、ランダムウォークなど形は問わない）を持てば、誤った特定のもとで有効である（定理3）。単位ごとに非定常成分がずれる場合は、SC が正しく特定され \(T_0\) が \(T_1\) よりずっと大きいことを要する（定理4）。</li>
+      <li><strong>差の差（DID）より効率的</strong>：重みを均等にした DID と比べ、偏り補正後の SC の漸近分散は、特定が正しいかどうかによらず DID 以下である。共通トレンドの仮定が崩れても有効な点で、DID より頑健でもある。</li>
+      <li><strong>K の選び方</strong>：\(K\) を大きくすると区間は短くなるが、偏り補正のブロックが短くなり被覆が悪化しうる。\(K \to \infty\) に対する相対漸近効率は、\(T_0/T_1 = 30/16\)・\(\alpha = 0.1\) で \(K = 2\) が 32.65%、\(K = 3\) が 63.56%、\(K = 4\) が 75.86%、\(K = 5\) が 82.08%、\(K = 9\) が 91.26% である（表1）。論文は \(T_0\) が小さいときの出発点として \(K = 3\) を勧める。</li>
+    </ul>
+
+    <svg class="fig" viewBox="0 0 640 230" role="img" aria-label="模式図。処置前期間を3つのブロックに分け、ブロック k を除いた期間で重みを推定し、ブロック k で偏りを測って処置後の差から引く。">
+      <text x="20" y="28" font-size="13" font-weight="600" fill="#16202E">K = 3 の交差適合（模式図）</text>
+      <line x1="430" y1="40" x2="430" y2="200" stroke="#16202E" stroke-width="2" stroke-dasharray="6 4"/>
+      <text x="436" y="54" font-size="12" fill="#5B6676">処置開始</text>
+      <g font-size="12.5">
+        <text x="20" y="88" fill="#16202E">k = 1</text>
+        <rect x="70" y="72" width="110" height="24" rx="4" fill="#FCEBDF" stroke="#C2410C"/>
+        <rect x="185" y="72" width="235" height="24" rx="4" fill="#E7EEFC" stroke="#1D4ED8"/>
+        <text x="20" y="128" fill="#16202E">k = 2</text>
+        <rect x="70" y="112" width="110" height="24" rx="4" fill="#E7EEFC" stroke="#1D4ED8"/>
+        <rect x="185" y="112" width="110" height="24" rx="4" fill="#FCEBDF" stroke="#C2410C"/>
+        <rect x="300" y="112" width="120" height="24" rx="4" fill="#E7EEFC" stroke="#1D4ED8"/>
+        <text x="20" y="168" fill="#16202E">k = 3</text>
+        <rect x="70" y="152" width="225" height="24" rx="4" fill="#E7EEFC" stroke="#1D4ED8"/>
+        <rect x="300" y="152" width="110" height="24" rx="4" fill="#FCEBDF" stroke="#C2410C"/>
+        <rect x="440" y="72" width="180" height="104" rx="6" fill="#F2F4F7" stroke="#5B6676"/>
+        <text x="530" y="118" fill="#16202E" text-anchor="middle">処置後 T₁ 期の差の平均</text>
+        <text x="530" y="138" fill="#5B6676" text-anchor="middle">（3つの k で共通）</text>
+      </g>
+      <rect x="70" y="194" width="14" height="14" fill="#E7EEFC" stroke="#1D4ED8"/>
+      <text x="90" y="206" font-size="12" fill="#1D4ED8">重みの推定に使う</text>
+      <rect x="210" y="194" width="14" height="14" fill="#FCEBDF" stroke="#C2410C"/>
+      <text x="230" y="206" font-size="12" fill="#C2410C">偏りを測るブロック H_k</text>
+      <text x="400" y="206" font-size="12" fill="#5B6676">論文は処置前の最初の K ブロックを使う</text>
+    </svg>
+  </section>
+
+  <section id="experiments">
+    <div class="kicker">シミュレーションと実証</div>
+    <h2>誤った特定でも偏りが消えて被覆率は名目どおりになり炭素税の効果は有意に負だった</h2>
+    <p>シミュレーションは、Andersson（2019）によるスウェーデンの炭素税の分析に合わせて \((T_0, T_1, N) = (30, 16, 14)\) とし、SC の残差に当てはめた AR(1)（係数 0.31）と、対照の単位に当てはめた4因子モデルからデータを生成した。真の効果は0で、名目の被覆率は90%である。比べる相手は、交差適合した DID、Li（2020）の部分標本法、合成 DID（SDID）、真の重みを使うオラクルである。</p>
+
+    <div class="tblwrap">
+    <table class="tbl">
+      <thead>
+        <tr>
+          <th>データ生成（K = 3）</th>
+          <th class="B">t 検定の被覆率</th>
+          <th>DID</th>
+          <th class="A">部分標本法</th>
+          <th>SDID</th>
+          <th class="B">t 検定の偏り×10</th>
+          <th class="A">部分標本法の偏り×10</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td>DGP1 定常・SC の重み</td><td class="B">0.91</td><td>0.90</td><td class="A">0.77</td><td>0.92</td><td class="B">0.00</td><td class="A">−0.00</td></tr>
+        <tr><td>DGP3 定常・誤った特定</td><td class="B">0.90</td><td>0.90</td><td class="A">0.00</td><td>0.69</td><td class="B">−0.00</td><td class="A">19.99</td></tr>
+        <tr><td>DGP5 共通ランダムウォーク・誤った特定</td><td class="B">0.90</td><td>0.90</td><td class="A">0.00</td><td>0.72</td><td class="B">0.02</td><td class="A">19.98</td></tr>
+        <tr><td>DGP6 共通トレンドからのずれ</td><td class="B">0.81</td><td>1.00</td><td class="A">0.74</td><td>1.00</td><td class="B">−0.07</td><td class="A">−0.09</td></tr>
+        <tr><td>DGP8 単位ごとのトレンド・誤った特定</td><td class="B">0.59</td><td>1.00</td><td class="A">0.80</td><td>1.00</td><td class="B">−0.02</td><td class="A">−0.00</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="src">論文の表3（\(K = 3\) の行の抜粋、名目の被覆率 0.90）。DGP6 の DID の偏り×10 は −16.43、DGP8 では −345.03。DGP8 は論文の理論の対象外の設定。</p>
+
+    <ul class="def">
+      <li><strong>シミュレーションの読み方</strong>：定常なら t 検定の偏り・被覆率・区間の長さはオラクルに近く、誤った特定でも交差適合が偏りを取り除く（区間は広くなる）。部分標本法は正しい特定でも被覆が足りず、誤った特定では偏りのため被覆率が0になる。SDID は偏りをほぼ除くが、区間が短すぎたり長すぎたりして被覆が名目からずれる場合が多い。共通トレンドからのずれがあり \(T_0 = 30\) のときは t 検定もやや被覆が不足するが、付録で \(T_0 = 150\) にすると理論の対象の設定ではよく働く。</li>
+      <li><strong>炭素税の再分析</strong>：スウェーデンが1990年代初めに導入した輸送燃料の炭素税の効果を、OECD の14か国を対照に、1960〜1989年を処置前、1990〜2005年を処置後（\(T_0 = 30, T_1 = 16\)）として推定した。処置前の途中を偽の処置時点にしたプラセボ検定（\(\tilde T_0 = 18, 21\)）では推定値が 0.01、0.10 で区間は0を含み、仮定は棄却されなかった。</li>
+    </ul>
+
+    <div class="tblwrap">
+    <table class="tbl">
+      <thead>
+        <tr><th>方法（炭素税の効果）</th><th>ATT</th><th>90% 区間</th></tr>
+      </thead>
+      <tbody>
+        <tr><td class="B">偏り補正 SC の t 検定（K = 3）</td><td class="B">−0.27</td><td class="B">[−0.41, −0.14]</td></tr>
+        <tr><td>DID（K = 3）</td><td>−0.21</td><td>[−0.36, −0.07]</td></tr>
+        <tr><td class="A">部分標本法</td><td class="A">−0.28</td><td class="A">[−0.37, −0.23]</td></tr>
+        <tr><td>合成 DID</td><td>−0.35</td><td>[−0.84, 0.14]</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="src">論文の表5。単位は交通部門の1人あたり CO2 排出量（トン）。部分標本法の区間はパーセンタイル法のため非対称。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">エリアA/Bテスト（地域単位の実験）の研究の中での位置づけ</div>
+    <h2>処置地域が1つでも処置後の期間が長ければ平均効果に簡単な区間を付けられる方法である</h2>
+    <ul class="def">
+      <li><strong>合成コントロールの推論の中で</strong>：<a href="../abadie-2010/">Abadie ら（2010）</a>や <a href="../firpo-possebom-2018/">Firpo と Possebom（2018）</a>の置換検定、<a href="../cattaneo-2021/">Cattaneo ら（2021）</a>の予測区間、同じ著者らの <a href="../chernozhukov-2021/">コンフォーマル推論（Chernozhukov ら, 2021）</a>は sharp な帰無仮説や各期の効果を対象にする。本論文は処置後を平均した効果に焦点を移し、処置後の期間が短い場合や処置後に構造変化がある場合には、それらの \(T_1\) 固定で有効な方法を使うよう勧めている。偏り補正の点では <a href="../ben-michael-2021/">拡張合成コントロール（Ben-Michael ら, 2021）</a>に、平均効果の推論の点では <a href="../li-2020/">Li（2020）</a>の部分標本法と <a href="../arkhangelsky-2021/">合成 DID（Arkhangelsky ら, 2021）</a>に最も近い。</li>
+      <li><strong>時系列の変動を使うか、単位間の変動を使うか</strong>：t 検定は処置単位の予測誤差の時系列としての定常性と弱い従属に頼るので、国や州のように単位が不均一な場合に向く。単位が十分に均質で単位間の等分散を仮定できるなら、SDID のように単位間の変動を使う方法（<a href="../conley-taber-2011/">Conley と Taber, 2011</a> の発想）を勧めている。処置単位が多い場合は <a href="../abadie-lhour-2021/">Abadie と L'Hour（2021）</a>や SDID、段階的な導入なら <a href="../shaikh-toulis-2021/">Shaikh と Toulis（2021）</a>、<a href="../ben-michael-2022/">Ben-Michael ら（2022）</a>などを挙げている。</li>
+      <li><strong>ジオ実験での使い方（解説者の補足）</strong>：1つの地域だけを処置し、日次や週次で処置後の期間を十分に取るジオ実験は、この論文の設定にそのまま当てはまる。地域の重みは既存の SC の実装で求め、処置前を3ブロックほどに分けて交差適合するだけで平均効果の区間が得られる。ただし処置後の期間が短い実験、処置後に季節の変わり目のような構造変化がある実験では前提が崩れるので、論文が勧めるプラセボ検定で仮定を確かめる必要がある。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@article{chernozhukov2026debiasing,
+  title   = {Debiasing and t-Tests for Synthetic Control Inference on Average Causal Effects},
+  author  = {Chernozhukov, Victor and W{\"u}thrich, Kaspar and Zhu, Yinchu},
+  journal = {Journal of Political Economy},
+  year    = {2026},
+  doi     = {10.1086/742424},
+  note    = {arXiv:1812.10820}
+}</pre>
+    </div>
+    <p class="src">ページの記述と数値は arXiv の第9版（1812.10820v9、2025年5月23日投稿、本文の日付は5月26日）の本文、表1・3〜5による。付録（証明、非定常の補足、\(T_0 = 150\) のシミュレーション）は結論を参照するにとどめた。Journal of Political Economy の掲載版の本文は読めておらず、巻・号・ページは確認できなかったので BibTeX に入れていない（掲載誌は出版社とブランダイス大学の機関リポジトリの書誌情報、オンライン公開は2026年1月とされる）。初版（2018年12月）の題名は「Inference on average treatment effects in aggregate panel data settings」で、制約付き Lasso による反実仮想とバスク地方のテロの再分析を扱っており、第2〜4版は「Practical and robust t-test based inference for synthetic control and related methods」、第5〜8版は「A t-test for synthetic controls」の題名だった。論文の図は使っていない。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

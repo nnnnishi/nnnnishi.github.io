@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mashayekhi ら（2024）：最適輸送で混雑を抑える大規模な求人推薦（論文解説）</title>
+<meta name="description" content="Scalable Job Recommendation With Lower Congestion Using Optimal Transport（IEEE Access 2024）の非公式の解説。推薦モデルの学習に最適輸送の項を加えて求人を求職者に均等に配る ReCon を、抄録と前の版（RecSys 2023）の本文にもとづいて紹介する。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = the base recommender alone and post-processing baselines (CAROT, FairRec), and the congestion they leave
+            --b (blue)   = ReCon: joint training of the recommender with an optimal-transport term
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+html[data-lang="en"] .lead { line-height: 1.45; letter-spacing: -0.005em; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-en); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+html[data-lang="ja"] .tb { font-family: var(--font-ja); }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.5rem/1.15 var(--font-en); letter-spacing: -0.02em; }
+html[data-lang="ja"] .points .k { font-family: var(--font-ja); font-size: 1.3rem; letter-spacing: 0; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+html[data-lang="ja"] .kicker { letter-spacing: 0.08em; }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 30ch; }
+html[data-lang="en"] h2 { line-height: 1.2; letter-spacing: -0.018em; }
+html[data-lang="ja"] h2 { max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.75rem; }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- interactive figure (optional; markup in the example page) ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: minmax(14rem, 18rem) 1fr; gap: 1.6rem; background: var(--paper); }
+.ctrl { display: flex; flex-direction: column; gap: 1.1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl .mix { height: 10px; border-radius: 999px; overflow: hidden; display: flex; background: var(--a); }
+.ctrl .mix i { display: block; background: var(--b); height: 100%; }
+.ctrl .legend { display: flex; justify-content: space-between; font-size: 0.82rem; color: var(--muted); }
+.grid { display: grid; grid-template-columns: auto 1fr 1fr; gap: 0.5rem 0.75rem; align-items: stretch; font-size: 0.92rem; }
+.grid .h { font-weight: 600; color: var(--muted); font-size: 0.82rem; align-self: end; }
+.cell { border: 1px solid var(--hair); border-radius: 10px; padding: 0.65rem 0.75rem; display: flex; flex-direction: column; gap: 0.4rem; }
+.cell .bar { height: 8px; background: var(--panel); border-radius: 999px; overflow: hidden; display: flex; }
+.cell .bar i { display: block; height: 100%; }
+.cell .bar i.fa { background: var(--a); } .cell .bar i.fb { background: var(--b); }
+.cell .nums { display: flex; justify-content: space-between; font: 500 0.85rem var(--font-mono); gap: 0.5rem; }
+.cell.bad { border-color: var(--a); background: var(--a-soft); }
+.rowlab { display: flex; flex-direction: column; justify-content: center; font-weight: 600; font-size: 0.88rem; line-height: 1.35; }
+.rowlab small { font-weight: 400; color: var(--muted); }
+.note { font-size: 0.88rem; color: var(--muted); grid-column: 1 / -1; line-height: 1.6; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+.points .k .katex { font-size: 1.1em; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  .lab { grid-template-columns: 1fr; padding: 1rem; }
+  .cell .nums { flex-direction: column; gap: 0; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.4rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { max-width: var(--prose); overflow-x: auto; }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。IEEE Access 版は本文を取得できず、抄録と、前の版である RecSys 2023 の短い論文（arXiv 版）しか読めていません。手法と実験の詳しい記述は前の版によるもので、IEEE Access 版で変わっている可能性があります。正確な内容は論文本文を確認してください。<a href="../../">← 双方向市場の推薦 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">IEEE Access · 2024</div>
+  <h1>Scalable Job Recommendation With Lower Congestion Using Optimal Transport</h1>
+  <p class="subtitle">最適輸送で混雑を抑える、大規模なデータに使える求人推薦</p>
+
+  <ul class="authors">
+    <li><b>Yoosof Mashayekhi</b><span>Ghent University</span></li>
+    <li><b>Bo Kang</b><span>Ghent University</span></li>
+    <li><b>Jefrey Lijffijt</b><span>Ghent University</span></li>
+    <li><b>Tijl De Bie</b><span>Ghent University</span></li>
+  </ul>
+
+  <p class="lead">求人推薦で<span class="A">関連度の高い順</span>に並べると、人気の求人が多くの求職者の上位に並ぶ。1 人しか採用しない求人に応募が集まり、ほかの求人は埋まらない（混雑）。Mashayekhi らの ReCon は、推薦モデルの学習の目的に、求職者と求人の間の<span class="B">最適輸送のコスト</span>を加え、求人が求職者に均等に行き渡るように学習する。IEEE Access 版は、これを大きなデータに使える形に広げ、複数の実際の求人データで混雑の指標と推薦の望ましさの指標の両方がよく、多くの場合にハイパーパラメータの設定によってはパレート最適になると抄録で述べる。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://doi.org/10.1109/ACCESS.2024.3390229">論文（DOI）</a>
+    <a class="btn" href="https://arxiv.org/abs/2308.09516">arXiv（RecSys 2023 版）</a>
+    <a class="btn" href="https://github.com/aida-ugent/ReCon">コード</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。関連度の順に並べると全員の上位に同じ求人が並ぶ混雑、求職者と求人の間の最適輸送で求人を均等に配ること、推薦モデルと最適輸送の項を同時に学習すること、混雑の指標と望ましさの指標のトレードオフ、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">学習の中で混雑を抑える</span><span class="d">推薦の得点を作り直す後処理ではなく、推薦モデルの目的関数に最適輸送の項を足して同時に学習する（in-processing）。新しい応募に合わせてモデルを更新し続ける場面に向く。</span></li>
+    <li><span class="k">2 種類の指標で評価する</span><span class="d">混雑の指標（Congestion、Coverage、ジニ係数）と望ましさの指標（NDCG、Recall、Hit Rate）を並べ、両者のトレードオフをパレート最適かどうかで比べる。</span></li>
+    <li><span class="k">大きなデータへの拡張</span><span class="d">IEEE Access 版は大規模なデータに使える版を提案する（抄録）。前の版は、データ全体ではなく学習のバッチごとに最適輸送を解く形での拡張を今後の課題に挙げていた。具体的な方法は本文で確認できていない。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>求人は 1 人しか採用しないので、同じ求人を多くの求職者に薦めると不満と非効率を生む</h2>
+    <p>推薦の混雑とは、推薦される回数がアイテムの間で大きく偏ることである。映画や商品なら同じものを多くの人に薦めても困らないが、求人のように利用できる数に限りがあるアイテムでは問題になる。求人は通常 1 人しか採用しないので、多くの求職者が同じ求人に応募すると大半は採用されず、ほかの求人は応募がなく埋まらない。人気の偏りや関連度の高さのせいで、求人推薦はこの混雑を生みやすく、強めやすい。</p>
+    <p>混雑を抑える先行研究には、推薦モデルの得点を受け取ってから最適輸送で求人を配り直す 2 段階の方法（Bied ら 2021 の CAROT など）、求人に最低限の露出を保証しつつ求職者には羨望のない推薦を作る <a href="../fairrec/">FairRec</a>、応募の数を予測して得点を上げ下げする <a href="../lijar/">LiJAR</a> がある。前の 2 つは後処理で、モデル自体は混雑を考えずに学習される。ReCon は、混雑を減らすことを推薦モデルの学習の目的の中に入れる。</p>
+  </section>
+
+  <section id="model">
+    <div class="kicker">問題設定</div>
+    <h2>推薦の得点から作ったコストで、求職者と求人の間の最適輸送を解く</h2>
+    <p>以下は前の版（RecSys 2023、arXiv 2308.09516v1）の記述である。求職者の集合を \(U\)、求人の集合を \(I\) とし、推薦モデルの得点を \(P = [p_{ui}]\) とする。輸送計画 \(F = [f_{ui}]\) は、各求職者の質量 \(w_u = 1/|U|\) と各求人の質量 \(w_i = 1/|I|\) を保つ非負の行列で、すべての求職者と求人を同じ重みで扱う。エントロピーで正則化した最適輸送（式 2）は Sinkhorn のアルゴリズムで解け、解はコストについて微分できる。</p>
+    <p>ReCon の最適輸送の問題は、輸送する組のコスト \(c(p_{ui})\) だけでなく、輸送しない組の類似度 \(s(p_{ui})\) も罰する（式 4）。</p>
+    <div class="eq">\[ \min_{F}\ \sum_{u \in U} \sum_{i \in I} f_{ui}\, c(p_{ui}) + (1 - f_{ui})\, s(p_{ui}), \qquad c(p) = -\ln p,\ \ s(p) = -\ln(1 - p) \]</div>
+    <p>\(F\) に依存しない項を外に出すと、コスト \(d_{ui} = c(p_{ui}) - s(p_{ui})\) の最適輸送として Sinkhorn で解ける。求職者と求人が同じ数なら最適解は 1 対 1 の対応になり、\(P\) をマッチの確率とみなせば、輸送しない組も含めて最も確からしいマッチングを選ぶことに当たる、と論文は説明する。</p>
+  </section>
+
+  <section id="method">
+    <div class="kicker">手法</div>
+    <h2>推薦モデルの目的関数に、最適輸送のコストを重み λ で加えて同時に学習する</h2>
+    <div class="eq">\[ O_{\mathrm{ReCon}} = O_{\mathcal{M}} + \lambda\, O_{\mathrm{COT}} + \lambda \sum_{u \in U} \sum_{i \in I} s(p_{ui}) \]</div>
+    <ul class="def">
+      <li><strong>同時に学習する</strong>：\(O_{\mathcal{M}}\) は推薦モデルの目的関数、\(O_{\mathrm{COT}}\) は上の最適輸送のコストである（式 5）。最適輸送は推薦の得点を使うので各人の選好を反映するが、ほかの人の選好も考えるので、推薦モデルの目的だけでは出てこない、求人を均等に配る方向に得点を動かす。</li>
+      <li><strong>微分できることが条件</strong>：勾配法で学習するには、\(O_{\mathcal{M}}\) と \(c\)、\(s\) が得点 \(P\) について微分できる必要がある。エントロピーで正則化した最適輸送を Sinkhorn で解けば、この条件を満たす。</li>
+      <li><strong>推薦モデル</strong>：前の版では、ネットワーク埋め込みの Conditional Network Embedding（CNE）を土台の推薦モデルにした。内容にもとづく推薦は特徴量の作り方に左右されるので、協調フィルタリングで評価したと述べる。</li>
+      <li><strong>大きなデータ</strong>：IEEE Access 版は大規模なデータに使える版を提案すると抄録にあるが、方法は本文で確認できていない。前の版の結論は、データ全体ではなく学習のバッチごとに最適輸送を解くことで拡張し、学習時間も減らせるとしていた。</li>
+    </ul>
+  </section>
+
+  <section id="results">
+    <div class="kicker">実験の結果</div>
+    <h2>前の版の実験では、望ましさの指標をほぼ保ったまま混雑の指標をよくする設定があり、パレート最適になる場合があった</h2>
+    <p>IEEE Access 版の抄録は、複数の実際の求人データで評価し、混雑の指標（Congestion、Coverage、ジニ係数）と望ましさの指標（NDCG、Recall、Hit Rate）の両方でよい結果を示し、多くの場合にハイパーパラメータの設定によってはベースラインに対してパレート最適になったと述べる。データの名前と数値は抄録にはない。以下は前の版（RecSys 2023）の実験である。</p>
+    <div class="tblwrap">
+    <table class="tbl">
+      <thead><tr><th>データ</th><th>求職者</th><th>求人</th><th>学習</th><th>検証</th><th>テスト</th></tr></thead>
+      <tbody>
+        <tr><td>VDAB</td><td>1,693</td><td>2,931</td><td>9,766</td><td>1,428</td><td>2,950</td></tr>
+        <tr><td>CareerBuilder</td><td>3,876</td><td>4,337</td><td>24,316</td><td>1,071</td><td>4,557</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="src">表1　前の版のデータ（論文 Table 1。学習・検証・テストは応募の数）。</p>
+    <ul class="def">
+      <li><strong>データ</strong>：VDAB はベルギーのフランデレン地方の公的な職業紹介機関の、2018 年末の 10 日間の応募の匿名化した標本である。CareerBuilder は Kaggle の公開データの最後の 10 日間の応募を使った。どちらも 4 回以上の応募がある求職者と求人だけを残し、最初の 6 日を学習、7 日目を検証、最後の 3 日をテストにした。</li>
+      <li><strong>比べた方法</strong>：土台の <span class="A">CNE</span> と、後処理の <span class="A">CAROT</span>（最適輸送で求人を配り直す）と <span class="A">FairRec</span>（羨望のなさと求人の最低限の露出を保証する）。FairRec は \(|I| \le k|U|\) が必要なので \(k = 1\) では評価していない。<span class="B">ReCon</span> はエントロピーの重み 10、Sinkhorn の反復 10 回で、\(\lambda\) を \(10^{-1}\) から \(10^{-6}\) まで変えた。</li>
+      <li><strong>指標</strong>：Congestion は求人の市場占有率（その求人を上位 \(k\) 件に含む求職者の割合）のエントロピーにもとづく指標で、Bied らにならい \(\log |I|\) で割って \([-1, 0]\) に収める。Coverage は少なくとも 1 人の上位 \(k\) 件に入る求人の割合、ジニ係数は求人の市場占有率の不平等の度合いである。</li>
+      <li><strong>結果</strong>：望ましさの指標と混雑の指標を 2 軸にとった図（Figure 2）で、ReCon は多くの場合に混雑の指標を改善し、望ましさの指標は CNE とほぼ同じか、場合によってはよくした。ハイパーパラメータの一部の設定では、ほかの方法も含めてパレート最適になった。数値の表はなく、図だけで示されている。</li>
+      <li><strong>実行時間</strong>：ReCon は最適輸送のコストと推薦モデルを同時に最適化するので CNE や CAROT より遅く、FairRec よりは速かった（Figure 3）。</li>
+    </ul>
+  </section>
+
+  <section id="position">
+    <div class="kicker">双方向市場の推薦の研究の中での位置づけ</div>
+    <h2>最適輸送による求人推薦の混雑対策を、後処理から推薦モデルの学習の中へ移した</h2>
+    <ul class="def">
+      <li><strong>目的</strong>：推薦の望ましさを保ちつつ、求人が推薦される回数の偏り（混雑）を減らす。求職者と求人の双方の受け入れまでは扱わず、求人の側の容量の限られた資源をどう配るかに焦点がある。</li>
+      <li><strong>解き方</strong>：エントロピーで正則化した最適輸送を Sinkhorn で解き、その解が得点について微分できることを使って、推薦モデルと同時に学習する。</li>
+      <li><strong>その後</strong>：<a href="../parallel-stable/">Nakada ら（2024）</a>は、前の版の ReCon を、最適輸送で求人推薦の集中を抑える方法の例として引用し、最適輸送の解と市場の均衡の対応の理論が欠けていると指摘したうえで、譲渡可能効用のマッチング理論にもとづく方法を大規模にした。今後の課題として、選好の行列についての微分を一方向の推薦モデルに逆伝播すること（ReCon の考え方）も挙げている。</li>
+      <li><strong>限界（前の版での解説者の注記）</strong>：前の版の実験は数千人規模の 2 つのデータで、結果は図だけで数値の表がない。最適輸送では全員と全求人を同じ重みで扱い、求人ごとの採用人数や求職者ごとの応募の数の違いは入れていない。評価は過去の応募のログでのオフライン評価である。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@article{mashayekhi2024scalable,
+  title   = {Scalable Job Recommendation With Lower Congestion Using Optimal Transport},
+  author  = {Mashayekhi, Yoosof and Kang, Bo and Lijffijt, Jefrey and De Bie, Tijl},
+  journal = {IEEE Access},
+  volume  = {12},
+  pages   = {55491--55505},
+  year    = {2024},
+  doi     = {10.1109/ACCESS.2024.3390229}
+}</pre>
+    </div>
+    <p class="src">IEEE Access 版（オープンアクセス、CC BY-NC-ND 4.0）は本文の PDF を取得できず、抄録（DOAJ の書誌ページ）しか読めていない。書誌（巻 12、55491〜55505 ページ、DOI、著者の所属）は Crossref のメタデータで確認した。手法・データ・実験の設定の記述は、前の版の ReCon: Reducing Congestion in Job Recommendation using Optimal Transport（RecSys 2023、arXiv 2308.09516v1、4 ページ）を通読して書いた。IEEE Access 版で加わった大規模版の方法、使ったデータ、数値の結果は確認できていない。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

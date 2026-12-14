@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bertsimas &amp; Kallus：予測的分析から処方的分析へ（論文解説）</title>
+<meta name="description" content="From Predictive to Prescriptive Analytics（Management Science, 2020、arXiv:1402.5481）の非公式の解説。k 近傍・木・ランダムフォレストなどで過去の観測に重みを付けて費用を近似する処方を提案し、漸近最適性と、価格のように決定が需要に影響する場合や打ち切りデータへの拡張、実データでの処方性の係数 0.88 を示す。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE — Japanese-only unofficial explainer
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : two semantic accents. --a (orange) = SAA and point-prediction-driven decisions; --b (blue) = weighted predictive prescriptions and their results.
+   Lang   : Japanese only (unofficial explainer). data-lang="ja" is fixed for shared teaser-engine.js.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.1rem); font-weight: 650; line-height: 1.12; letter-spacing: -0.022em; max-width: 26ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.22rem; line-height: 1.65; max-width: 42rem; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-ja); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.25rem/1.2 var(--font-ja); }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+.points .k .katex { font-size: 1.02em; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-ja); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 24em; }
+h2, .lead, .subtitle, .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.55rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 56rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+
+/* ---------- interactive figure ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: 1fr; gap: 1.4rem; background: var(--paper); }
+@media (min-width: 761px) {
+  .lab { grid-template-columns: minmax(15rem, 19rem) 1fr; gap: 1.6rem; }
+}
+.ctrl { display: flex; flex-direction: column; gap: 1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); color: var(--ink); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl .hint { font-size: 0.82rem; font-weight: 400; color: var(--muted); line-height: 1.5; }
+.lab-right { display: flex; flex-direction: column; gap: 0.85rem; }
+.lab-cards { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0.75rem; align-content: start; }
+.lcard { border: 1px solid var(--hair); border-radius: 10px; padding: 0.75rem 0.9rem; display: flex; flex-direction: column; gap: 0.25rem; background: #fff; }
+.lcard.ok { border-color: var(--b); background: var(--b-soft); }
+.lcard.bad { border-color: var(--a); background: var(--a-soft); }
+.lcard .lt { font-size: 0.82rem; font-weight: 600; color: var(--muted); }
+.lcard .lv { font: 650 1.08rem/1.3 var(--font-mono); color: var(--ink); }
+.lcard.ok .lv { color: var(--b); }
+.lcard.bad .lv { color: var(--a); }
+.lcard .ls { font-size: 0.83rem; color: var(--muted); line-height: 1.5; }
+.lab-plot { width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 10px; background: #fff; display: block; }
+.lab-plot text { font-family: var(--font-ja); }
+.lab .note { font-size: 0.88rem; color: var(--muted); grid-column: 1 / -1; line-height: 1.6; }
+
+/* ---------- tables ---------- */
+.tblwrap { max-width: var(--wide); overflow-x: auto; }
+table.tbl { border-collapse: collapse; font-size: 0.9rem; max-width: var(--wide); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.48rem 0.65rem; text-align: left; border-bottom: 1px solid var(--hair); vertical-align: top; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); white-space: nowrap; }
+table.tbl th.num, table.tbl td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+table.tbl th.ctr, table.tbl td.ctr { text-align: center; white-space: nowrap; }
+table.tbl th.A, table.tbl td.A { color: var(--a); font-weight: 600; }
+table.tbl th.B, table.tbl td.B { color: var(--b); font-weight: 600; }
+table.tbl tr.sep td { border-top: 1.5px solid var(--ink); font-weight: 600; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; font-family: var(--font-ja); }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .lab { padding: 1rem; }
+  .lab-cards { grid-template-columns: 1fr; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではなく、論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← データ駆動の価格最適化 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">Management Science · 2020 · arXiv:1402.5481</div>
+  <h1>From Predictive to Prescriptive Analytics</h1>
+  <p class="subtitle">予測的分析から処方的分析へ</p>
+
+  <ul class="authors">
+    <li><b>Dimitris Bertsimas</b><span>Sloan School of Management, Massachusetts Institute of Technology</span></li>
+    <li><b>Nathan Kallus</b><span>School of Operations Research and Information Engineering and Cornell Tech, Cornell University</span></li>
+  </ul>
+
+  <p class="lead">需要などの不確実な量 \(Y\) と一緒に、検索量やレビューなどの補助的なデータ \(X\) が手に入る。\(X = x\) を見てから費用の条件付き期待値を最小にする決定を選びたいが、同時分布は分からない。<span class="A">\(X\) を無視する標本平均近似（SAA）や、\(Y\) の点予測を代入して最適化する方法</span>は、データが増えても最適な決定に近づかない。本論文は k 近傍・カーネル・局所線形回帰・CART・ランダムフォレストから過去の観測への<span class="B">重みを作り、重み付きの標本平均で費用を近似して決定を求める処方（predictive prescription）</span>を提案し、計算しやすさと漸近最適性を示した。価格のように決定が需要に影響する場合や、販売数しか見えない打ち切りデータにも広げ、メディア商品の在庫配分の実データで処方性の係数 \(P = 0.88\) を得た。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://doi.org/10.1287/mnsc.2018.3253">Paper (DOI)</a>
+    <a class="btn" href="https://arxiv.org/abs/1402.5481">arXiv</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。補助データを使う条件付きの確率的最適化、SAA と点予測の問題、機械学習の手法から作る重み付きの標本平均、決定が需要に影響する価格の場合への拡張、実データでの処方性の係数 0.88 の5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">重み付きの標本平均</span><span class="d">\(\hat z_N(x) \in \arg\min_z \sum_i w_{N,i}(x)\,c(z; y^i)\)。重み \(w_{N,i}(x)\) を k 近傍・カーネル・局所線形回帰・CART・ランダムフォレストから作る（式 (3)、(5)〜(8)）。</span></li>
+    <li><span class="k">漸近最適性</span><span class="d">k 近傍・カーネル・局所線形の重みでは、穏やかな条件のもとで費用が完全情報の最適値に収束する（Theorem 5〜9）。決定が需要に影響する場合（Theorem 10）と打ち切りデータ（Theorem 11）にも広げた。</span></li>
+    <li><span class="k">処方性の係数 \(P = 0.88\)</span><span class="d">メディア商品の在庫配分で、補助データを使わない方法から完全な予見までの差の 88% を埋めた（約 2 万の店舗、150 週の評価、6 節）。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>補助データで予測が良くなっても、予測をそのまま最適化に入れると良い決定にならない</h2>
+    <p>多くのオペレーションズ・リサーチの問題は、不確実な量 \(Y\)（例えば複数の地点の需要）のデータ、それと同時に観測される補助データ \(X\)（直近の売上、検索量、ニュース、レビューなど）、そして \(X = x\) を見た後に選ぶ決定 \(z\) と費用 \(c(z; Y)\) の 3 つで書ける（1 節）。目標は、同時分布を知っていれば選べる完全情報の最適な決定に、データだけで近づくことである。</p>
+    <div class="eq">
+      \[
+        v^*(x) = \min_{z \in \mathcal Z} \mathbb E\bigl[c(z; Y) \mid X = x\bigr],
+        \qquad
+        z^*(x) \in \arg\min_{z \in \mathcal Z} \mathbb E\bigl[c(z; Y) \mid X = x\bigr]
+      \]
+    </div>
+    <p>従来の確率的最適化は \(Y\) のデータだけを使う。<span class="A">標本平均近似（SAA）</span>は \(\frac1N\sum_i c(z; y^i)\) を最小にするので \(X\) を無視する。機械学習は \(X\) から \(Y\) を予測するが、<span class="A">点予測 \(\hat m_N(x)\) を代入して \(c(z; \hat m_N(x))\) を最小にする</span>と、\(X = x\) を見た後にも残る不確実性を無視する。倉庫 5 か所・需要地 12 か所の 2 段階の出荷計画の合成例では、どちらもデータを増やしても最適でない値に収束した。標本が約 64 より少ないときは SAA が他のデータ駆動の方法より良かった（1.1 節、Figure 2a）。</p>
+  </section>
+
+  <section id="method">
+    <div class="kicker">手法</div>
+    <h2>機械学習の手法から過去の観測への重みを作り、重み付きの費用の和を最小にする</h2>
+    <p>提案する処方は、過去の観測 \(y^i\) に \(x\) に応じた重み \(w_{N,i}(x)\) を付けた費用の和を最小にする（式 (3)）。重みの付け方が機械学習の手法に対応する。</p>
+    <div class="eq">
+      \[
+        \hat z_N(x) \in \arg\min_{z \in \mathcal Z} \sum_{i=1}^N w_{N,i}(x)\, c(z; y^i)
+      \]
+    </div>
+    <ul class="def">
+      <li><strong>k 近傍</strong>：\(x\) に近い \(k\) 個の観測に等しい重みを付ける（式 (5)）。</li>
+      <li><strong>カーネル・局所線形（LOESS）</strong>：距離に応じて重みを付け、局所線形版では \(\mathbb E[c(z; Y) \mid X = x]\) を \(x\) のまわりで線形に近似するように重みを補正する（式 (6)、2.2〜2.3 節）。</li>
+      <li><strong>CART</strong>：回帰木を学習し、\(x\) と同じ葉に入った観測だけを等しい重みで使う（式 (7)）。</li>
+      <li><strong>ランダムフォレスト</strong>：各木で \(x\) と同じ葉に入った観測に、その葉の大きさで割った重みを付け、木について平均する（式 (8)）。</li>
+    </ul>
+    <p>最適化問題としては SAA と重みが違うだけなので、費用が \(z\) について凸で実行可能集合が凸なら多項式時間で解ける（Theorem 2）。標本が i.i.d. で、費用の存在・連続性・正則性の条件（Assumption 3〜5）を満たせば、k 近傍、カーネル、再帰的カーネル、局所線形、非負の局所線形の重みによる処方は漸近最適で一致性をもつ（Theorem 5〜9）。補遺ではこれを混合過程のデータに広げる。CART とランダムフォレストには理論の保証はないが、実験では収束が見られた（4.3 節）。合成例で特徴量に無関係な次元を加えると、CART とランダムフォレストの処方はほとんど悪くならなかった（Figure 2b）。</p>
+    <p>決定の中に需要に影響するもの（価格）がある場合、データには過去の決定 \(z^i\) のもとで実現した \(y^i = y^i(z^i)\) しかない（3 節）。決定を需要に影響する部分 \(z_1\)（価格）と影響しない部分 \(z_2\)（生産・出荷）に分け（Assumption 1）、過去の決定が \(X\) で説明できる、つまり \(X\) を条件にすると潜在的な結果 \(Y(z)\) と過去の決定 \(Z\) が独立である（Assumption 2、無視可能性）と仮定する。すると問題は \(\mathbb E[c(z; Y) \mid X = x, Z_1 = z_1]\) の最小化と同値になり（Theorem 1）、\(x\) に \(z_1\) を加えた \((x, z_1)\) で重みを作ればよい（式 (21)）。カーネルや局所線形の重みではこの場合も漸近最適になる（Theorem 10）。著者らは、過去の価格は管理者が観測できる情報で決めたものなので、その情報が \(X\) に記録されていれば仮定 2 は満たされると論じる。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 880 270" role="img" aria-label="重み付きの処方の模式図。新しい観測 x に近い過去の観測ほど大きな重みを付け、重み付きの費用の和を最小にする決定を選ぶ。価格のように決定が需要に影響する場合は、過去の価格も x に加えて重みを作る。">
+        <rect x="14" y="16" width="852" height="238" rx="12" fill="#FFFFFF" stroke="#D9DEE6" stroke-width="1.4"/>
+        <text x="34" y="44" font-size="14.5" font-weight="700" fill="#16202E">1. 新しい x に対する過去の観測の重み</text>
+        <line x1="40" y1="200" x2="400" y2="200" stroke="#16202E" stroke-width="1.4"/>
+        <text x="400" y="220" font-size="12" fill="#5B6676" text-anchor="end">補助データ X</text>
+        <line x1="236" y1="60" x2="236" y2="206" stroke="#1D4ED8" stroke-width="2" stroke-dasharray="5 4"/>
+        <text x="236" y="236" font-size="12.5" fill="#1D4ED8" text-anchor="middle" font-weight="700">新しい x</text>
+        <g fill="#1D4ED8">
+          <circle cx="70" cy="150" r="3"/><circle cx="102" cy="120" r="3"/><circle cx="130" cy="160" r="3"/><circle cx="168" cy="110" r="5"/><circle cx="200" cy="140" r="8"/><circle cx="224" cy="96" r="10"/><circle cx="250" cy="130" r="10"/><circle cx="276" cy="84" r="7"/><circle cx="306" cy="118" r="5"/><circle cx="340" cy="90" r="3"/><circle cx="370" cy="132" r="3"/>
+        </g>
+        <text x="40" y="78" font-size="12" fill="#5B6676">円の大きさ = 重み wᵢ(x)</text>
+        <line x1="440" y1="40" x2="440" y2="234" stroke="#D9DEE6" stroke-width="1.4"/>
+        <text x="462" y="44" font-size="14.5" font-weight="700" fill="#16202E">2. 重み付きの費用の和を最小化</text>
+        <rect x="462" y="62" width="384" height="48" rx="8" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.4"/>
+        <text x="476" y="92" font-size="14" fill="#1D4ED8" font-weight="700">ẑ(x) ∈ argmin Σ wᵢ(x) c(z; yᵢ)</text>
+        <rect x="462" y="124" width="384" height="48" rx="8" fill="#FCEBDF" stroke="#C2410C" stroke-width="1.4"/>
+        <text x="476" y="146" font-size="13" fill="#C2410C" font-weight="700">SAA：すべて重み 1/N（X を無視）</text>
+        <text x="476" y="164" font-size="12.5" fill="#16202E">点予測：c(z; m̂(x)) で残る不確実性を無視</text>
+        <rect x="462" y="186" width="384" height="40" rx="8" fill="#F8FAFC" stroke="#D9DEE6" stroke-width="1.2"/>
+        <text x="476" y="211" font-size="12.5" fill="#16202E">価格が需要に影響するときは (x, 過去の価格) で重みを作る</text>
+        <text x="856" y="248" font-size="11.5" fill="#5B6676" text-anchor="end">模式図（点の配置と大きさは説明用）</text>
+      </svg>
+      <figcaption>図1　重み付きの処方の考え方（模式図）。重みはすべて 1/N の SAA から、\(x\) の近くの観測だけを使う方向へ、機械学習の手法で決める。</figcaption>
+    </figure>
+  </section>
+
+  <section id="metric">
+    <div class="kicker">評価の指標と実データ</div>
+    <h2>決定の良さを測る処方性の係数を定義し、在庫配分の実データで 0.88 を得た</h2>
+    <p>予測の \(R^2\) にならい、処方性の係数 \(P\) を定義する（5 節、式 (22)）。検証データでの処方の平均費用 \(\hat R(\hat z_N)\)、\(Y\) を事前に知っている完全な予見の平均費用 \(\hat R^*\)、\(Y\) のデータだけを使う SAA の平均費用 \(\hat R(\hat z^{\mathrm{SAA}}_N)\) から次のように求める。</p>
+    <div class="eq">
+      \[
+        P = 1 - \frac{\hat R(\hat z_N) - \hat R^*}{\hat R(\hat z^{\mathrm{SAA}}_N) - \hat R^*}
+      \]
+    </div>
+    <p>\(P\) は上限 1 の単位のない量で、\(X\) が \(Y\) と独立なら 0 に、\(Y\) が \(X\) の関数なら 1 に近づく。1.1 節の合成例では、完全情報の最適に収束する方法でも \(P\) は 1 ではなく約 0.46 に近づき、これがその問題で \(X\) が費用を下げうる余地を表す。</p>
+    <p>実データは、国際的なメディア企業の流通部門の在庫配分である（6 節）。この企業は欧米の 5 万以上の小売店に 50 万点以上の CD・DVD・Blu-ray を卸し、年に平均約 10 億個を出荷する。棚の容量に限りがあるので、店舗ごと・週ごとに、容量の制約のもとで販売数の期待値の和を最大にする発注量を決める（式 (23)）。新作の初期の需要の不確実性が特に大きい。データは販売数で、在庫で打ち切られた需要なので、Kaplan–Meier 法の条件付き版で重みを補正し（式 (24)）、その漸近最適性も示した（Theorem 11）。社内のデータに加えて IMDb、Rotten Tomatoes、Google の検索量などから \(d_x = 91\) の特徴量を作り、500 本の木のランダムフォレストで重みを作った。このフォレストの新作の販売数の予測の \(R^2\) は 0.67 である。</p>
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead>
+          <tr><th>店舗の所在地</th><th class="num B">提案する処方の \(P\)</th><th class="num A">点予測による決定の \(P\)</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Munich, Germany</td><td class="num B">0.89</td><td class="num A">0.56</td></tr>
+          <tr><td>Paris, France</td><td class="num B">0.90</td><td class="num A">0.57</td></tr>
+          <tr><td>Waterloo, Belgium</td><td class="num B">0.85</td><td class="num A">0.50</td></tr>
+          <tr><td>The Hague, Netherlands</td><td class="num B">0.86</td><td class="num A">0.40</td></tr>
+          <tr class="sep"><td>全体（約 2 万店舗の平均）</td><td class="num B">0.88</td><td class="num">—</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表1　実データでの処方性の係数（論文 6.5 節の本文の値）。基準の SAA は、発売からの週数ごとにデータを分けて有利にした SAA++。評価は 150 週の期間に方策が実際に決定する形で行い、打ち切りが評価に影響しないように容量を名目の 4 分の 1 にした。</p>
+    <p>4 つの店舗では、ほとんどの期間で提案する処方が点予測による決定を上回り、点予測による決定は SAA++ を上回った（例外の日もある）。著者らは、点予測による決定が大きな新作の発売日に相対的に悪くなるのは、新作の需要に残る不確実性を無視するためだとし、提案する処方は改善をほぼ倍にしたと述べる。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">価格最適化の研究の中での位置づけ</div>
+    <h2>予測モデルを最適化につなぐ処方的分析の一般的な枠組みで、価格の決定にも広げた</h2>
+    <ul class="def">
+      <li><strong>解く問題と前提</strong>：補助データつきの条件付き確率的最適化。価格に限らない一般の枠組みで、価格は決定が不確実性に影響する場合の例として 3 節で扱う。価格を含む場合は、過去の価格の決定が観測された \(X\) で説明できる（見えない交絡がない）ことを仮定する。</li>
+      <li><strong>先行研究との違い</strong>：SAA、確率近似、頑健最適化などの従来のデータ駆動の最適化は \(Y\) の i.i.d. なデータを前提にし、補助データを扱わない。機械学習は予測に重点を置き、不確実性のもとでの決定を扱わない（1.2 節）。経験リスク最小化で決定のルールを直接学ぶ方法も 8 節で扱い、多変量の決定への汎化の保証を示したうえで、オペレーションズ・リサーチの問題では式 (3) の処方にない制約があると論じる。反事実が観測されないとデータだけでは問題が定まらないことは別稿（Bertsimas &amp; Kallus, 2016、題名は Pricing from observational data）で示したとする。（解説者の注）この別稿は同じリストの <a href="../bk-pricing-2023/">Bertsimas &amp; Kallus (2023)</a> の前の版にあたるとみられる。</li>
+      <li><strong>限界と今後の課題</strong>：CART とランダムフォレストの重みには漸近最適性の理論がない。価格のように決定が需要に影響する場合の保証は、無視可能性と密度の条件のもとでの漸近的なもので、有限標本の性能は扱っていない。（解説者の注）同じリストの <a href="../liu-newsvendor-2023/">Liu &amp; Zhang (2023)</a> は本論文の重み付きの近似を引き継ぎ、重みが価格に依存して近似が不連続になる場合の解き方を示した。<a href="../biggs-distill-2021/">Biggs et al. (2021)</a> は本論文を処方的分析の代表例として挙げ、解釈しやすい個別価格の木に進んでいる。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@article{bertsimas2020predictive,
+  title   = {From Predictive to Prescriptive Analytics},
+  author  = {Bertsimas, Dimitris and Kallus, Nathan},
+  journal = {Management Science},
+  volume  = {66},
+  number  = {3},
+  pages   = {1025--1044},
+  year    = {2020},
+  doi     = {10.1287/mnsc.2018.3253}
+}</pre>
+    </div>
+    <p class="src">本文の要約と数値は arXiv:1402.5481v4（2018 年 7 月 19 日）の PDF にもとづき、本文（1〜7 節）を通読した。補遺（8 節以降）は経験リスク最小化（8 節）と合成例の設定（13 節）を中心に見出しと定理の主張を確認し、証明の細部は読んでいない。掲載版（Management Science 66 巻 3 号、1025〜1044 ページ。巻号とページは Biggs et al. (2021) の参考文献の記載による）の本文とは照合していない。論文の図は使わず、表は本文の値を転記し、図は解説者が作った。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、論文を読んでまとめた非公式の解説です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Qin ら（2018）：求人票の要件ごとに職務経歴を照らし合わせて採用の可否を予測する APJFNN（論文解説）</title>
+<meta name="description" content="Enhancing Person-Job Fit for Talent Recruitment: An Ability-aware Neural Network Approach（SIGIR 2018）の非公式の解説。求人票の要件と職務経歴書の経験を BiLSTM で表し、4 つの注意機構で要件の重要度と要件に対応する経験を重みづけて、応募が採用に至るかを予測する APJFNN を紹介する。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = baselines (feature-based classifiers, BPJFNN) and keyword-level matching
+            --b (blue)   = APJFNN: ability-aware attention over requirements and experiences, and its results
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+html[data-lang="en"] .lead { line-height: 1.45; letter-spacing: -0.005em; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-en); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+html[data-lang="ja"] .tb { font-family: var(--font-ja); }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.5rem/1.15 var(--font-en); letter-spacing: -0.02em; }
+html[data-lang="ja"] .points .k { font-family: var(--font-ja); font-size: 1.3rem; letter-spacing: 0; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+html[data-lang="ja"] .kicker { letter-spacing: 0.08em; }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 30ch; }
+html[data-lang="en"] h2 { line-height: 1.2; letter-spacing: -0.018em; }
+html[data-lang="ja"] h2 { max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.75rem; }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- interactive figure (optional; markup in the example page) ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: minmax(14rem, 18rem) 1fr; gap: 1.6rem; background: var(--paper); }
+.ctrl { display: flex; flex-direction: column; gap: 1.1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl .mix { height: 10px; border-radius: 999px; overflow: hidden; display: flex; background: var(--a); }
+.ctrl .mix i { display: block; background: var(--b); height: 100%; }
+.ctrl .legend { display: flex; justify-content: space-between; font-size: 0.82rem; color: var(--muted); }
+.grid { display: grid; grid-template-columns: auto 1fr 1fr; gap: 0.5rem 0.75rem; align-items: stretch; font-size: 0.92rem; }
+.grid .h { font-weight: 600; color: var(--muted); font-size: 0.82rem; align-self: end; }
+.cell { border: 1px solid var(--hair); border-radius: 10px; padding: 0.65rem 0.75rem; display: flex; flex-direction: column; gap: 0.4rem; }
+.cell .bar { height: 8px; background: var(--panel); border-radius: 999px; overflow: hidden; display: flex; }
+.cell .bar i { display: block; height: 100%; }
+.cell .bar i.fa { background: var(--a); } .cell .bar i.fb { background: var(--b); }
+.cell .nums { display: flex; justify-content: space-between; font: 500 0.85rem var(--font-mono); gap: 0.5rem; }
+.cell.bad { border-color: var(--a); background: var(--a-soft); }
+.rowlab { display: flex; flex-direction: column; justify-content: center; font-weight: 600; font-size: 0.88rem; line-height: 1.35; }
+.rowlab small { font-weight: 400; color: var(--muted); }
+.note { font-size: 0.88rem; color: var(--muted); grid-column: 1 / -1; line-height: 1.6; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+.points .k .katex { font-size: 1.1em; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  .lab { grid-template-columns: 1fr; padding: 1rem; }
+  .cell .nums { flex-direction: column; gap: 0; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.4rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { max-width: var(--prose); overflow-x: auto; }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← 双方向市場の推薦 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">SIGIR · 2018</div>
+  <h1>Enhancing Person-Job Fit for Talent Recruitment: An Ability-aware Neural Network Approach</h1>
+  <p class="subtitle">人材採用のための求職者と求人の適合の推定：能力を考えるニューラルネットワーク</p>
+
+  <ul class="authors">
+    <li><b>Chuan Qin</b><span>中国科学技術大学・Baidu</span></li>
+    <li><b>Hengshu Zhu</b><span>Baidu</span></li>
+    <li><b>Tong Xu</b><span>中国科学技術大学・Baidu</span></li>
+    <li><b>Chen Zhu</b><span>Baidu</span></li>
+    <li><b>Liang Jiang</b><span>中国科学技術大学</span></li>
+    <li><b>Enhong Chen</b><span>中国科学技術大学</span></li>
+    <li><b>Hui Xiong</b><span>中国科学技術大学・Baidu</span></li>
+  </ul>
+
+  <p class="lead">求人の応募が採用に至るかを、求人票と職務経歴書の文章だけから予測する問題（person-job fit）を扱う。<span class="A">キーワードの一致や文書全体のまとめ</span>で比べるのではなく、APJFNN は求人票を要件ごとに、職務経歴書を経験ごとに分けて BiLSTM で表し、<span class="B">要件の重要度と、要件ごとに効く経験の箇所</span>を 4 つの注意機構で重みづける。中国の大手 IT 企業の応募記録で、AUC は勾配ブースティングの 0.811 に対して 0.832 になった。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://doi.org/10.1145/3209978.3210025">論文（ACM）</a>
+    <a class="btn" href="https://arxiv.org/abs/1812.08947">arXiv（拡張版）</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。求人票の要件と職務経歴書の経験を照らし合わせる問題、要件ごとに経験の箇所を重みづける注意機構、要件の重要度と経験の並びをまとめて採用の可否を予測する流れ、実データでの AUC の比較、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">AUC 0.811 → 0.832</span><span class="d">中国の大手 IT 企業の応募記録で、比較手法の中で最もよかった勾配ブースティング（GBDT、単語の出現頻度を特徴）と比べた AUC（論文 Table 2）。</span></li>
+    <li><span class="k">要件ごとに経験を照らし合わせる</span><span class="d">求人票を要件の箇条に、職務経歴書を経験に分け、要件ごとに「経験のどの語が効くか」を注意の重みで求める。注意は単語・要件・経験の 3 つの階層に 4 つある。</span></li>
+    <li><span class="k">重みがそのまま説明になる</span><span class="d">どの語が要件の要点か、どの要件が重いか、経験のどの句がどの要件を満たすかを、注意の重みとして見せられる。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>求人の要件と求職者の経験の照合は、人の目による判断に頼ってきた</h2>
+    <p>求人サービスの普及で、採用担当者が目を通す応募は大きく増えた。求職者の能力と求人の要件がどれだけ合うか（person-job fit）を測る作業は、それまで専門家が特徴やキーワードを選んで行うことが多く、費用がかかり、主観的で、抜けが出やすいと論文は指摘する。求人票の要件は複数の能力（プログラミング、機械学習、大規模データの処理、意思疎通など）を並べたもので、同じ要件を満たす経験の書き方は求職者ごとに違う。キーワードの一致だけで比べると、一部の能力を見落としたり、能力の重みづけを誤ったりする。</p>
+    <p>論文は、過去の応募と採用の結果から、求人票と職務経歴書の文章の表現と、能力ごとの重みを同時に学ぶ。求人票は要件の箇条、職務経歴書は経験（職歴やプロジェクト）という、文書の決まった構造をそのまま使うのが特徴である。</p>
+  </section>
+
+  <section id="model">
+    <div class="kicker">問題設定</div>
+    <h2>求人票と職務経歴書の組から、その応募が採用に至るかを予測する</h2>
+    <ul class="def">
+      <li><strong>求人票</strong>：\(J = \{j_1, \dots, j_p\}\)。\(j_l\) は 1 つの能力の要件で、\(m_l\) 語の文である。専門の技能の要件と、チームワークのような総合的な資質の要件を区別せずに扱う。</li>
+      <li><strong>職務経歴書</strong>：\(R = \{r_1, \dots, r_q\}\)。\(r_l\) は 1 つの職歴やプロジェクトの記述で、\(n_l\) 語からなる。</li>
+      <li><strong>ラベル</strong>：応募 \(S = (J, R)\) ごとに、面接を通過したかどうか \(y \in \{0,1\}\)。1 人が複数の求人に応募でき、1 つの求人に複数の人が応募する。</li>
+    </ul>
+    <p>目的は、\(J\) と \(R\) の適合の度合いを測るモデルを学び、\(y\) を予測することである（定義 3.1）。ラベルは採用する側の判断なので、このモデルが学ぶのは「求人の側から見てこの人が合うか」である。</p>
+  </section>
+
+  <section id="method">
+    <div class="kicker">手法</div>
+    <h2>単語、要件・経験、文書全体の 3 段で表し、4 つの注意で能力ごとに重みづける</h2>
+    <p>求人票と職務経歴書の単語は共通の埋め込み（skip-gram で事前学習した 100 次元）から BiLSTM に通し、文脈を含む単語の表現にする。そのうえで次の 4 つの注意を重ねる。</p>
+    <ul class="def">
+      <li><strong>要件の中の単語（α）</strong>：要件 \(j_l\) の各単語の重要度を注意で求め、重みつきの和を要件の表現 \(s^J_l\) にする。</li>
+      <li><strong>要件どうし（β）</strong>：要件の表現の列を別の BiLSTM に通し、注意で要件ごとの重要度を求めて、求人全体の表現 \(g^J\) にする。要件の並び順も重要度を表すと考える。</li>
+      <li><strong>要件に照らした経験の単語（γ）</strong>：経験 \(r_l\) の各単語が、要件 \(j_k\) をどれだけ満たすかを、要件の表現 \(s^J_k\) と単語の表現から求める。要件ごとに経験の表現 \(s^R_{l,k}\) が 1 つずつできる。</li>
+      <li><strong>経験どうし（δ）</strong>：要件ごとの経験の表現を平均して経験 1 つの表現にし、経験の列を BiLSTM に通す（職歴の時間の流れを扱う）。求人全体の表現 \(g^J\) に照らした注意で重みづけ、職務経歴書の表現 \(g^R\) にする。</li>
+    </ul>
+    <p>γ の重みは次の式で求める。要件ごとに経験の別の箇所が強調されるのが、この論文の「能力を考える」部分である。</p>
+    <div class="eq">\[ \gamma_{l,k,t} = \frac{\exp(e^R_{l,k,t})}{\sum_{z=1}^{n_l} \exp(e^R_{l,k,z})}, \qquad e^R_{l,k,t} = v_\gamma^\top \tanh\big(W_\gamma s^J_k + U_\gamma h^R_{l,t}\big) \]</div>
+    <p>最後に、2 つの表現とその差をつないだ全結合層で適合の表現を作り、ロジスティック関数で採用の確率を出す（式 3）。損失は 2 値の交差エントロピーである。</p>
+    <div class="eq">\[ D = \tanh\big(W_d\,[\,g^J;\ g^R;\ g^J - g^R\,] + b_d\big), \qquad \tilde{y} = \mathrm{sigmoid}(W_y D + b_y) \]</div>
+    <p>比較のために、注意を使わず、要件と経験をそれぞれ 1 つの長い文として BiLSTM に通し平均するだけの簡単な版 BPJFNN も提案している。</p>
+  </section>
+
+  <section id="results">
+    <div class="kicker">実験の結果</div>
+    <h2>実際の応募記録で、APJFNN は特徴量の分類器と簡単な版 BPJFNN のどちらより高い AUC になった</h2>
+    <p>データは中国の大手 IT 企業の数年分の採用記録（求人票 17,766 件、職務経歴書 898,914 件、技術・プロダクト・UI・その他の 4 職種）である。経験の記録がない職務経歴書と、採用が 1 件もない求人を除くと、求人 3,652 件、採用に至った応募 12,796 件、至らなかった応募 1,058,547 件が残った。採用に至る応募は約 1% しかない。評価では求人ごとに採用に至らなかった応募を採用の数だけ抜き出して両者をそろえ（負例 12,762 件）、80%・10%・10% を学習・調整・テストに分けた。</p>
+    <div class="tblwrap">
+    <table class="tbl">
+      <thead><tr><th>手法</th><th>正解率</th><th>F1</th><th>AUC</th></tr></thead>
+      <tbody>
+        <tr><td class="A">ロジスティック回帰（単語の頻度）</td><td>0.623</td><td>0.625</td><td>0.679</td></tr>
+        <tr><td class="A">ランダムフォレスト（単語の頻度）</td><td>0.702</td><td>0.687</td><td>0.777</td></tr>
+        <tr><td class="A">GBDT（単語の頻度）</td><td>0.728</td><td>0.716</td><td>0.811</td></tr>
+        <tr><td class="A">GBDT（単語の埋め込みの平均）</td><td>0.639</td><td>0.634</td><td>0.701</td></tr>
+        <tr><td class="A">BPJFNN（注意なし）</td><td>0.716</td><td>0.693</td><td>0.782</td></tr>
+        <tr><td class="B">APJFNN</td><td class="B">0.756</td><td class="B">0.757</td><td class="B">0.832</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="src">表1　テストデータでの結果（論文 Table 2 から一部を抜き出し、小数第 3 位に丸めた。AdaBoost と決定木、GBDT 以外の埋め込みの平均の版は省略）。</p>
+    <ul class="def">
+      <li><strong>単語の埋め込みの平均は弱い</strong>：どの分類器も、事前学習した単語の埋め込みの平均より単語の頻度を特徴にしたほうがよかった。論文はこれを、埋め込みの上に BiLSTM を置いて文脈を学ぶ理由に挙げる。</li>
+      <li><strong>学習データを減らしても</strong>：学習に使う割合を 80% から 40% まで変えても性能は大きく落ちず、60% で学習した APJFNN が、80% で学習したどの比較手法よりよかった（論文 Figure 6）。</li>
+      <li><strong>計算時間</strong>：学習後の予測は 1 件あたり平均 13.46 ミリ秒だった。</li>
+      <li><strong>重みの例</strong>：要件の中では「精通」と書かれた言語のほうが「知っている」程度の技術より重く、要件どうしでは多くの人が満たす学士の学位が軽く、独力で商談を進める能力が重くなった例を示す（論文 Figure 8〜10、中国語の事例）。</li>
+    </ul>
+    <p>arXiv 版は SIGIR 版の拡張版で、付録に性別の偏りの実験を加えている。性別を半分ずつにそろえたデータで、学習と調整のデータだけラベルをわざと偏らせると、性別を特徴に入れたモデルは調整のデータでは良く見えるが、偏らせていないテストのデータでは性別を入れないモデルのほうがよかった。著者らは、偏りのある過去の採用データでは性別のような特徴を使うべきでないと結論する。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">双方向市場の推薦の研究の中での位置づけ</div>
+    <h2>求人の文章から採用する側の判断を学ぶ person-job fit の深層学習の代表で、その後の相互推薦の比較手法になった</h2>
+    <ul class="def">
+      <li><strong>目的</strong>：求人票と職務経歴書の組が採用に至るかの予測。両側のうち、採用する側が受け入れるかを文章から推定する部分にあたる。</li>
+      <li><strong>解き方</strong>：要件と経験という文書の構造に沿った階層的な BiLSTM と、能力ごとの 4 つの注意。</li>
+      <li><strong>限界</strong>：データは 1 社の採用記録で、採用の判断は面接の結果である。求職者がどの求人を選ぶかという反対側の選好や、応募の集中は扱わない。評価は正例と負例をそろえた分類で、多くの候補から順位をつける推薦の評価ではない。職務経歴書は、データの制約から職歴やプロジェクトなどの経験の記述を主に使う。</li>
+      <li><strong>その後</strong>：<a href="../mv-cotn/">Bian ら（2020）の MV-CoTN</a> は APJFNN を比較手法に含め、文章とやりとりのグラフの 2 つの見方で学ぶ。<a href="../dpgnn/">Yang ら（2022）の DPGNN</a> は BPJFNN と APJFNN を文章の照合の比較手法にして、求職者と雇用者の双方向の選好をグラフで扱う。<a href="../reseq/">ReSeq</a> も BPJFNN を比較手法にする。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@inproceedings{qin2018enhancing,
+  title     = {Enhancing Person-Job Fit for Talent Recruitment: An Ability-aware Neural Network Approach},
+  author    = {Qin, Chuan and Zhu, Hengshu and Xu, Tong and Zhu, Chen and Jiang, Liang and Chen, Enhong and Xiong, Hui},
+  booktitle = {Proceedings of the 41st International ACM SIGIR Conference on Research and Development in Information Retrieval},
+  pages     = {25--34},
+  year      = {2018},
+  doi       = {10.1145/3209978.3210025}
+}</pre>
+    </div>
+    <p class="src">ページの数式と数値は arXiv 版（1812.08947v1、2018 年 12 月）を通読して書いた。arXiv 版は「SIGIR'18 の論文の拡張版」と明記しており、性別の偏りを調べた付録は SIGIR 版にはない可能性がある。SIGIR 版（出版版）の本文は取得できず、本文と数値が arXiv 版と同じかは確かめていない。書誌（25〜34 ページ、DOI、著者の所属）は Crossref のメタデータで確認した。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

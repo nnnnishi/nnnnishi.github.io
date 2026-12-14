@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bastani, Simchi-Levi &amp; Zhu：Meta Dynamic Pricing（価格の実験をまたいだ転移学習、論文解説）</title>
+<meta name="description" content="Meta Dynamic Pricing: Transfer Learning Across Experiments（H. Bastani, D. Simchi-Levi, R. Zhu, Management Science 2022, arXiv:1902.10918）の非公式の解説。似た商品の価格の実験を次々に行うとき、需要パラメータの共通の事前分布を学びながらトンプソンサンプリングを行う Meta-DP と Meta-DP++ を示し、事前分布を知らない代償が商品数 N について劣線形になることを示す。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE — Japanese-only unofficial explainer
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Section: kicker label -> one-sentence claim (h2) -> short prose -> one figure.
+   Colour : two semantic accents only, used consistently in text, maths, figures and the teaser.
+            --a  (orange) = prior-independent Thompson sampling (each experiment learned from scratch),
+                            mis-specified / greedy priors
+            --b  (blue)   = meta-learned prior (Meta-DP, Meta-DP++), prior widening, the meta oracle's slope
+   Lang   : Japanese only (unofficial explainer). data-lang="ja" is fixed for shared teaser-engine.js.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.1rem); font-weight: 650; line-height: 1.12; letter-spacing: -0.022em; max-width: 26ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.22rem; line-height: 1.65; max-width: 42rem; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-ja); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.25rem/1.2 var(--font-ja); }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+.points .k .katex { font-size: 1.02em; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-ja); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 24em; }
+h2, .lead, .subtitle, .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.55rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 56rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+
+/* ---------- interactive figure ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: 1fr; gap: 1.4rem; background: var(--paper); }
+@media (min-width: 761px) {
+  .lab { grid-template-columns: minmax(15rem, 19rem) 1fr; gap: 1.6rem; }
+}
+.ctrl { display: flex; flex-direction: column; gap: 1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); color: var(--ink); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl .hint { font-size: 0.82rem; font-weight: 400; color: var(--muted); line-height: 1.5; }
+.lab-right { display: flex; flex-direction: column; gap: 0.85rem; }
+.lab-cards { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0.75rem; align-content: start; }
+.lcard { border: 1px solid var(--hair); border-radius: 10px; padding: 0.75rem 0.9rem; display: flex; flex-direction: column; gap: 0.25rem; background: #fff; }
+.lcard.ok { border-color: var(--b); background: var(--b-soft); }
+.lcard.bad { border-color: var(--a); background: var(--a-soft); }
+.lcard .lt { font-size: 0.82rem; font-weight: 600; color: var(--muted); }
+.lcard .lv { font: 650 1.08rem/1.3 var(--font-mono); color: var(--ink); }
+.lcard.ok .lv { color: var(--b); }
+.lcard.bad .lv { color: var(--a); }
+.lcard .ls { font-size: 0.83rem; color: var(--muted); line-height: 1.5; }
+.lab-plot { width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 10px; background: #fff; display: block; }
+.lab-plot text { font-family: var(--font-ja); }
+.lab .note { font-size: 0.88rem; color: var(--muted); grid-column: 1 / -1; line-height: 1.6; }
+
+/* ---------- tables ---------- */
+.tblwrap { max-width: var(--wide); overflow-x: auto; }
+table.tbl { border-collapse: collapse; font-size: 0.9rem; max-width: var(--wide); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.48rem 0.65rem; text-align: left; border-bottom: 1px solid var(--hair); vertical-align: top; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); white-space: nowrap; }
+table.tbl th.num, table.tbl td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+table.tbl th.ctr, table.tbl td.ctr { text-align: center; white-space: nowrap; }
+table.tbl th.A, table.tbl td.A { color: var(--a); font-weight: 600; }
+table.tbl th.B, table.tbl td.B { color: var(--b); font-weight: 600; }
+table.tbl tr.sep td { border-top: 1.5px solid var(--ink); font-weight: 600; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; font-family: var(--font-ja); }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .lab { padding: 1rem; }
+  .lab-cards { grid-template-columns: 1fr; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではなく、論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← データ駆動の価格最適化 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">Management Science 2022 · arXiv 1902.10918</div>
+  <h1>Meta Dynamic Pricing: Transfer Learning Across Experiments</h1>
+  <p class="subtitle">似た商品の価格の実験をまたいで、需要パラメータの事前分布を学ぶ</p>
+
+  <ul class="authors">
+    <li><b>Hamsa Bastani</b><span>Wharton School, University of Pennsylvania</span></li>
+    <li><b>David Simchi-Levi</b><span>Massachusetts Institute of Technology</span></li>
+    <li><b>Ruihao Zhu</b><span>Massachusetts Institute of Technology</span></li>
+  </ul>
+
+  <p class="lead">小売は似た商品について価格の実験（動的価格）を次々に行うが、ふつうは商品ごとに<span class="A">一から学習</span>する。本論文は、商品ごとの線形の需要パラメータが未知の共通の正規分布から出ると考え、その分布を過去の実験から推定してトンプソンサンプリングの事前分布に使う。共分散が既知なら推定した平均をそのまま使う <span class="B">Meta-DP</span>、共分散も未知なら推定誤差に応じて共分散を<span class="B">広げる</span> Meta-DP++ を提案する。真の事前分布を知るトンプソンサンプリングとの差（メタ regret）は、Meta-DP で \(\widetilde O(d^2\sqrt{NT} + d^3\sqrt T)\)、Meta-DP++ で \(\widetilde O(d^3 (NT)^{5/6})\) で、いずれも商品数 \(N\) について劣線形である。人工データと米国の自動車ローンのデータで、事前分布を使わない方法より速く学習した。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://doi.org/10.1287/mnsc.2021.4071">論文（Management Science）</a>
+    <a class="btn" href="https://arxiv.org/abs/1902.10918">arXiv (1902.10918)</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。似た商品の価格の実験を次々に行う設定、商品ごとの需要パラメータが共通の事前分布から出るという仮定、過去の実験から事前分布の平均を推定するMeta-DP、推定誤差に応じて共分散を広げるMeta-DP++、人工データでのregretの比較の5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">メタ regret は \(N\) に劣線形</span><span class="d">商品ごとに独立に学ぶ事前分布なしのトンプソンサンプリングのメタ regret は \(\widetilde O(d^2 N\sqrt T)\) で \(N\) に比例する。Meta-DP は \(\widetilde O(d^2\sqrt{NT} + d^3\sqrt T)\)（Theorem 2）。</span></li>
+    <li><span class="k">共分散を推定誤差の分だけ広げる</span><span class="d">共分散も未知のときは、推定した共分散に \(\sqrt{5d\log(2N^2T)/i}\) に比例する項を足して事前分布を広げる。広げない貪欲な版は初期のエポックで大きく劣った（4 節・5.1 節）。</span></li>
+    <li><span class="k">ベイズ regret が 39% 小さい</span><span class="d">人工データ（\(N = 700\)、\(T = 300\)、\(d = 5\)）の \(N = 700\) の時点で、事前分布なしのトンプソンサンプリングのベイズ regret は Meta-DP より 39%、真の事前分布を使う場合より 48% 大きかった（5.1 節）。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>似た商品の価格の実験を毎回一から行うと、以前の商品から学べた情報を捨てることになる</h2>
+    <p>動的価格のアルゴリズムは、価格を変えながら需要を学び、利益を高める。寿命の短い商品、在庫の制約、競争、個別のクーポンなどの場面で有効だとされ、トンプソンサンプリングは探索と活用の釣り合いのよさから最先端の方法と広くみなされている（1 節）。ただし実務では商品ごとに別々の価格の実験を行うので、以前の似た商品から分かったはずの情報を、毎回少しずつ学び直すことになる。</p>
+    <p>論文は、学生は一般の客より価格に敏感である、冬物は秋に需要が高く冬の終わりに下がる、といった例を挙げる。商品ごとの需要関数の係数は同じではないが、似た商品の間には共通の傾向がある。トンプソンサンプリングで設計者が決めるのは未知のパラメータの事前分布だけで、良い事前分布は性能を大きく上げ、悪い事前分布は性能を落とす。事前分布を使わない（事前分布に依存しない）方法は探索しすぎて実際の性能が悪い。そこで、共通の傾向を事前分布として過去の実験から学ぶ方法を考える。</p>
+  </section>
+
+  <section id="setup">
+    <div class="kicker">問題設定</div>
+    <h2>N 個の商品を順に T 期ずつ売り、商品ごとの需要パラメータは未知の共通の正規分布から出る</h2>
+    <p>売り手は \(N\) 個の関連する商品を 1 つずつ順に売り、各商品の販売期間（エポック）は \(T\) 期である（2.1 節）。エポック \(i\) の期 \(t\) で、売り手は既知の分布から独立に出る特徴量 \(x_{i,t} \in \mathbb R^d\) を見てから価格 \(p_{i,t} \in [p_{\min}, p_{\max}]\) を決め、次の需要を観測する。この需要モデルは Ban &amp; Keskin のもので、特徴量が基準の需要と価格への感応度の両方を決める。</p>
+    <div class="eq">\[ D_{i,t}(p_{i,t}, x_{i,t}) = \langle \alpha_i, x_{i,t}\rangle + p_{i,t}\langle \beta_i, x_{i,t}\rangle + \varepsilon_{i,t}, \qquad \varepsilon_{i,t} \sim \mathcal N(0, \sigma^2) \]</div>
+    <p>共通の構造として、\(\theta_i = (\alpha_i; \beta_i) \in \mathbb R^{2d}\) が未知の共通の分布から独立に出る \(\theta_i \sim \mathcal N(\theta^*, \Sigma^*)\) と仮定する。平均 \(\theta^*\) は未知で、共分散 \(\Sigma^*\) は既知の場合と未知の場合を扱う。真の事前分布 \(\mathcal N(\theta^*, \Sigma^*)\) を知っていれば、各エポックで独立にトンプソンサンプリング（線形回帰のベイズ更新と、標本から求めた最適価格の提示）を行えばよく、そのベイズ regret は \(\widetilde O(d^{3/2} N \sqrt T)\) である（Theorem 1）。論文はこの方策を「メタオラクル」と呼び、メタオラクルとの収益の差をメタ regret と定義する。</p>
+    <div class="eq">\[ R_{N,T}(\pi) = \mathbb E_{\theta, x, \varepsilon}\Bigl[\sum_{i=1}^N \sum_{t=1}^T p^{\mathrm{TS}}_{i,t} D(p^{\mathrm{TS}}_{i,t}, x_{i,t}) - \sum_{i=1}^N \sum_{t=1}^T p^{\pi}_{i,t} D(p^{\pi}_{i,t}, x_{i,t})\Bigr] \]</div>
+    <p>事前分布に依存しないトンプソンサンプリングや UCB は各エポックを独立に扱うので、メタ regret は \(N\) に比例して増える。メタ regret が \(N\) について劣線形なら、実験が多い環境では事前分布を知らない代償は無視できる。</p>
+  </section>
+
+  <section id="method">
+    <div class="kicker">Meta-DP と Meta-DP++</div>
+    <h2>最初の少数のエポックで探索し、以後は過去のエポックから推定した事前分布でトンプソンサンプリングを行う</h2>
+    <p><span class="B">Meta-DP</span>（共分散 \(\Sigma^*\) が既知、3 節）。最初の \(N_0 = \widetilde O(d)\) 個のエポックは、地平線 \(T\) に応じて分散を大きくとった事前分布 \(\mathcal N(0, \Psi I_{2d})\) でトンプソンサンプリングを行う。以後のエポック \(i\) では、過去の各エポックの最小二乗推定を平均して事前分布の平均 \(\hat\theta_i\) を推定し、\(\mathcal N(\hat\theta_i, \Sigma^*)\) を事前分布としてトンプソンサンプリングを行う。どのエポックも初めは \(p_{\min}\) と \(p_{\max}\) を交互に提示し、Fisher 情報行列の最小固有値が \(\lambda_e\) に達するまで探索する。</p>
+    <p>推定した平均 \(\hat\theta_i \ne \theta^*\) のとき、2 つの事前分布の密度比は有界でないので、誤った事前分布のトンプソンサンプリングは性能が大きく落ちうる。論文は「事前分布の位置合わせ（prior alignment）」という証明の技法を導入する。初期の探索が終わった時点で、メタオラクルと Meta-DP の事後分布は分散が同じで平均だけが違い、観測雑音の実現値の取り方によっては両者の事後分布の平均が一致する。一致すればその後の期待 regret は等しいので、Meta-DP の regret をメタオラクルの regret の重みつきの和として書ける（3.3 節）。この結果、共分散が既知なら推定した平均を貪欲に使うだけで十分である。</p>
+    <p><span class="B">Meta-DP++</span>（共分散も未知、4 節）。探索のエポック数を \(N_1 = \widetilde O(d^4 T^2)\) に増やし、共分散を各エポックの初期の探索の観測だけから求めたパラメータの推定値で推定する（それ以降の観測は推定した事前分布の影響を受け、エポック間で独立でなくなるため）。推定した共分散 \(\hat\Sigma_i\) に推定誤差の分だけの項を足して広げた \(\hat\Sigma_i^w = \hat\Sigma_i + c\sqrt{5d\log(2N^2T)/i}\, I_{2d}\) を使う（\(c\) は問題の定数で決まる係数）。共分散が違うと事後分布をそのまま揃えられないので、オフ方策評価の重要度重みの議論で差を抑え、その重みが暴れないように共分散を広げる。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 880 300" role="img" aria-label="Meta-DP++の事前分布の使い方の模式図。最初の探索のエポックでは事前分布に頼らない広い事前分布でトンプソンサンプリングを行い、その後は過去のエポックから推定した平均と共分散に、推定誤差に応じた幅を足して広げた事前分布を使う。エポックが進むと広げる幅が小さくなり、推定した事前分布が真の事前分布に近づく。">
+        <rect x="14" y="16" width="852" height="236" rx="12" fill="#FFFFFF" stroke="#D9DEE6" stroke-width="1.4"/>
+        <line x1="40" y1="200" x2="846" y2="200" stroke="#16202E" stroke-width="1.5"/>
+        <text x="846" y="222" font-size="12.5" fill="#5B6676" text-anchor="end">商品（エポック）i →</text>
+        <rect x="40" y="194" width="230" height="12" fill="#CBD2DC"/>
+        <text x="155" y="226" font-size="12.5" font-weight="700" fill="#5B6676" text-anchor="middle">探索のエポック（i ≤ N₁）</text>
+        <rect x="270" y="194" width="576" height="12" fill="#E7EEFC"/>
+        <text x="520" y="226" font-size="12.5" font-weight="700" fill="#1D4ED8" text-anchor="middle">推定した事前分布を使うエポック（i &gt; N₁）</text>
+        <ellipse cx="150" cy="110" rx="100" ry="62" fill="#F2F4F7" stroke="#5B6676" stroke-width="2"/>
+        <ellipse cx="168" cy="104" rx="30" ry="18" fill="none" stroke="#16202E" stroke-width="1.5" stroke-dasharray="5 4"/>
+        <text x="150" y="140" font-size="12.5" fill="#5B6676" text-anchor="middle">広い事前分布</text>
+        <text x="150" y="158" font-size="12.5" fill="#5B6676" text-anchor="middle">N(0, ΨI)</text>
+        <ellipse cx="346" cy="118" rx="72" ry="48" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="2"/>
+        <ellipse cx="360" cy="110" rx="30" ry="18" fill="none" stroke="#16202E" stroke-width="1.5" stroke-dasharray="5 4"/>
+        <circle cx="346" cy="118" r="3.5" fill="#1D4ED8"/>
+        <text x="360" y="188" font-size="12.5" fill="#1D4ED8" text-anchor="middle">i が小さい</text>
+        <ellipse cx="554" cy="114" rx="50" ry="32" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="2"/>
+        <ellipse cx="560" cy="110" rx="30" ry="18" fill="none" stroke="#16202E" stroke-width="1.5" stroke-dasharray="5 4"/>
+        <circle cx="554" cy="114" r="3.5" fill="#1D4ED8"/>
+        <ellipse cx="748" cy="111" rx="36" ry="23" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="2"/>
+        <ellipse cx="750" cy="110" rx="30" ry="18" fill="none" stroke="#16202E" stroke-width="1.5" stroke-dasharray="5 4"/>
+        <circle cx="748" cy="111" r="3.5" fill="#1D4ED8"/>
+        <text x="750" y="163" font-size="12.5" fill="#1D4ED8" text-anchor="middle">i が大きい</text>
+        <text x="560" y="44" font-size="13" fill="#16202E" text-anchor="middle">青：推定した平均と、推定誤差の分だけ広げた共分散（推定値 ＋ c·√(5d log(2N²T)/i)·I）</text>
+        <text x="30" y="44" font-size="13" fill="#16202E">破線：真の事前分布 N(θ*, Σ*)</text>
+        <text x="866" y="284" font-size="12" fill="#5B6676" text-anchor="end">模式図（論文 4.2 節の Meta-DP++ の手順を解説者が描いた。楕円の大きさは例）</text>
+      </svg>
+      <figcaption>図1　Meta-DP++ の事前分布の使い方（模式図）。初めは事前分布に頼らず、その後は推定した事前分布を推定誤差の分だけ広げて使う。エポックが進むほど広げる幅が小さくなり、慎重な事前分布から情報の多い事前分布へ徐々に移る。</figcaption>
+    </figure>
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead><tr><th>方策</th><th>事前分布</th><th>メタ regret の上界</th></tr></thead>
+        <tbody>
+          <tr><td class="A">事前分布に依存しない TS</td><td>各エポックで \(\mathcal N(0, \Psi I)\)</td><td>\(\widetilde O(d^2 N\sqrt T)\)</td></tr>
+          <tr><td class="B">Meta-DP（\(\Sigma^*\) 既知）</td><td>\(\mathcal N(\hat\theta_i, \Sigma^*)\)</td><td class="B">\(\widetilde O(d^2\sqrt{NT} + d^3\sqrt T)\)</td></tr>
+          <tr><td class="B">Meta-DP++（\(\Sigma^*\) 未知）</td><td>\(\mathcal N(\hat\theta_i, \hat\Sigma_i^w)\)</td><td class="B">\(\widetilde O(\min\{d^2 N\sqrt T,\ d^4\sqrt N\, T^{3/2}\}) = \widetilde O(d^3 (NT)^{5/6})\)</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表1　メタ regret（真の事前分布を使うトンプソンサンプリングとの差）の上界（論文 Theorem 2・3、付録 C の Lemma 11）。Meta-DP++ は \(N\) が \(\widetilde O(d^4T^2)\) より小さい間は事前分布に依存しない TS と同じ上界で、短い実験が多い場面（\(N \gg T\)）で有利になる。</p>
+  </section>
+
+  <section id="experiments">
+    <div class="kicker">実験</div>
+    <h2>人工データでも自動車ローンのデータでも、事前分布を学ぶ方法は事前分布を使わない方法より速く学習した</h2>
+    <p><strong>人工データ</strong>（5.1 節）。\(N = 700\)、\(T = 300\)、\(d = 5\)、\(\theta^* = [1.2 \cdot \mathbf 1_d;\ -0.3 \cdot \mathbf 1_d]\)、\(\Sigma^* = 0.2 I_{2d}\)、特徴量の各成分は \([0, 1/\sqrt d]\) の一様分布、価格は \((0, 5]\)、\(\sigma = 1\) とし、20 回の試行の平均をとった。事前分布に依存しない TS のメタ regret は \(N\) に比例して増え、Meta-DP は探索のエポックが終わるとメタ regret がほぼ増えなくなった。ベイズ regret では、Meta-DP の傾きは探索の後にメタオラクルとほぼ同じになり、\(N = 700\) の時点で事前分布に依存しない TS のベイズ regret は Meta-DP より 39%、メタオラクルより 48% 大きかった。\(d = 1\)（特徴量なし）と \(d = 10\) でも同じ傾向だった。共分散が未知の場合は、Meta-DP++ が事前分布に依存しない TS と、共分散を広げない貪欲な版の両方を上回った。貪欲な版は探索直後のエポックで大きく劣り、後のエポックで傾きが Meta-DP++ に近づいた。</p>
+    <p><strong>自動車ローンのデータ</strong>（5.2 節）。米国のオンラインの貸し手が 2002 年 7 月から 2004 年 11 月に受けた 208,085 件のローン申込みのデータ（コロンビア大学の価格・収益管理センターが提供）を使った。借り手の州、期間の区分（4 区分）、車の種類（新車・中古車・借り換え）の組を 1 つの「商品」とし、\(N = 589\) 個の商品を得た。各商品の申込み数が \(T\) になり、商品によって違う。特徴量は Ban &amp; Keskin の選択にならって FICO スコア、承認額、プライムレート、競合の金利とし、価格は将来の支払いの正味現在価値（範囲 \([0, 30]\)）とした。応答は申込みを受けたかどうかの 2 値だが、線形の需要モデルを使う。データ全体から推定した商品ごとのパラメータに多変量正規分布を当てはめたものをメタオラクルの事前分布にし、100 通りの無作為な並べ替えで平均した。Meta-DP++ は、事前分布に依存しない TS、Ban &amp; Keskin の ILSX、広げない貪欲な版を大きく上回った。真の分布が正規分布でない可能性があっても上回ったことから、論文は事前分布の誤特定に頑健である可能性を示すとしている。</p>
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead><tr><th>実験</th><th>設定</th><th>比較した方法</th><th>結果（本文の記述）</th></tr></thead>
+        <tbody>
+          <tr><td>人工・\(\Sigma^*\) 既知</td><td>\(N=700\)、\(T=300\)、\(d \in \{1, 5, 10\}\)、20 試行</td><td>Meta-DP、事前分布なし TS、メタオラクル</td><td class="B">\(d=5\)、\(N=700\) で事前分布なし TS のベイズ regret が Meta-DP より 39%、メタオラクルより 48% 大きい</td></tr>
+          <tr><td>人工・\(\Sigma^*\) 未知</td><td>同上（\(d=5\)）</td><td>Meta-DP++、貪欲な版、事前分布なし TS</td><td>Meta-DP++ がメタ regret・ベイズ regret とも最良</td></tr>
+          <tr><td>自動車ローン</td><td>\(N=589\)、\(T\) は商品ごとに違う、100 通りの並べ替え</td><td>Meta-DP++、貪欲な版、ILSX、事前分布なし TS</td><td>Meta-DP++ が他の方法を大きく上回る</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表2　論文 5 節の実験のまとめ。regret の曲線（Figure 1〜4）の値は本文に数値で書かれていないので、39% と 48% 以外は傾向だけを記した。付録 G には階層ベイズのトンプソンサンプリングとの比較（N が中程度以上で Meta-DP が上回る）、事前分布の推定誤差、収益の指標での結果がある。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">価格最適化の研究の中での位置づけ</div>
+    <h2>動的価格の学習を、1 つの実験の中から実験の間へ広げ、メタ学習に regret の保証を与えた</h2>
+    <ul class="def">
+      <li><strong>系統</strong>：動的価格・バンディット。特徴量つきの線形の需要の動的価格（<a href="../ban-keskin-2021/">Ban &amp; Keskin</a> の需要モデル）を、似た商品の実験の列に広げた。論文は、バンディットでの経験ベイズ型のメタ学習に証明つきの regret の保証を与えたのは本論文が初めてだと述べる。</li>
+      <li><strong>主な前提と限界</strong>：需要は線形で雑音は正規分布、商品ごとのパラメータは共通の多変量正規分布から独立に出ると仮定する（ロジットなどの一般化線形モデルへの拡張は、アルゴリズムは容易だが解析は線形に限る）。エポックは重ならず順に来ると仮定するが、各エポックの初期の観測だけで事前分布を推定すれば重なる場合にも広げられると述べる（4.4 節）。\(N\)・\(T\) の既知性は倍増の技法で外せる。複数の商品を同時に売る場合の交差弾力性は付録 F で扱う。</li>
+      <li><strong>先行研究との違い</strong>：誤った事前分布のトンプソンサンプリングは性能が大きく落ちうるという理論（Honda &amp; Takemura, 2014; Liu &amp; Li, 2015; Hamidi &amp; Bayati, 2020）に対し、平均の誤特定には頑健であることを示した。Ban &amp; Keskin の ILSX は商品の区分を特徴量のワンホット符号化で表すので、論文の比較ではメタ regret が \(N\) について超線形に増え、区分ごとに違う価格弾力性も表せない（Remark 7）。</li>
+    </ul>
+    <p>（解説者の注）論文は短い販売期間のイベントを繰り返す例として、Rue La La の数日間のイベント（<a href="../ferreira-2016/">Ferreira et al.（2016）</a>、論文の文献表では 2015 年）を挙げ、動的価格の古典として <a href="../kleinberg-leighton-2003/">Kleinberg &amp; Leighton（2003）</a>や <a href="../besbes-zeevi-2009/">Besbes &amp; Zeevi（2009）</a>、トンプソンサンプリングの価格への応用として <a href="../ferreira-ts-2018/">Ferreira et al.（2018）</a>、高次元の特徴量つき動的価格として <a href="../javanmard-nazerzadeh/">Javanmard &amp; Nazerzadeh（2019）</a>を引用している。同じリストでは、偏りのある過去データを使う <a href="../zhang-offline-2025/">Zhang, Zhu &amp; Xie（2025）</a>が需要の線形モデルの出典として本論文を挙げ、市場間の転移を扱う <a href="../transfer-faster/">Zhang et al.（2025）</a>が先行するメタ学習の研究として本論文と対比している。</p>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@article{bastani2022meta,
+  title   = {Meta Dynamic Pricing: Transfer Learning Across Experiments},
+  author  = {Bastani, Hamsa and Simchi-Levi, David and Zhu, Ruihao},
+  journal = {Management Science},
+  volume  = {68},
+  number  = {3},
+  pages   = {1865--1881},
+  year    = {2022},
+  doi     = {10.1287/mnsc.2021.4071}
+}</pre>
+    </div>
+    <p class="src">本文の要約と数値は arXiv 1902.10918 v4（2021 年 1 月 6 日）の PDF の本文（1〜6 節）を読んでまとめた。付録の証明は Lemma 1・2 の主張のほかは追っていない。Management Science の出版版（68 巻 3 号、1865〜1881 ページ。巻号とページは RePEc の書誌による）は照合していない。regret の曲線は数値の表がないため、本文に書かれた 39% と 48% のほかは傾向だけを記した。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、論文を読んでまとめた非公式の解説です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+
+</script>
+</body>
+</html>

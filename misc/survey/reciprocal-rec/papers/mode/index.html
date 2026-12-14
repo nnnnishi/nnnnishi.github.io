@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MODE（Tomita 2026）：相互推薦で全員のリストを本人にとって最適にそろえる（論文解説）</title>
+<meta name="description" content="MODE: Mutual Optimality in Direct Effects of Reciprocal Recommendations in Matching Markets（RecSys 2026）の非公式の解説。利用者の期待マッチ数を自分のリストによる直接効果とほかの人のリストによる間接効果に分け、全員について直接効果が最適になる推薦リストを反復で求める方法を紹介する。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = Naive / Reciprocal / TU rankings and the crowding or sacrifice they cause
+            --b (blue)   = MODE: mutually optimal recommendations in direct effects
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+html[data-lang="en"] .lead { line-height: 1.45; letter-spacing: -0.005em; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-en); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+html[data-lang="ja"] .tb { font-family: var(--font-ja); }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.5rem/1.15 var(--font-en); letter-spacing: -0.02em; }
+html[data-lang="ja"] .points .k { font-family: var(--font-ja); font-size: 1.3rem; letter-spacing: 0; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+html[data-lang="ja"] .kicker { letter-spacing: 0.08em; }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 30ch; }
+html[data-lang="en"] h2 { line-height: 1.2; letter-spacing: -0.018em; }
+html[data-lang="ja"] h2 { max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.75rem; }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- interactive figure (optional; markup in the example page) ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: minmax(14rem, 18rem) 1fr; gap: 1.6rem; background: var(--paper); }
+.ctrl { display: flex; flex-direction: column; gap: 1.1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl .mix { height: 10px; border-radius: 999px; overflow: hidden; display: flex; background: var(--a); }
+.ctrl .mix i { display: block; background: var(--b); height: 100%; }
+.ctrl .legend { display: flex; justify-content: space-between; font-size: 0.82rem; color: var(--muted); }
+.grid { display: grid; grid-template-columns: auto 1fr 1fr; gap: 0.5rem 0.75rem; align-items: stretch; font-size: 0.92rem; }
+.grid .h { font-weight: 600; color: var(--muted); font-size: 0.82rem; align-self: end; }
+.cell { border: 1px solid var(--hair); border-radius: 10px; padding: 0.65rem 0.75rem; display: flex; flex-direction: column; gap: 0.4rem; }
+.cell .bar { height: 8px; background: var(--panel); border-radius: 999px; overflow: hidden; display: flex; }
+.cell .bar i { display: block; height: 100%; }
+.cell .bar i.fa { background: var(--a); } .cell .bar i.fb { background: var(--b); }
+.cell .nums { display: flex; justify-content: space-between; font: 500 0.85rem var(--font-mono); gap: 0.5rem; }
+.cell.bad { border-color: var(--a); background: var(--a-soft); }
+.rowlab { display: flex; flex-direction: column; justify-content: center; font-weight: 600; font-size: 0.88rem; line-height: 1.35; }
+.rowlab small { font-weight: 400; color: var(--muted); }
+.note { font-size: 0.88rem; color: var(--muted); grid-column: 1 / -1; line-height: 1.6; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+.points .k .katex { font-size: 1.1em; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  .lab { grid-template-columns: 1fr; padding: 1rem; }
+  .cell .nums { flex-direction: column; gap: 0; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.4rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { max-width: var(--prose); overflow-x: auto; }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← 双方向市場の推薦 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">ACM RecSys · 2026</div>
+  <h1>MODE: Mutual Optimality in Direct Effects of Reciprocal Recommendations in Matching Markets</h1>
+  <p class="subtitle">マッチング市場の相互推薦で、全員の推薦リストを「自分のリストとしては最適」にそろえる</p>
+
+  <ul class="authors">
+    <li><b>Yoji Tomita</b><span>CyberAgent, Inc.</span></li>
+  </ul>
+
+  <p class="lead">求人やオンラインデートの推薦で人気の相手への集中を避けようとすると、一部の利用者には<span class="A">本人にとって損な推薦リスト</span>が届きうる。Tomita は、ほかの利用者へのリストを固定したときに自分のリストが自分の期待マッチ数を最大にしていることを「直接効果の最適性」と定義し、<span class="B">全員について同時にこれを満たすリストを反復で求める MODE</span> を提案した。約 1,000 人ずつのオンラインデートのデータでは、MODE の期待マッチ数はほかの決定的な方法より 10% 以上多かった。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://arxiv.org/abs/2608.01731">arXiv</a>
+    <a class="btn" href="https://doi.org/10.1145/3773078.3831764">DOI</a>
+    <a class="btn" href="https://github.com/CyberAgentAILab/mode">Code</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。各自の関心の順に並べると人気の雇用者に応募が集中する様子、利用者の期待マッチ数を自分のリストによる直接効果とほかの人のリストによる間接効果に分けること、ほかの人のリストを固定して利得の高い順に並べ直す反復、実データでの期待マッチ数の比較、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">決定的な方法の中で期待マッチ数が最大</span><span class="d">約 1,000 人ずつのオンラインデートのデータで、Naive を 1 とした期待マッチ数は MODE が 1.438 と 1.687、ほかの決定的な方法の最良が 1.251 と 1.436（論文 Figure 2 の棒に記された値）。</span></li>
+    <li><span class="k">直接効果の最適性</span><span class="d">期待マッチ数を、自分のリストから来る直接効果と、ほかの人のリストから来る間接効果に分ける。利用者に見えるのは自分のリストなので、直接効果で損をさせないことを要件にする。</span></li>
+    <li><span class="k">市場が大きくても数秒</span><span class="d">合成データで \(n=100\)（雇用者 100、求職者 150）のとき、確率的な方針を Frank-Wolfe 法で解く方法は 10 時間を超え、MODE は数秒で終わった。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>人気の相手への集中を避ける推薦は、個々の利用者にとって損な推薦になりうる</h2>
+    <p>求人サービスやオンラインデートのような双方向市場では、少数のとても人気のある利用者（賃金の高い求人、魅力的なデートの相手）に応募や「いいね」が集まるが、その人たちが成立させられるマッチの数には限りがある。そのため相互推薦では、両側の関心を推定するだけでなく、推定した関心から推薦の順位をどう作るかが問題になる。</p>
+    <p>論文はこの問題の先行研究として 2 つを挙げる。<a href="../su-2022/">Su ら（2022）</a>は市場全体の期待マッチ数の下界を、確率的な推薦方針について Frank-Wolfe 法で最大化した。ただし変数が \(I \times J \times K\) 個あり、反復ごとに線形計画を解くうえ、出てきた二重確率行列を Birkhoff–von Neumann 分解で順位に直す必要があり、大きな市場では計算が重い。<a href="../tomita-2023/">Tomita ら（2023）</a>は譲渡可能効用のマッチングのモデル（Choo と Siow）にもとづく決定的な順位（TU 法）を提案したが、Su らの枠組みの上に直接作られたものではなく、雇用者の人気の偏りが大きい市場では期待マッチ数が下界最適化より目に見えて低い。</p>
+    <p>さらに論文は、集中を抑えることを優先しすぎると、一部の利用者に本人にとって望ましくない相手を推薦することになり、その利用者の不満を招くと指摘する。この論文は、その不満を「直接効果」の最適性として定式化する。</p>
+  </section>
+
+  <section id="model">
+    <div class="kicker">問題設定</div>
+    <h2>求職者は順位に応じて応募し、雇用者は応募者を自分の関心の順に見る。期待マッチ数を直接効果と間接効果に分ける</h2>
+    <p>Su らの枠組みに従い、求人サービスを例にとる（オンラインデートも同様に扱える）。求職者 \(i \in \mathcal{I}\)（先に動く側）は \(K\) 件の雇用者の推薦リスト \(\sigma_i\) を受け取り、雇用者 \(j \in \mathcal{J}\)（応える側）は応募者を自分の関心 \(q_{j,\cdot}\) の降順に並べた最大 \(L\) 件のリストを受け取る。\(p_{i,j}\)、\(q_{j,i}\) は事前に推定した関心である。</p>
+    <ul class="def">
+      <li><strong>求職者の応募</strong>：位置にもとづくモデル（PBM）を使い、\(k\) 位の推薦を確率 \(v_{i,k}\) で見て、確率 \(p_{i,j}\) で応募する。応募の確率は \(P^\sigma_{i,j} = \sum_{k} \mathbb{I}(\sigma_{i,k}=j)\, v_{i,k}\, p_{i,j}\)（式 1）。</li>
+      <li><strong>雇用者の返事</strong>：雇用者 \(j\) は \(\ell\) 位の応募を確率 \(w_{j,\ell}\) で見て、確率 \(q_{j,i}\) でマッチする。\(i\) の順位 \(\mathrm{rk}_j(i)\) は、\(j\) が \(i\) より好む求職者のうち何人が応募したかで決まる（式 3）。</li>
+      <li><strong>社会厚生</strong>：期待マッチ数 \(\mathrm{SW}(\sigma) = \sum_i \sum_j P^\sigma_{i,j} P^\sigma_{j,i}\)（式 4）。</li>
+    </ul>
+    <p>求職者 \(i\) の効用を、\(i\) が得る期待マッチ数とする。これは次の 2 つの積に分かれる（式 8）。</p>
+    <div class="eq">\[ U_i(\sigma) = \sum_{j \in \mathcal{J}} \underbrace{\sum_{k=1}^{K} \mathbb{I}(\sigma_{i,k}=j)\, v_{i,k}\, p_{i,j}}_{\text{直接効果}} \cdot \underbrace{\sum_{\ell=1}^{L} \Pr\big(\mathrm{rk}_j(i)=\ell \mid \sigma\big)\, w_{j,\ell}\, q_{j,i}}_{\text{間接効果}} \]</div>
+    <p>直接効果は \(i\) 自身のリスト \(\sigma_i\) だけで決まる。間接効果は、ほかの求職者のリスト \(\sigma_{-i}\) によって \(j\) に誰が応募するかで決まる。論文は、間接効果は雇用者の側を通じて起きるので求職者にはほとんど見えないのに対し、直接効果は自分のリストとして見えるので、ここが最適でないと「魅力の低い相手か競争の激しい相手を勧められている」と感じさせ、プラットフォームへの不満につながると論じる。</p>
+    <ul class="def">
+      <li><strong>直接効果の最適性（定義 3.1）</strong>：\(\sigma_i^* \in \arg\max_{\sigma_i} U_i(\sigma_i, \sigma_{-i})\) のとき、\(\sigma_i^*\) は \(\sigma_{-i}\) に対して直接効果で最適である。</li>
+      <li><strong>相互最適性（定義 3.2）</strong>：すべての求職者 \(i\) について \(\sigma_i^*\) が \(\sigma^*_{-i}\) に対して直接効果で最適なとき、方針 \(\sigma^*\) は直接効果で相互に最適である。</li>
+    </ul>
+    <p>これは、求職者を戦略を選ぶ人、推薦リストを純粋戦略とみなした標準形ゲームの純粋戦略ナッシュ均衡に対応する。確率的な方針まで許せば混合戦略ナッシュ均衡として必ず存在するが、その計算は一般に PPAD 困難で、戦略の数が雇用者の数について指数的に多いので汎用の解法も使えない。純粋戦略の均衡は存在するとは限らない。そこで論文は、ほぼ相互に最適な決定的な方針を求めるヒューリスティックをとる。</p>
+  </section>
+
+  <section id="method">
+    <div class="kicker">手法</div>
+    <h2>順位の確率を漸化式で速く計算し、ほかの人のリストを固定して各自の利得の高い順に並べ直すことを繰り返す</h2>
+    <p>間接効果に要る順位の確率 \(r_{i,j,\ell} = \Pr(\mathrm{rk}_j(i)=\ell \mid \sigma)\) は、Su らの式（式 6）のままでは部分集合の和で書かれていて計算できない。論文は、雇用者 \(j\) の関心の順に求職者を \(i_{j,1}, i_{j,2}, \dots\) と並べると、次の漸化式が成り立つことを示す（命題 3.3）。</p>
+    <div class="eq">\[ r_{i_{j,m},j,\ell} = \big(1 - P^\sigma_{i_{j,m-1},j}\big)\, r_{i_{j,m-1},j,\ell} + P^\sigma_{i_{j,m-1},j}\, r_{i_{j,m-1},j,\ell-1} \]</div>
+    <p>1 つ上の求職者が応募しなければ順位はそのまま、応募すれば 1 つ下がる、という単純な関係で、雇用者ごとに求職者を上から 1 回なめれば全員の順位の分布が出る（アルゴリズム 1）。初期値は最も好まれる求職者について \(r_{i_{j,1},j,1}=1\) である。</p>
+    <ul class="def">
+      <li><strong>利得</strong>：ほかの人のリストを固定すると、\(i\) が \(j\) を見たときのマッチの確率は \(g_{i,j} = p_{i,j} \sum_{\ell} r_{i,j,\ell}\, w_{j,\ell}\, q_{j,i}\) になる。この利得の高い順に上位 \(K\) 件を並べたリストが、\(i\) にとって直接効果で最適である（\(v_{i,k}\) が順位について増えないため）。</li>
+      <li><strong>MODE（アルゴリズム 2）</strong>：初期方針から始め、前の反復のリストで順位の確率を計算し、全員のリストを利得の順に並べ直す。リストが変わらなくなれば、それは直接効果で相互に最適なので返す。以前のリストに戻って循環したときや最大反復数 \(T\) に達したときは、履歴の中で期待マッチ数が最大のリストを返す。</li>
+      <li><strong>初期方針</strong>：無作為に並べたリストのほか、すべての確率が \(1/J\) の一様な確率的方針から始めることもできる（最初の反復だけ確率的方針で順位の確率を計算する）。付録では初期方針を変えても結果はほとんど変わらなかったと報告する。</li>
+    </ul>
+    <p>比較対象として、論文は同じ漸化式で正確な期待マッチ数を計算し、その勾配を自動微分で取って Frank-Wolfe 法で確率的方針を最適化する DirectSW も作った。目的関数は凹ではないので大域最適の保証はない。</p>
+  </section>
+
+  <section id="results">
+    <div class="kicker">実験の結果</div>
+    <h2>人気の偏りが大きいと MODE は確率的な方法に並ぶ期待マッチ数を出し、計算は桁違いに速い</h2>
+    <p>比べたのは、本人の関心 \(p_{i,j}\) の順に並べる <span class="A">Naive</span>、両側の関心の積 \(p_{i,j} q_{j,i}\) の順に並べる <span class="A">Reciprocal</span>、<span class="A">TU</span>（Tomita ら 2023）、Su らの下界を最適化する ApproxSW、正確な期待マッチ数を最適化する DirectSW、<span class="B">MODE</span> である。ApproxSW と DirectSW だけが確率的な方針で、ほかは決定的である。期待マッチ数は式 4 を漸化式で正確に計算した。</p>
+    <p><strong>合成データ</strong>：雇用者 \(J=n\)、求職者 \(I=1.5n\)、\(K=J\)、\(L=I\) とし、関心を一様乱数と人気の項の混合 \(p_{i,j} = (1-\lambda)\tilde p_{i,j} + \lambda p_j\) で作る。\(\lambda\) が大きいほど人気が偏る。既定は \(n=50\)、\(\lambda=0.8\)、見る確率 \(1/k\) で、10 個の市場の平均を報告する。論文によると、</p>
+    <ul class="def">
+      <li>多くの場合で MODE の期待マッチ数は確率的な方法（ApproxSW、DirectSW）と同程度で、ほかの決定的な方法は \(\lambda\) が大きいほど下回る。\(\lambda\) が大きい場合には MODE が最も高い。</li>
+      <li>直接効果の最適性からの損失（式 9）がある求職者は MODE では約 10% にとどまり（循環して収束しない場合があるため 0 ではない）、損失の合計はほぼ 0 で、ほかのどの方法よりかなり小さい。</li>
+      <li>計算時間は MODE がほかの決定的な方法よりやや遅いだけで、\(n=100\) では ApproxSW と DirectSW が 10 時間を超えたのに対し MODE は数秒だった。</li>
+      <li>付録の追加実験では、既定の設定で MODE が収束した割合は 100 回中 82% で、収束しても循環しても期待マッチ数にはほとんど差がなかった。</li>
+    </ul>
+    <p><strong>実データ</strong>：大規模なオンラインデートサービスの、ある都市部の利用者（性別 A と B が約 1,000 人ずつ）の「いいね」と返事の記録から、ALS の行列分解で両側の関心を推定した。100 回のシミュレーションの平均を、プラットフォームの要請により Naive を 1 として示す。1,000 人ずつでは ApproxSW と DirectSW が計算できないため、200 人ずつに絞った実験も行った。</p>
+    <div class="tblwrap">
+    <table class="tbl">
+      <thead><tr><th>先に動く側・規模</th><th class="A">Reciprocal</th><th class="A">TU</th><th>ApproxSW</th><th>DirectSW</th><th class="B">MODE</th></tr></thead>
+      <tbody>
+        <tr><td>性別 A・200×200</td><td>1.363</td><td>1.379</td><td>1.505</td><td>1.499</td><td class="B">1.466</td></tr>
+        <tr><td>性別 B・200×200</td><td>1.779</td><td>1.737</td><td>1.923</td><td>1.927</td><td class="B">1.867</td></tr>
+        <tr><td>性別 A・1000×1000</td><td>1.165</td><td>1.251</td><td>計算せず</td><td>計算せず</td><td class="B">1.438</td></tr>
+        <tr><td>性別 B・1000×1000</td><td>1.314</td><td>1.436</td><td>計算せず</td><td>計算せず</td><td class="B">1.687</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="src">表1　Naive を 1 とした期待マッチ数（論文 Figure 2 の棒に記された値。「計算せず」は計算が重すぎて比較していないもの）。</p>
+    <p>200 人ずつでは、MODE はほかの決定的な方法を上回り、確率的な方法をわずかに下回った。1,000 人ずつでは、MODE はほかのどの決定的な方法よりかなり（10% 超）多かった。表の値から計算すると、最良の決定的な比較相手（TU）に対して性別 A で約 15%、性別 B で約 17% 多い（解説者の計算）。付録ではジニ係数などの公平性の指標も報告し、MODE は Naive と Reciprocal より良く、ほかとの比較は設定によるとしている。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">双方向市場の推薦の研究の中での位置づけ</div>
+    <h2>市場全体の期待マッチ数の最適化に、利用者ごとに損をさせないというゲーム理論の要件を加え、計算も軽くした</h2>
+    <ul class="def">
+      <li><strong>目的</strong>：利用者ごとの直接効果の最適性を全員について同時に満たすこと。市場全体の期待マッチ数を直接の目的にはしないが、循環したときは履歴の中で期待マッチ数が最大のものを選ぶ。</li>
+      <li><strong>解き方</strong>：順位の確率の漸化式と、ほかの人のリストを固定した最適応答の反復。決定的なリストを直接出すので、二重確率行列の分解も要らない。</li>
+      <li><strong>限界</strong>：純粋戦略の均衡は存在するとは限らず、反復が循環して収束しない場合がある（既定の合成データで 18%）。関心 \(p\)、\(q\) と見る確率 \(v\)、\(w\) は既知として扱う。直接効果の最適性は先に動く側（求職者）についてだけ定義される。実データの評価は推定した関心にもとづくシミュレーションで、オンライン実験はない。</li>
+      <li><strong>関係する研究</strong>：<a href="../su-2022/">Su ら（2022）</a>の定式化の上に組み立て、その下界最適化を ApproxSW として比べる。同じ著者の <a href="../tomita-2023/">Tomita ら（2023）</a>の TU 法を発展させ、比較相手にする。論文は直接効果の最適性を、<a href="../fair-reciprocal/">Tomita と Yokoyama（2024）</a>や <a href="../tomita-nsw-2026/">Tomita と Yokoyama（2026）</a>の羨望のなさのような相互推薦の公平性と関係する概念として位置づけ、付録のジニ係数の計算は後者に従う。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@inproceedings{tomita2026mode,
+  title     = {{MODE}: Mutual Optimality in Direct Effects of Reciprocal Recommendations in Matching Markets},
+  author    = {Tomita, Yoji},
+  booktitle = {Proceedings of the 20th ACM Conference on Recommender Systems (RecSys '26)},
+  year      = {2026},
+  doi       = {10.1145/3773078.3831764}
+}</pre>
+    </div>
+    <p class="src">ページの数式と数値は arXiv 版（2608.01731v1、2026 年 8 月 3 日）を付録まで通読して書いた。RecSys 2026 の書誌と DOI は arXiv 版に載っている ACM Reference Format による。ACM Digital Library の出版版とページ番号は確認できていない。実データの数値は論文 Figure 2 の棒に記された値で、本文には「10% 超」とだけ書かれている。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

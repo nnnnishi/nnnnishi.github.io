@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ito et al.：予測にもとづく最適化での目的関数の値の不偏な推定（論文解説）</title>
+<meta name="description" content="Unbiased Objective Estimation in Predictive Optimization（ICML 2018、PMLR 80）の非公式の解説。推定した目的関数で最適化した戦略を同じ推定で評価すると楽観的に偏ることを示し、交差検証による補正と、推定誤差を広げた再推定から外挿する漸近的に不偏なパラメータ摂動法を提案する。ビール 50 品目の価格最適化で、単純な見積もりの粗利 361% 増が補正後は約 17% 増になった。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE — Japanese-only unofficial explainer
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : two semantic accents. --a (orange) = naive evaluation f(z^, theta^) and its optimistic (or CV pessimistic) bias; --b (blue) = perturbation-based bias-corrected estimate.
+   Lang   : Japanese only (unofficial explainer). data-lang="ja" is fixed for shared teaser-engine.js.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.1rem); font-weight: 650; line-height: 1.12; letter-spacing: -0.022em; max-width: 26ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.22rem; line-height: 1.65; max-width: 42rem; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-ja); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.25rem/1.2 var(--font-ja); }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+.points .k .katex { font-size: 1.02em; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-ja); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 24em; }
+h2, .lead, .subtitle, .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.55rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 56rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+
+/* ---------- interactive figure ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: 1fr; gap: 1.4rem; background: var(--paper); }
+@media (min-width: 761px) {
+  .lab { grid-template-columns: minmax(15rem, 19rem) 1fr; gap: 1.6rem; }
+}
+.ctrl { display: flex; flex-direction: column; gap: 1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); color: var(--ink); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl .hint { font-size: 0.82rem; font-weight: 400; color: var(--muted); line-height: 1.5; }
+.lab-right { display: flex; flex-direction: column; gap: 0.85rem; }
+.lab-cards { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0.75rem; align-content: start; }
+.lcard { border: 1px solid var(--hair); border-radius: 10px; padding: 0.75rem 0.9rem; display: flex; flex-direction: column; gap: 0.25rem; background: #fff; }
+.lcard.ok { border-color: var(--b); background: var(--b-soft); }
+.lcard.bad { border-color: var(--a); background: var(--a-soft); }
+.lcard .lt { font-size: 0.82rem; font-weight: 600; color: var(--muted); }
+.lcard .lv { font: 650 1.08rem/1.3 var(--font-mono); color: var(--ink); }
+.lcard.ok .lv { color: var(--b); }
+.lcard.bad .lv { color: var(--a); }
+.lcard .ls { font-size: 0.83rem; color: var(--muted); line-height: 1.5; }
+.lab-plot { width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 10px; background: #fff; display: block; }
+.lab-plot text { font-family: var(--font-ja); }
+.lab .note { font-size: 0.88rem; color: var(--muted); grid-column: 1 / -1; line-height: 1.6; }
+
+/* ---------- tables ---------- */
+.tblwrap { max-width: var(--wide); overflow-x: auto; }
+table.tbl { border-collapse: collapse; font-size: 0.9rem; max-width: var(--wide); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.48rem 0.65rem; text-align: left; border-bottom: 1px solid var(--hair); vertical-align: top; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); white-space: nowrap; }
+table.tbl th.num, table.tbl td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+table.tbl th.ctr, table.tbl td.ctr { text-align: center; white-space: nowrap; }
+table.tbl th.A, table.tbl td.A { color: var(--a); font-weight: 600; }
+table.tbl th.B, table.tbl td.B { color: var(--b); font-weight: 600; }
+table.tbl tr.sep td { border-top: 1.5px solid var(--ink); font-weight: 600; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; font-family: var(--font-ja); }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .lab { padding: 1rem; }
+  .lab-cards { grid-template-columns: 1fr; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではなく、論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← データ駆動の価格最適化 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">ICML 2018 · PMLR 80</div>
+  <h1>Unbiased Objective Estimation in Predictive Optimization</h1>
+  <p class="subtitle">予測にもとづく最適化で、最適化した戦略の目的関数の値を偏りなく推定する</p>
+
+  <ul class="authors">
+    <li><b>Shinji Ito</b><span>NEC Corporation</span></li>
+    <li><b>Akihiro Yabe</b><span>NEC Corporation</span></li>
+    <li><b>Ryohei Fujimaki</b><span>NEC Corporation</span></li>
+  </ul>
+
+  <p class="lead">データから目的関数のパラメータ \(\theta\) を推定し、推定した目的関数を最大にする戦略（価格など）を選ぶ「予測にもとづく最適化」では、価格を変える前にその戦略でどれだけ得をするかを見積もりたい。しかし<span class="A">推定した目的関数でそのまま評価した値 \(f(\hat z, \hat\theta)\)</span> は、推定量 \(\hat\theta\) が不偏でも、平均すると真の値より大きくなる。本論文はこの楽観的な偏りを示し、交差検証に似た補正と、<span class="B">パラメータを揺らして偏りを外挿で取り除く摂動法</span>を提案した。スーパーマーケットのビール 50 品目の価格最適化では、単純な推定が粗利の 361% の増加を見込んだのに対し、摂動法で補正した推定は約 17% の増加だった。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://proceedings.mlr.press/v80/ito18a.html">Paper (PMLR)</a>
+    <a class="btn" href="https://proceedings.mlr.press/v80/ito18a/ito18a.pdf">PDF</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。推定した目的関数で評価すると最適化した戦略の値が高く見えること、多数の候補の中から推定値が最大のものを選ぶと誤差の大きな候補が選ばれやすいこと、交差検証と摂動法による補正、ビールの価格最適化の実データでの 361% と 17% の比較、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">楽観的な偏り</span><span class="d">目的関数が \(\theta\) について線形（アフィン）で \(\hat\theta\) が不偏なら、\(\mathbb E[f(\hat z, \hat\theta)] \ge f(z^*, \theta^*) \ge \mathbb E[f(\hat z, \theta^*)]\) が成り立つ（Proposition 1）。</span></li>
+    <li><span class="k">摂動法は漸近的に不偏</span><span class="d">推定誤差を \(1+h\) 倍に広げた再推定で偏りの傾きを測り、外挿で補正する。\(h \to 0\) で期待値が真の値に一致する（Proposition 4）。</span></li>
+    <li><span class="k">361% から 17% へ</span><span class="d">東京の中規模スーパーのビール 50 品目で、過去の粗利 106,348 円に対し単純な推定は 490,502 円、摂動法の推定は 124,477 円だった（5.2 節）。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>推定した目的関数で最適化し、同じ目的関数で評価すると、得られる値は高すぎる</h2>
+    <p>水の配分、エネルギー、小売の価格、サプライチェーン、ポートフォリオなどでは、まずデータ \(x = (x_1, \dots, x_N)\) から目的関数のパラメータを推定し、次に推定した目的関数を最大にする戦略を求める（1〜2 節）。論文はこれを予測にもとづく最適化と呼ぶ。真のパラメータを \(\theta^*\)、推定値を \(\hat\theta\) とすると、次の 3 つの量が登場する。</p>
+    <div class="eq">
+      \[
+        z^* \in \arg\max_{z \in Z} f(z, \theta^*),
+        \qquad
+        \hat z \in \arg\max_{z \in Z} f(z, \hat\theta),
+        \qquad
+        \text{知りたい値 } f(\hat z, \theta^*)
+      \]
+    </div>
+    <p>価格の例では \(z\) が全商品の価格、\(f(z, \theta) = q(z, \theta)^\top z\) が売上で、\(q\) は回帰で推定した需要である。価格を変えるのは試行錯誤の費用が大きいので、変える前に \(f(\hat z, \theta^*)\) を見積もりたい。手元にあるのは推定した目的関数なので、すぐ使える見積もりは <span class="A">\(f(\hat z, \hat\theta)\)（論文の言う単純な評価）</span>である。しかしアルゴリズムによる投資では推定した目的関数の値が実際の収益よりずっと良く出ることが知られており（Michaud, 1989; Harvey &amp; Liu, 2015 など）、平均分散の最適化は「誤差を最大にする」とまで言われてきた。意思決定分析では同じ現象が optimizer's curse（Smith &amp; Winkler, 2006）と呼ばれる。</p>
+    <p>論文は次の条件のもとでこの偏りを証明する（Assumption 2、Proposition 1）。(i) \(f(z, \theta) = \theta^\top a(z) + b(z)\) は \(\theta\) について線形（アフィン）、(ii) ほとんどすべての \(\theta\) で最適な戦略が一つに決まる、(iii) \(Z\) は有限集合か、コンパクトで \(z \mapsto (a(z), b(z))\) が連続かつ単射、(iv) \(\hat\theta\) は不偏 \(\mathbb E[\hat\theta] = \theta^*\)。</p>
+    <div class="eq">
+      \[
+        \mathbb E_x\bigl[f(\hat z, \hat\theta)\bigr] \;\ge\; f(z^*, \theta^*) \;\ge\; \mathbb E_x\bigl[f(\hat z, \theta^*)\bigr]
+      \]
+    </div>
+    <p>証明は短い。どの \(x\) でも \(f(\hat z, \hat\theta) \ge f(z^*, \hat\theta)\) なので、期待値をとり、(i) と (iv) から \(\mathbb E[f(z^*, \hat\theta)] = f(z^*, \theta^*)\) を使えば左の不等号が出る。右の不等号は \(z^*\) の最適性から出て、\(\hat z\) が正の確率で最適でなければ等号は成り立たない。推定が不偏でも、推定値が最大になる戦略を選ぶ操作が、推定誤差がたまたま有利な方向に出た戦略を選びやすくするためである。論文は経験リスク最小化との対応も示し（3.2 節、Table 2）、訓練誤差が汎化誤差より小さく出る過学習と同じ構造だと説明する。</p>
+  </section>
+
+  <section id="method">
+    <div class="kicker">手法</div>
+    <h2>交差検証は偏りを悲観側に移すだけなので、推定誤差を広げたときの変化から偏りを外挿する</h2>
+    <p><strong>交差検証の方法（Algorithm 1、4.1 節）</strong>。データを \(K\) 個に分け、\(k\) 番目以外のデータで推定した \(\tilde\theta_k\) で戦略 \(\tilde z_k\) を求め、\(k\) 番目のデータだけで推定した \(\hat\theta_k\) で評価する。</p>
+    <div class="eq">
+      \[
+        \rho_{\mathrm{CV}}(x) = \frac1K \sum_{k=1}^K f(\tilde z_k, \hat\theta_k)
+      \]
+    </div>
+    <p>戦略を決めたデータと評価に使うデータが独立なので、楽観的な偏りは消える。しかし期待値は \((K-1)N/K\) 個の標本で決めた戦略の真の値に等しく（式 (6)）、全データで決めた \(\hat z\) より悪い戦略を評価していることになる。そのため <span class="A">悲観的な偏り</span>が残り、パラメータの数が多いほど大きくなる。</p>
+    <p><strong>パラメータ摂動法（Algorithm 2、4.2 節）</strong>。推定誤差を \(\delta = \hat\theta - \theta^*\) とし、誤差を \(\gamma\) 倍した場合の 2 つの量を考える。</p>
+    <div class="eq">
+      \[
+        \phi(\gamma) = \mathbb E_\delta\bigl[f(z(\theta^* + \gamma\delta), \theta^* + \gamma\delta)\bigr],
+        \qquad
+        \eta(\gamma) = \mathbb E_\delta\bigl[f(z(\theta^* + \gamma\delta), \theta^*)\bigr]
+      \]
+    </div>
+    <p>ここで \(z(\theta)\) は \(f(\cdot, \theta)\) を最大にする戦略である。\(\phi(1)\) が単純な評価の期待値、\(\eta(1)\) が知りたい真の値の期待値にあたる。論文は \(\eta(\gamma) = \phi(\gamma) - \gamma\phi'(\gamma)\) を示す（Proposition 3）。\(\phi'(1)\) を \(\gamma = 1\) と \(\gamma = 1 + h\) の差分で近似すると、<span class="B">摂動法の推定量</span>になる（式 (9)）。</p>
+    <div class="eq">
+      \[
+        \rho_h = \frac{1+h}{h} \max_z f(z, \hat\theta) - \frac{1}{hs} \sum_{j=1}^s \max_z f\bigl(z, \hat\theta^{(j)}_h\bigr)
+      \]
+    </div>
+    <p>\(\hat\theta^{(j)}_h\) は \(\theta^* + (1+h)\delta\) の分布に従うように作った揺らした推定値で、\(s\) はその個数である。作り方は 2 通りある。漸近正規な推定量なら、データから \(N/(1+h)^2\) 個を非復元抽出して推定し直す。M 推定量なら、推定した共分散 \(\hat\Sigma\) を使って \(\hat\theta\) に \(\mathcal N\bigl(0, \tfrac{(1+h)^2 - 1}{N}\hat\Sigma\bigr)\) の揺らぎを加える（式 (10)）。条件 (i)〜(iv) のもとで \(\lim_{h \to 0} \mathbb E[\rho_h] = \mathbb E[f(\hat z, \theta^*)]\) が成り立つ（Proposition 4）。偏りの大きさの次数（\(N\) や次元への依存）は示されていない。実験では \(h\) を大きくすると偏りが増え、分散は減った。論文は \(h\) を RMSE で選ぶことを勧める。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 880 300" role="img" aria-label="摂動法の考え方の模式図。横軸は推定誤差の倍率γ、縦軸は推定した目的関数の最大値の期待値φ(γ)。γ=1での接線をγ=0まで延ばした切片が真の値η(1)になり、接線の傾きをγ=1とγ=1+hの差分で近似する。">
+        <rect x="14" y="16" width="852" height="268" rx="12" fill="#FFFFFF" stroke="#D9DEE6" stroke-width="1.4"/>
+        <line x1="90" y1="240" x2="520" y2="240" stroke="#16202E" stroke-width="1.5"/>
+        <line x1="90" y1="240" x2="90" y2="40" stroke="#16202E" stroke-width="1.5"/>
+        <text x="520" y="262" font-size="12.5" fill="#5B6676" text-anchor="end">誤差の倍率 γ</text>
+        <text x="98" y="52" font-size="12.5" fill="#5B6676">推定した最大値の期待値 φ(γ)</text>
+        <text x="90" y="262" font-size="12.5" fill="#5B6676" text-anchor="middle">0</text>
+        <text x="330" y="262" font-size="12.5" fill="#5B6676" text-anchor="middle">1</text>
+        <text x="410" y="262" font-size="12.5" fill="#5B6676" text-anchor="middle">1 + h</text>
+        <path d="M90,180 C170,178 250,160 330,118 C370,96 400,76 430,56" fill="none" stroke="#C2410C" stroke-width="2.6"/>
+        <line x1="90" y1="214" x2="440" y2="69" stroke="#1D4ED8" stroke-width="2" stroke-dasharray="6 4"/>
+        <line x1="330" y1="118" x2="330" y2="240" stroke="#D9DEE6" stroke-width="1.2"/>
+        <line x1="410" y1="72" x2="410" y2="240" stroke="#D9DEE6" stroke-width="1.2"/>
+        <circle cx="330" cy="118" r="5.5" fill="#C2410C"/>
+        <circle cx="410" cy="72" r="5.5" fill="#C2410C"/>
+        <circle cx="90" cy="214" r="5.5" fill="#1D4ED8"/>
+        <circle cx="90" cy="180" r="4" fill="#16202E"/>
+        <text x="320" y="110" font-size="12.5" font-weight="700" fill="#C2410C" text-anchor="end">φ(1)：単純な評価</text>
+        <text x="420" y="92" font-size="12.5" font-weight="700" fill="#C2410C">φ(1+h)：揺らした推定</text>
+        <text x="100" y="208" font-size="12.5" font-weight="700" fill="#1D4ED8">η(1) = φ(1) − φ′(1)：真の値</text>
+        <text x="100" y="175" font-size="12" fill="#16202E">φ(0) = f(z*, θ*)</text>
+        <line x1="560" y1="40" x2="560" y2="262" stroke="#D9DEE6" stroke-width="1.4"/>
+        <text x="580" y="56" font-size="14.5" font-weight="700" fill="#16202E">推定の手順</text>
+        <text x="580" y="90" font-size="12.5" fill="#16202E">1. 推定値 θ̂ で最大値 φ(1) を計算</text>
+        <text x="580" y="118" font-size="12.5" fill="#16202E">2. 誤差を 1 + h 倍にした推定値を</text>
+        <text x="596" y="138" font-size="12.5" fill="#16202E">s 個作り、最大値の平均をとる</text>
+        <text x="580" y="166" font-size="12.5" fill="#16202E">3. 2 点の差分で傾き φ′(1) を近似</text>
+        <text x="580" y="194" font-size="12.5" fill="#1D4ED8" font-weight="700">4. 接線を γ = 0 まで延ばした値</text>
+        <text x="596" y="214" font-size="12.5" fill="#1D4ED8" font-weight="700">を真の値の推定とする</text>
+        <text x="856" y="276" font-size="11.5" fill="#5B6676" text-anchor="end">模式図（曲線の形は説明用）</text>
+      </svg>
+      <figcaption>図1　摂動法の考え方（模式図）。Proposition 3 の \(\eta(\gamma) = \phi(\gamma) - \gamma\phi'(\gamma)\) は、\(\gamma = 1\) での \(\phi\) の接線の \(\gamma = 0\) での値が真の値 \(\eta(1)\) になることを意味する。（解説者の注）\(f\) が \(\theta\) について線形なら \(\max_z f(z, \theta)\) は \(\theta\) の凸関数なので \(\phi\) は凸になり、接線の切片は \(\phi(0) = f(z^*, \theta^*)\) 以下になる。これは Proposition 1 の右の不等号と合う。</figcaption>
+    </figure>
+  </section>
+
+  <section id="experiments">
+    <div class="kicker">実験</div>
+    <h2>ポートフォリオと価格の最適化で、摂動法は交差検証より正確に偏りを補正した</h2>
+    <p><strong>ポートフォリオ（5.1 節）</strong>。平均分散の目的関数 \(f(z, \theta) = \mu^\top z - \lambda z^\top \Sigma z\)（\(\theta = (\mu, \Sigma)\)、\(\lambda = 1.0\)）で、資産数 \(D = 50\)、観測数 \(N = 20\) の人工データを 400 組作った。単純な評価 \(f(\hat z, \hat\theta)\) は真の値 \(f(\hat z, \theta^*)\) よりかなり大きかった。比較した方法は、交差検証（\(K = 5, 10\)）、摂動法、ポートフォリオのリサンプリング（10 回のブートストラップ）、ホールドアウト（\(N_0 = 10, 18\)）である。摂動法は期待値の上で偏りをほぼ取り除き、交差検証より分散が小さかった。ホールドアウトは提案の 2 つの方法より悪かった。</p>
+    <p><strong>価格の人工データ（5.2 節）</strong>。商品 \(i\) の需要を \(q_i = \alpha_i + \sum_j \beta_{ij} p_j\) とし、各商品の価格の候補を \(\{0.6, 0.7, \dots, 1.0\}\) の 5 段階、\(N = 500\) として、商品数 \(d\) を 10 から 60 まで変えた。単純な評価の楽観的な偏りは \(d\) とともに急に大きくなった。交差検証（\(K = 2\)）の悲観的な偏りも \(d\) とともに大きくなったが、摂動法は \(d\) が増えても正確に補正した。</p>
+    <p><strong>価格の実データ（5.2 節）</strong>。KSP-SP 社が提供した東京の中規模スーパーのデータで、常時販売されているビール 50 品目の 2012 年 1 月から 2014 年 11 月までの記録を使った。最初の 35 か月（1,063 標本）で需要の回帰モデルを最小二乗法で推定し、2014 年 12 月 1 日の価格を最適化した。そのほかの設定は Ito &amp; Fujimaki（2016）と同じとしている。</p>
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead>
+          <tr><th>粗利の値</th><th class="num">金額</th><th class="num">過去の粗利との比</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>過去の実際の粗利</td><td class="num">106,348 円</td><td class="num">—</td></tr>
+          <tr><td class="A">単純な評価 \(f(\hat z, \hat\theta)\)</td><td class="num A">490,502 円</td><td class="num A">約 361% の増加</td></tr>
+          <tr><td class="B">摂動法による補正（\(h = 0.1\)、\(s = 100\)）</td><td class="num B">124,477 円</td><td class="num B">約 17% の増加</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表1　ビール 50 品目の価格最適化で見込まれる粗利（論文 5.2 節の本文の値）。交差検証による推定の値は本文に示されていない。</p>
+    <p>著者らは、単純な評価の 361% の増加は現実的でなく、補正後の 17% のほうが妥当だとする。ただし最適化した価格を実際に店で試した結果は示されていないので、どちらが真の値に近いかは実データでは確かめられていない。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">価格最適化の研究の中での位置づけ</div>
+    <h2>処方的価格最適化で見込む収益の偏りを補正する方法で、後の研究の評価に使われている</h2>
+    <ul class="def">
+      <li><strong>解く問題と前提</strong>：予測にもとづく最適化の一般の枠組みで、価格はポートフォリオと並ぶ応用例である。理論は目的関数がパラメータについて線形で、推定量が不偏であることを仮定する。需要を線形回帰で推定し、売上や粗利を価格の二次式として最適化する処方的価格最適化はこの形に入る。</li>
+      <li><strong>先行研究との違い</strong>：論文は同じグループの処方的価格最適化（<a href="../ppo/">Ito &amp; Fujimaki, 2017</a>）、そのネットワークフローによる解法（<a href="../ito-netflow-2016/">Ito &amp; Fujimaki, 2016</a>）、推定誤差に頑健な二次計画（<a href="../robust-qp/">Yabe et al., 2017</a>）、オンライン小売の需要予測と価格最適化（<a href="../ferreira-2016/">Johnson et al., 2016</a>。文献リストの Ferreira et al., 2016 と同じ論文）を予測にもとづく最適化の例に挙げる。頑健最適化は推定誤差に備えて戦略を変えるのに対し、本論文は戦略はそのままで、その価値の見積もりを補正する。ポートフォリオの分野のリサンプリングやホールドアウト、見積もりを半分に割り引く経験則とも比べている。</li>
+      <li><strong>限界と今後の課題</strong>：偏りの大きさの次数や、摂動法の分散の理論は示されていない。\(h\) の選び方は実験にもとづく。実データでは補正後の値が正しいかを検証する手段がない。（解説者の注）同じリストの <a href="../inokuma-2025/">Inokuma et al. (2025)</a> は本論文の K 分割の交差検証を使って価格の上下限を決めたときの収益を推定し、<a href="../ikeda-travel-2023/">Ikeda et al. (2023)</a> は本論文を処方的価格最適化の関連研究に挙げている。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@inproceedings{ito2018unbiased,
+  title     = {Unbiased Objective Estimation in Predictive Optimization},
+  author    = {Ito, Shinji and Yabe, Akihiro and Fujimaki, Ryohei},
+  booktitle = {Proceedings of the 35th International Conference on Machine Learning},
+  series    = {Proceedings of Machine Learning Research},
+  volume    = {80},
+  pages     = {2176--2185},
+  year      = {2018},
+  publisher = {PMLR}
+}</pre>
+    </div>
+    <p class="src">本文の要約と数値は PMLR 80 巻に掲載された PDF（ito18a.pdf）にもとづく。PDF を直接ダウンロードできなかったため、取得ツールを通して本文の各節（問題設定、Proposition 1〜4、Algorithm 1・2、5 節の実験の設定と本文の数値、参考文献）を確認した。PDF の全文を一字一句通読したわけではなく、図（Figure 2 など）の値と補足資料（supplementary）は確認していない。巻・ページ・編者は PMLR の論文ページで確認した。論文の図は使わず、表は本文の値を転記し、図は解説者が作った。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、論文を読んでまとめた非公式の解説です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

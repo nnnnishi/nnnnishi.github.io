@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Biggs et al.：収益最適化のためのモデル蒸留と解釈しやすい個別価格（論文解説）</title>
+<meta name="description" content="Model Distillation for Revenue Optimization: Interpretable Personalized Pricing（ICML 2021、arXiv:2007.01903）の非公式の解説。教師モデルが予測する収益で分割を選ぶ処方的な生徒の木で、解釈しやすい個別価格を作る。近似誤差と推定誤差に分ける上界と、合成データ・食料品・航空券のデータでの実験を示す。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE — Japanese-only unofficial explainer
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : two semantic accents. --a (orange) = black-box pricing, naive distillation, existing prescriptive trees (PT, CT); --b (blue) = prescriptive student tree (SPT) and its results.
+   Lang   : Japanese only (unofficial explainer). data-lang="ja" is fixed for shared teaser-engine.js.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.1rem); font-weight: 650; line-height: 1.12; letter-spacing: -0.022em; max-width: 26ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.22rem; line-height: 1.65; max-width: 42rem; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-ja); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.25rem/1.2 var(--font-ja); }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+.points .k .katex { font-size: 1.02em; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-ja); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 24em; }
+h2, .lead, .subtitle, .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.55rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 56rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+
+/* ---------- interactive figure ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: 1fr; gap: 1.4rem; background: var(--paper); }
+@media (min-width: 761px) {
+  .lab { grid-template-columns: minmax(15rem, 19rem) 1fr; gap: 1.6rem; }
+}
+.ctrl { display: flex; flex-direction: column; gap: 1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); color: var(--ink); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl .hint { font-size: 0.82rem; font-weight: 400; color: var(--muted); line-height: 1.5; }
+.lab-right { display: flex; flex-direction: column; gap: 0.85rem; }
+.lab-cards { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0.75rem; align-content: start; }
+.lcard { border: 1px solid var(--hair); border-radius: 10px; padding: 0.75rem 0.9rem; display: flex; flex-direction: column; gap: 0.25rem; background: #fff; }
+.lcard.ok { border-color: var(--b); background: var(--b-soft); }
+.lcard.bad { border-color: var(--a); background: var(--a-soft); }
+.lcard .lt { font-size: 0.82rem; font-weight: 600; color: var(--muted); }
+.lcard .lv { font: 650 1.08rem/1.3 var(--font-mono); color: var(--ink); }
+.lcard.ok .lv { color: var(--b); }
+.lcard.bad .lv { color: var(--a); }
+.lcard .ls { font-size: 0.83rem; color: var(--muted); line-height: 1.5; }
+.lab-plot { width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 10px; background: #fff; display: block; }
+.lab-plot text { font-family: var(--font-ja); }
+.lab .note { font-size: 0.88rem; color: var(--muted); grid-column: 1 / -1; line-height: 1.6; }
+
+/* ---------- tables ---------- */
+.tblwrap { max-width: var(--wide); overflow-x: auto; }
+table.tbl { border-collapse: collapse; font-size: 0.9rem; max-width: var(--wide); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.48rem 0.65rem; text-align: left; border-bottom: 1px solid var(--hair); vertical-align: top; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); white-space: nowrap; }
+table.tbl th.num, table.tbl td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+table.tbl th.ctr, table.tbl td.ctr { text-align: center; white-space: nowrap; }
+table.tbl th.A, table.tbl td.A { color: var(--a); font-weight: 600; }
+table.tbl th.B, table.tbl td.B { color: var(--b); font-weight: 600; }
+table.tbl tr.sep td { border-top: 1.5px solid var(--ink); font-weight: 600; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; font-family: var(--font-ja); }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .lab { padding: 1rem; }
+  .lab-cards { grid-template-columns: 1fr; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではなく、論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← データ駆動の価格最適化 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">ICML 2021 · arXiv:2007.01903</div>
+  <h1>Model Distillation for Revenue Optimization: Interpretable Personalized Pricing</h1>
+  <p class="subtitle">収益最適化のためのモデル蒸留：解釈しやすい個別価格</p>
+
+  <ul class="authors">
+    <li><b>Max Biggs</b><span>Darden School of Business, University of Virginia</span></li>
+    <li><b>Wei Sun</b><span>IBM Research</span></li>
+    <li><b>Markus Ettl</b><span>IBM Research</span></li>
+  </ul>
+
+  <p class="lead">顧客の特徴量から個別の価格を決めるとき、勾配ブースティングやニューラルネットで購買確率を予測して価格を最適化すると、特徴量ごとに違う価格が出て<span class="A">検証も実装も難しいブラックボックスの方策</span>になる。本論文は、精度の高い予測モデル（教師）が推定した収益を使って<span class="B">収益が最大になるように顧客を木で分け、葉ごとに1つの価格を付ける処方的な生徒の木（SPT）</span>を提案する。木の深さを決めれば価格の数が限られ、規則は分岐をたどるだけで確かめられる。最適な個別価格との差を近似誤差と教師の推定誤差に分ける上界を示し、合成データ 6 種のすべてで既存の処方的な木より高い平均収益を得た。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://arxiv.org/abs/2007.01903">arXiv (2007.01903)</a>
+    <a class="btn" href="https://arxiv.org/pdf/2007.01903">PDF</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。ブラックボックスの個別価格の問題、価格を回帰する素朴な蒸留の失敗、教師モデルの収益で分岐を選ぶ処方的な生徒の木、合成データでの平均収益の比較、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">誤差を2つに分ける上界</span><span class="d">深さ \(k\) の木の方策と最適な個別価格の収益の差は \(2^{-k/d+1}L\sqrt d + 2K(n)\) 以下（Theorem 1）。前の項は木で近似する誤差、後の項は教師モデルの推定誤差である。</span></li>
+    <li><span class="k">合成データ 6 種すべてで最高</span><span class="d">深さ 1〜5 の平均で、SPT の平均収益は 6 種の合成データのすべてで personalization tree（PT）と causal tree（CT）を上回った（Table 1）。</span></li>
+    <li><span class="k">イチゴ 67%・牛乳 22% 増</span><span class="d">Dunnhumby の食料品データで、別に学習した評価用のモデルが予測する顧客あたりの収益が、現在の価格に比べてイチゴで 67%、牛乳で 22% 増えた（4.3 節）。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>予測モデルから作った個別価格は複雑すぎ、価格を回帰して単純にしても収益は保てない</h2>
+    <p>顧客の特徴量で価格を変える個別価格は収益を上げうるが、精度の高い予測モデルは中身の見えない非パラメトリックな関数であることが多い。その予測で特徴量ごとに最適な価格を求めると、特徴量の値ごとに価格が違いうる方策になり、企業が中身を理解し、価格が妥当か、公平性や法令の面で問題がないかを確かめるのが難しい（1 節）。</p>
+    <p>予測モデルを単純なモデルで近似する知識の蒸留（Hinton et al., 2015）を素朴に使うなら、まず需要の教師モデルで各顧客の最適価格を求め、その価格を回帰木で近似すればよい。しかし予測の精度が良い分割は、収益が高い分割とは限らない。補遺の例では、評価額が 10 の顧客と 12 の顧客が半数ずついて、価格を 1 つしか使えないとする。<span class="A">最適価格を二乗誤差で近似する回帰木は価格 11</span> を付け、評価額 12 の顧客だけが買って期待収益は 5.5 になる。<span class="B">収益を直接最大にすれば価格は 10</span> で、全員が買って期待収益は 10 になる。</p>
+    <p>処方的な木の既存手法（Kallus, 2017 の personalization tree、Athey &amp; Imbens, 2016 の causal tree、Bertsimas et al., 2019 など）は、葉の中の顧客がほぼ同質で、観測される交絡の影響が葉の中では消えているとみなす。これは木が深く葉が小さければ成り立ちうるが、解釈しやすい浅い木では成り立ちにくい。過去の価格は顧客の特徴量や支払い意思額を見て決められていることが多く、交絡を制御しないと収益の低い価格を選ぶことになる（1 節、2 節）。</p>
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead>
+          <tr><th>方法</th><th>葉の価格の決め方</th><th>交絡の扱い</th><th>価格</th></tr>
+        </thead>
+        <tbody>
+          <tr><td class="A">素朴な蒸留（価格を回帰木で近似）</td><td>教師が求めた最適価格の平均に近い値</td><td>教師に任せる</td><td>連続</td></tr>
+          <tr><td class="A">Personalization tree（Kallus, 2017）</td><td>葉の中で観測収益の平均が最大の価格</td><td>葉が同質であるとみなす</td><td>離散</td></tr>
+          <tr><td class="A">Causal tree の one-vs-all（Athey &amp; Imbens, 2016）</td><td>価格ごとの処置効果を別の木で推定</td><td>葉が同質であるとみなす</td><td>離散（木は価格ごとに別）</td></tr>
+          <tr><td class="B">処方的な生徒の木（SPT、本論文）</td><td>教師が予測する葉の収益の合計が最大の価格</td><td>教師が \(x\) を条件にした購買確率を与える</td><td>離散・連続のどちらも可</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表1　処方的な木の方法の比較（論文 1〜2 節、3 節、4.1 節にもとづき解説者がまとめた）。</p>
+  </section>
+
+  <section id="method">
+    <div class="kicker">手法</div>
+    <h2>教師モデルが予測する収益の合計が最大になるように、木を貪欲に分割する</h2>
+    <p>データは \(n\) 個の観測 \(\{(x_i, p_i, y_i)\}\) で、\(x_i\) は品目（顧客と商品の組でもよい）の特徴量、\(p_i\) は付けた価格、\(y_i \in \{0, 1\}\) は売れたかどうかである。見えない交絡がないこと（ignorability）を仮定し、購買確率を \(f(x, p) = \mathbb P[Y = 1 \mid X = x, P = p]\) とおく。最適な個別価格は \(\tau^*(x) = \arg\max_p\, p f(x, p)\) である（式 (1)）。</p>
+    <p>\(f\) は分からないので、分類の経験リスク最小化で教師モデル \(\hat f\) を学習する。そのうえで価格の方策を深さ \(k\) の決定木の集合 \(\mathcal T(k)\) に制限し、教師が予測する収益を最大にする（式 (2)）。</p>
+    <div class="eq">
+      \[
+        \max_{\tau \in \mathcal T(k)} \ \frac1n \sum_{i=1}^n \tau(x_i)\,\hat f\bigl(x_i, \tau(x_i)\bigr),
+        \qquad
+        R(S_l) = \max_p \sum_{i \in S_l} p\,\hat f(x_i, p)
+      \]
+    </div>
+    <p>最適な木を求めるのは NP 完全なので、CART と同じく貪欲に分割する。葉 \(l\) に入る観測の集合を \(S_l\) とし、その葉に 1 つの価格を付けたときの予測収益の合計を \(R(S_l)\) とする（式 (4)）。各節点で、特徴量 \(j\) としきい値 \(s\) による分割 \(S_1(j, s) = \{i : x_{i,j} \le s\}\)、\(S_2(j, s) = \{i : x_{i,j} &gt; s\}\) のうち \(R(S_1) + R(S_2)\) が最大のものを選び、指定した深さまで繰り返す。葉の価格は \(R(S_l)\) を最大にする価格である。価格の候補が \(m\) 個に限られる場合は、各観測と各価格の予測収益 \(r_{i,k} = p_k \hat f(x_i, p_k)\) を木を作る前に一度だけ計算しておけば、葉の収益は \(\max_k \sum_{i \in S_l} r_{i,k}\) で求まる（式 (5)）。</p>
+    <p>評価のために、教師の推定誤差が一様に \(|f(x, p) - \hat f(x, p)| \le K(n)\) で抑えられること（Assumption 1）と、\(pf(x, p)\) が \(x\) について定数 \(L\) のリプシッツ連続であること（Assumption 2）を仮定する。\(x \in [0, 1]^d\) とすると、ある木の方策 \(\hat\tau \in \mathcal T(k)\) が存在して、すべての \(x\) で次が成り立つ（Theorem 1）。</p>
+    <div class="eq">
+      \[
+        \tau^*(x) f\bigl(x, \tau^*(x)\bigr) - \hat\tau(x) f\bigl(x, \hat\tau(x)\bigr) \le 2^{-k/d + 1} L \sqrt d + 2K(n)
+      \]
+    </div>
+    <p>証明では \([0, 1]^d\) を幅 \(1/m\) の立方体に分け、深さ \(k\) の木がその分割を再現できることを使う。第 1 項は立方体の中で特徴量が違うことによる近似誤差で、木が深くなると速く減る。第 2 項は教師の推定誤差をそのまま引き継ぐ（3.2 節、補遺 2 節）。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 880 300" role="img" aria-label="処方的な生徒の木の作り方の模式図。教師モデルが各顧客と各価格の予測収益の表を作り、分割の候補ごとに左右の葉で最良の価格を選んだときの収益の合計を比べ、最大の分割を採用する。">
+        <rect x="14" y="16" width="852" height="268" rx="12" fill="#FFFFFF" stroke="#D9DEE6" stroke-width="1.4"/>
+        <text x="34" y="44" font-size="14.5" font-weight="700" fill="#16202E">1. 教師が予測収益の表を作る</text>
+        <text x="34" y="66" font-size="12.5" fill="#5B6676">r(i, k) = pₖ f̂(xᵢ, pₖ)。青は B で選ぶ価格</text>
+        <g font-size="12" fill="#16202E">
+          <text x="70" y="96" text-anchor="middle" fill="#5B6676">顧客</text>
+          <text x="125" y="96" text-anchor="middle">p₁</text><text x="175" y="96" text-anchor="middle">p₂</text><text x="225" y="96" text-anchor="middle">p₃</text>
+        </g>
+        <g font-size="12" text-anchor="middle">
+          <text x="70" y="124" fill="#5B6676">1</text><rect x="104" y="108" width="42" height="24" rx="4" fill="#E7EEFC"/><text x="125" y="125">0.9</text><rect x="154" y="108" width="42" height="24" rx="4" fill="#F2F4F7"/><text x="175" y="125">0.8</text><rect x="204" y="108" width="42" height="24" rx="4" fill="#F2F4F7"/><text x="225" y="125">0.3</text>
+          <text x="70" y="154" fill="#5B6676">2</text><rect x="104" y="138" width="42" height="24" rx="4" fill="#E7EEFC"/><text x="125" y="155">0.8</text><rect x="154" y="138" width="42" height="24" rx="4" fill="#F2F4F7"/><text x="175" y="155">0.6</text><rect x="204" y="138" width="42" height="24" rx="4" fill="#F2F4F7"/><text x="225" y="155">0.2</text>
+          <text x="70" y="184" fill="#5B6676">3</text><rect x="104" y="168" width="42" height="24" rx="4" fill="#F2F4F7"/><text x="125" y="185">0.7</text><rect x="154" y="168" width="42" height="24" rx="4" fill="#F2F4F7"/><text x="175" y="185">1.1</text><rect x="204" y="168" width="42" height="24" rx="4" fill="#E7EEFC"/><text x="225" y="185">1.4</text>
+          <text x="70" y="214" fill="#5B6676">4</text><rect x="104" y="198" width="42" height="24" rx="4" fill="#F2F4F7"/><text x="125" y="215">0.6</text><rect x="154" y="198" width="42" height="24" rx="4" fill="#F2F4F7"/><text x="175" y="215">1.0</text><rect x="204" y="198" width="42" height="24" rx="4" fill="#E7EEFC"/><text x="225" y="215">1.5</text>
+        </g>
+        <line x1="290" y1="40" x2="290" y2="262" stroke="#D9DEE6" stroke-width="1.4"/>
+        <text x="312" y="44" font-size="14.5" font-weight="700" fill="#16202E">2. 分割の候補の収益を比べる</text>
+        <rect x="312" y="66" width="250" height="84" rx="10" fill="#FCEBDF" stroke="#C2410C" stroke-width="1.4"/>
+        <text x="326" y="88" font-size="13" font-weight="700" fill="#C2410C">候補 A：{1, 3} と {2, 4}</text>
+        <text x="326" y="110" font-size="12.5" fill="#16202E">左：p₂ で 0.8 + 1.1 = 1.9</text>
+        <text x="326" y="130" font-size="12.5" fill="#16202E">右：p₃ で 0.2 + 1.5 = 1.7　合計 3.6</text>
+        <rect x="312" y="164" width="250" height="84" rx="10" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.4"/>
+        <text x="326" y="186" font-size="13" font-weight="700" fill="#1D4ED8">候補 B：{1, 2} と {3, 4}</text>
+        <text x="326" y="208" font-size="12.5" fill="#16202E">左：p₁ で 0.9 + 0.8 = 1.7</text>
+        <text x="326" y="228" font-size="12.5" fill="#16202E">右：p₃ で 1.4 + 1.5 = 2.9　合計 4.6</text>
+        <line x1="586" y1="40" x2="586" y2="262" stroke="#D9DEE6" stroke-width="1.4"/>
+        <text x="606" y="44" font-size="14.5" font-weight="700" fill="#16202E">3. 合計が最大の分割を採用</text>
+        <rect x="660" y="76" width="140" height="40" rx="8" fill="#FFFFFF" stroke="#16202E" stroke-width="1.4"/>
+        <text x="730" y="101" font-size="13" text-anchor="middle" fill="#16202E">分割 B の条件</text>
+        <line x1="700" y1="116" x2="660" y2="168" stroke="#5B6676" stroke-width="1.6"/>
+        <line x1="760" y1="116" x2="800" y2="168" stroke="#5B6676" stroke-width="1.6"/>
+        <rect x="606" y="168" width="110" height="52" rx="8" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.4"/>
+        <text x="661" y="190" font-size="12.5" text-anchor="middle" fill="#1D4ED8" font-weight="700">価格 p₁</text>
+        <text x="661" y="209" font-size="12" text-anchor="middle" fill="#16202E">顧客 1, 2</text>
+        <rect x="746" y="168" width="110" height="52" rx="8" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.4"/>
+        <text x="801" y="190" font-size="12.5" text-anchor="middle" fill="#1D4ED8" font-weight="700">価格 p₃</text>
+        <text x="801" y="209" font-size="12" text-anchor="middle" fill="#16202E">顧客 3, 4</text>
+        <text x="856" y="268" font-size="12" fill="#5B6676" text-anchor="end">模式図（数値は説明用の架空の値。式 (4)(5) の考え方を図にした）</text>
+      </svg>
+      <figcaption>図1　処方的な生徒の木の分割の選び方（模式図）。予測の精度ではなく、葉ごとに最良の価格を付けたときの予測収益の合計で分割を比べる。</figcaption>
+    </figure>
+  </section>
+
+  <section id="experiments">
+    <div class="kicker">実験</div>
+    <h2>合成データでは既存の処方的な木を上回り、食料品と航空券のデータでも現在の価格より高い予測収益を得た</h2>
+    <p>合成データは潜在変数 \(Y^* = g(X) + h(X)P + \epsilon\) が正なら購買とするプロビットモデルから作った（式 (7)）。データ 1 は交絡のない線形、2 は 20 次元のうち 5 次元だけが効く疎な交互作用、3 と 4 は段差状の交互作用、5 は観測される交絡のある線形、6 は非線形の交互作用である。データ 1 と 2 以外では、観測される価格が特徴量に依存する（交絡がある）。教師は LightGBM（ブースティング 50 回）、価格の候補は観測された価格の 10〜90 パーセンタイルを 10% 刻みにした 9 点である。訓練データを \(n = 5000\) に固定し、深さ \(k = 1, \dots, 5\) のそれぞれで 10 回ずつ試した（4.2 節）。</p>
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead>
+          <tr><th>データ</th><th class="num">最適</th><th class="num">PT 平均</th><th class="num">CT 平均</th><th class="num B">SPT 平均</th><th class="num">PT 最小</th><th class="num">CT 最小</th><th class="num">SPT 最小</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>1 線形・交絡なし</td><td class="num">3.28</td><td class="num">3.07</td><td class="num">3.13</td><td class="num B">3.19</td><td class="num">2.88</td><td class="num">2.99</td><td class="num">3.01</td></tr>
+          <tr><td>2 高次元・疎な交互作用</td><td class="num">2.94</td><td class="num">1.75</td><td class="num">1.70</td><td class="num B">2.14</td><td class="num">1.58</td><td class="num">1.62</td><td class="num">1.95</td></tr>
+          <tr><td>3 段差の交互作用</td><td class="num">3.42</td><td class="num">3.20</td><td class="num">3.21</td><td class="num B">3.34</td><td class="num">2.78</td><td class="num">3.02</td><td class="num">3.24</td></tr>
+          <tr><td>4 2 次元の段差</td><td class="num">3.49</td><td class="num">3.13</td><td class="num">3.24</td><td class="num B">3.36</td><td class="num">2.82</td><td class="num">3.08</td><td class="num">3.20</td></tr>
+          <tr><td>5 線形・観測される交絡</td><td class="num">3.35</td><td class="num">3.11</td><td class="num">3.06</td><td class="num B">3.26</td><td class="num">2.79</td><td class="num">2.47</td><td class="num">3.12</td></tr>
+          <tr><td>6 非線形の交互作用</td><td class="num">2.58</td><td class="num">2.01</td><td class="num">2.12</td><td class="num B">2.40</td><td class="num">1.53</td><td class="num">1.87</td><td class="num">2.22</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表2　合成データでの収益（論文 Table 1 から転記）。PT・CT・SPT の列は深さ 1〜5 の試行の平均、「最小」は最も悪かった値。最適は真の確率モデルで各観測に最良の価格を付けた場合。</p>
+    <p>SPT は木が深くなるほど良くなる傾向があり、PT と CT は深くすると悪くなった。訓練データが少ないときに差が大きく、著者らは葉や価格ごとの観測が少ないと PT と CT の推定がばらつくのに対し、教師の予測がその雑音を和らげると説明する。データ 1 よりデータ 5 で SPT の優位が大きいことから、教師が観測される交絡を制御する効果もうかがえる。SPT は教師の LightGBM による完全な個別価格を上回ることも多く、著者らは単純な形のほうが過学習しにくいためと推測する。終了条件を深さではなく minsplit にした場合も、データ 4 で SPT の平均収益は 3.37〜3.40 で、葉の数が同程度の PT（2.29〜3.19）と CT（2.92〜3.28）を上回った（Table 2）。補遺では、教師を回帰木で近似してから最適化する素朴な蒸留は深さ 10 でも 3.04 にとどまり、深さ 3 の SPT（約 3.4、図からの概数）に及ばなかった。</p>
+    <p>食料品の実データには Dunnhumby の公開データ「The complete journey」（約 2,500 世帯の 2 年分の購買記録）を使い、年齢・所得・持ち家か借家か・世帯構成を特徴量として、イチゴ（102,080 回の買い物のうち購買 3,373 回）と牛乳（89,936 回のうち 7,688 回）の価格を決めた（4.3 節）。反事実の購買は見えないので、データを半分に分けて別に学習した LightGBM で収益を評価した（評価モデルの AUC はイチゴ 0.79、牛乳 0.74）。SPT は他の木を上回り、深さを適切に選ぶと現在の価格に比べて予測収益がイチゴで 67%、牛乳で 22% 増えた。深さ 3 の木では、所得の低い世帯に 1.49 ドル、借家でない高所得の世帯に 2.99 ドルを付けるといった規則が得られた（Figure 1）。</p>
+    <p>航空会社との事例では、運賃規則を登録する必要があるため解釈しやすさが欠かせない。教師は 65 の特徴量、生徒の木は事前購入の日数や在庫などの 6 つの特徴量だけを使い、深さ 3 か 4 の木を選んだ。1,144,099 件の観測の 10%（114,400 件）で学習し、残りの 90% で学習した評価モデルで比べたところ、SPT は比較手法を上回り、浅い木でも現在の価格より大きく改善した（4.4 節。改善の幅は図にしか示されていない）。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">価格最適化の研究の中での位置づけ</div>
+    <h2>予測モデルを教師にして、交絡を制御しながら解釈しやすい個別価格を作る方法を示した</h2>
+    <ul class="def">
+      <li><strong>解く問題と前提</strong>：過去の価格と購買の記録（観察データ）から、特徴量にもとづく個別価格の方策を木の形で学ぶ。見えない交絡がないことを仮定し、理論の保証には教師の推定誤差が一様に小さいことと、収益が特徴量についてリプシッツ連続であることを置く。評価の対象は一度に学習して使う方策で、販売しながら学ぶ動的価格ではない。</li>
+      <li><strong>先行研究との違い</strong>：予測モデルを使った処方的分析（<a href="../bertsimas-kallus-2020/">Bertsimas &amp; Kallus, 2020</a> など）や個別価格の研究（<a href="../javanmard-nazerzadeh/">Javanmard &amp; Nazerzadeh, 2016</a>; <a href="../ban-keskin-2021/">Ban &amp; Keskin, 2020</a> など）は解釈しやすさを直接は扱わず、分割も価格の数の上限もない複雑な方策になりうる、と著者らは整理する。交絡を制御しないと収益が下がることの根拠に Bertsimas &amp; Kallus（2016）を引く。予測してから最適化する方法（Elmachtoub &amp; Grigas, 2017。同じリストの <a href="../spo/">SPO</a>）は、推定する量が価格という決定そのものにも依存する価格の問題にどう使うかが明らかでないとする（2 節）。personalization tree や causal tree と違い、葉が同質であることを仮定せず、連続の価格にも使える。</li>
+      <li><strong>限界と今後の課題</strong>：実データの評価は別に学習した予測モデルによる反事実の推定に頼る。木は貪欲に作るので、式 (2) の最適解である保証はない。Theorem 1 は条件を満たす木が存在することを示すもので、貪欲に作った木の保証ではない。教師の予測の不確実性も考えていない。（解説者の注）同じリストの <a href="../ikeda-robust-2025/">Ikeda et al. (2025)</a> は本論文の合成データと Dunnhumby のデータの作り方を引き継ぎ、予測の不確実性を考える頑健な個別価格に進めた。同じ著者の <a href="../biggs-surrogate-2026/">Biggs (2026)</a> は、本論文を予測してから最適化する方法の例に挙げ、需要を推定せずに凸な代理損失で価格を学ぶ方法を示している。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@inproceedings{biggs2021model,
+  title     = {Model Distillation for Revenue Optimization: Interpretable Personalized Pricing},
+  author    = {Biggs, Max and Sun, Wei and Ettl, Markus},
+  booktitle = {Proceedings of the 38th International Conference on Machine Learning},
+  series    = {Proceedings of Machine Learning Research},
+  volume    = {139},
+  year      = {2021}
+}</pre>
+    </div>
+    <p class="src">本文の要約と数値は arXiv:2007.01903v2（2021 年 6 月 9 日。ICML 2021 の版で、PMLR 139 の表記がある）の PDF の本文と補遺を通読したものにもとづく。PMLR の掲載ページとは照合しておらず、ページ番号は確認していない。論文の図は使わず、表は論文の表の数値を転記し、図は解説者が作った。Figure 2〜4 の曲線の値は本文に数値がないため、扱った場合は概数と明記した。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、論文を読んでまとめた非公式の解説です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

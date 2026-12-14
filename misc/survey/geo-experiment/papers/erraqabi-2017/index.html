@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Erraqabi ら（2017）：多腕バンディットで報酬と推定誤差を両立させる ForcingBalance（論文解説）</title>
+<meta name="description" content="Trading off Rewards and Errors in Multi-Armed Bandits（AISTATS 2017）の非公式の解説。平均報酬と全腕の推定誤差の重みつき和を目的にする定式化、強制的な探索と最適な割当への追従を組み合わせる ForcingBalance とその後悔の上界、合成データと64条件の教育ゲームのデータでの比較を紹介する。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = UCB (reward only, poor estimates); --b (blue) = ForcingBalance (reward-error tradeoff)
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+@media (max-width: 760px) { .notice a { white-space: normal; } }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+html[data-lang="en"] .lead { line-height: 1.45; letter-spacing: -0.005em; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-en); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+html[data-lang="ja"] .tb { font-family: var(--font-ja); }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.5rem/1.15 var(--font-en); letter-spacing: -0.02em; }
+html[data-lang="ja"] .points .k { font-family: var(--font-ja); font-size: 1.3rem; letter-spacing: 0; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+html[data-lang="ja"] .kicker { letter-spacing: 0.08em; }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 30ch; }
+html[data-lang="en"] h2 { line-height: 1.2; letter-spacing: -0.018em; }
+html[data-lang="ja"] h2 { max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.75rem; }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- interactive figure (optional; markup in the example page) ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: minmax(14rem, 18rem) 1fr; gap: 1.6rem; background: var(--paper); }
+.ctrl { display: flex; flex-direction: column; gap: 1.1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl .mix { height: 10px; border-radius: 999px; overflow: hidden; display: flex; background: var(--a); }
+.ctrl .mix i { display: block; background: var(--b); height: 100%; }
+.ctrl .legend { display: flex; justify-content: space-between; font-size: 0.82rem; color: var(--muted); }
+.grid { display: grid; grid-template-columns: auto 1fr 1fr; gap: 0.5rem 0.75rem; align-items: stretch; font-size: 0.92rem; }
+.grid .h { font-weight: 600; color: var(--muted); font-size: 0.82rem; align-self: end; }
+.cell { border: 1px solid var(--hair); border-radius: 10px; padding: 0.65rem 0.75rem; display: flex; flex-direction: column; gap: 0.4rem; }
+.cell .bar { height: 8px; background: var(--panel); border-radius: 999px; overflow: hidden; display: flex; }
+.cell .bar i { display: block; height: 100%; }
+.cell .bar i.fa { background: var(--a); } .cell .bar i.fb { background: var(--b); }
+.cell .nums { display: flex; justify-content: space-between; font: 500 0.85rem var(--font-mono); gap: 0.5rem; }
+.cell.bad { border-color: var(--a); background: var(--a-soft); }
+.rowlab { display: flex; flex-direction: column; justify-content: center; font-weight: 600; font-size: 0.88rem; line-height: 1.35; }
+.rowlab small { font-weight: 400; color: var(--muted); }
+.note { font-size: 0.88rem; color: var(--muted); grid-column: 1 / -1; line-height: 1.6; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+.points .k .katex { font-size: 1.1em; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  .lab { grid-template-columns: 1fr; padding: 1rem; }
+  .cell .nums { flex-direction: column; gap: 0; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.4rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { max-width: var(--prose); overflow-x: auto; }
+</style>
+
+
+</head>
+
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。読んだのは arXiv に掲載された版（2605.00488v1、AISTATS 2017 の論文と付録を2026年に登録したもの）で、PMLR の掲載版と細部が違うかもしれません。正確な内容は論文本文を確認してください。<a href="../../">← エリアA/Bテスト（地域単位の実験）の設計と分析 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">AISTATS · 2017</div>
+  <h1>Trading off Rewards and Errors in Multi-Armed Bandits</h1>
+  <p class="subtitle">多腕バンディットで報酬と推定誤差を両立させる</p>
+
+  <ul class="authors">
+    <li><b>Akram Erraqabi</b><span>Inria SequeL</span></li>
+    <li><b>Alessandro Lazaric</b><span>Inria SequeL</span></li>
+    <li><b>Michal Valko</b><span>Inria SequeL</span></li>
+    <li><b>Emma Brunskill</b><span>CMU</span></li>
+    <li><b>Yun-En Liu</b><span>EnLearn</span></li>
+  </ul>
+
+  <p class="lead">教育ゲームや医療、オンラインの実験では、参加者には良い条件を見せたいが、設計者はすべての条件の効果を正確に知りたい。<span class="A">報酬だけを追う UCB は劣る腕をほとんど試さず、その推定は粗い</span>。論文は平均報酬と推定誤差の重みつき和を目的関数にし、未知の腕のもとでその最適な割当を追う <span class="B">ForcingBalance</span> を提案して、後悔が \(\tilde O(n^{-1/2})\) で減ることを示す。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://proceedings.mlr.press/v54/erraqabi17a.html">論文（PMLR）</a>
+    <a class="btn" href="https://arxiv.org/abs/2605.00488">arXiv</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。報酬と推定誤差という2つの目的、重みで変わる最適な割当、ForcingBalance の強制と追従、教育ゲームのデータでの比較、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">重み \(w\) 1つで調整</span><span class="d">平均報酬 \(\rho\) と推定誤差 \(\varepsilon\) を \(f_w = w\rho - (1-w)\varepsilon\) にまとめる。\(w = 1\) で報酬最大化、\(w = 0\) で全腕の推定の精度の最大化になる。</span></li>
+    <li><span class="k">後悔は \(\tilde O(n^{-1/2})\)</span><span class="d">ForcingBalance の後悔は漸近的に \(\tilde O(n^{-1/2})\) で、報酬最大化や能動探索の単独の問題と同じ速さになる。両立は本質的に難しくはない。</span></li>
+    <li><span class="k">64 条件の教育ゲーム</span><span class="d">34,197 人のデータから作った 64 腕の問題で、ForcingBalance は報酬を大きく損なわずに、腕の順位づけの誤差を推定重視の方法に近い水準に保つ。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>報酬の最大化と全腕の正確な推定は、別々に研究されてきた相反する目的である</h2>
+    <p>多腕バンディットの標準的な目的は累積報酬の最大化で、最良の腕に試行を集める。一方、能動探索（active exploration）は全腕の平均をできるだけ正確に推定することを目的とし、ばらつきの大きい腕に多く割り当てる。最良腕の識別のように、実験中の報酬は問わない設定もある。しかし、教育や医療の研究に参加する人は研究の問いには関心がなく自分の利益を求め、オンラインの実験では悪い体験をした利用者が離れていく。A/B テストでも、実験後の判断を説明できる精度で各案を推定しつつ、報酬も得たい。劣後の腕を少ししか試さない報酬最大化と、全腕を一定割合で試す能動探索は両立しない。論文はこの2つの目的を明示的に重みづけする定式化を与える。先行する Liu ら（2014）は Hoeffding の信頼区間を使う経験的な方法を示したが、分散を考慮せず、最適な割当が期間 \(n\) によって大きく変わり、理論的な解析もなかった。</p>
+  </section>
+
+  <section id="method">
+    <div class="kicker">手法</div>
+    <h2>報酬と誤差の重みつき和の最適な割当を推定し、強制的な探索をしながら追従する</h2>
+    <p>腕 \(i\) の平均を \(\mu_i\)、分散を \(\sigma_i^2\)、\(n\) 回のうち腕 \(i\) を引いた回数を \(T_{i,n}\) とする。平均報酬は \(\rho = \sum_i (T_{i,n}/n)\mu_i\)、推定誤差は各腕の平均の推定の RMSE に \(\sqrt n\) を掛けて腕で平均した \(\varepsilon = \frac1K \sum_i \sigma_i / \sqrt{T_{i,n}/n}\) である。割当の比率 \(\lambda\) に連続化した目的関数は</p>
+    <div class="eq">\[ f_w(\lambda) = w \sum_{i=1}^{K} \lambda_i \mu_i \;-\; \frac{1-w}{K} \sum_{i=1}^{K} \frac{\sigma_i}{\sqrt{\lambda_i}} \]</div>
+    <p>で、最適な割当 \(\lambda^* = \arg\max f_w\) は一意に決まる。\(w\) が大きいと平均の大きい腕に集まり、\(w\) が小さいと標準偏差の大きい腕にも多く割り当てる。誤差に \(\sqrt n\) を掛けるのは、2つの項の大きさを \(n\) によらずそろえ、\(w\) の意味を解釈しやすくするためである。\(f_w\) は「推定の精度を一定以上に保つ制約のもとで報酬を最大にする」問題のラグランジュ緩和とも見なせ、\(w\) はラグランジュ乗数に対応する。</p>
+    <ul class="def">
+      <li><strong>素朴な UCB は失敗する</strong>：平均と分散の信頼区間で \(f_w\) の上限を作って最大化すると、\(w\) が小さいとき分散の下限の小さい腕を引かなくなり、推定が改善されない。</li>
+      <li><strong>ForcingBalance</strong>：各時点 \(t\) で、引いた回数が \(\eta\sqrt t\) 未満の腕があればそれを引く（強制）。なければ推定した平均と分散から \(\hat\lambda_t = \arg\max f_w(\lambda; \hat\nu_t)\) を計算し、実際の比率 \(\tilde\lambda_{i,t} = T_{i,t}/t\) が \(\hat\lambda_{i,t}\) を最も下回っている腕を引く（追従）。能動探索の GAFS-MAX（Antos ら）を元にし、追従の規則を差で測るように変えている。</li>
+      <li><strong>理論</strong>：\(f_w\) は割当を \(\lambda_i \ge \lambda_{\min}\) に制限した単体の上で強凹かつ滑らかである。これを使い、後悔 \(R_n = f^* - f_w(\tilde\lambda_n)\) が3つの段階を経ることを示す（定理 1）。最初は強制だけの段階、次に推定がまだ粗く \(\tilde O(n^{-1/4})\) でしか減らない段階、最後に \(\hat\lambda\) が \(\lambda^*\) に近づき \(\tilde O(n^{-1/2})\) で減る段階である。最適な割当で最も小さい比率 \(\lambda^*_{\min}\) が小さいほど（\(w\) が 1 に近い、平均も分散も大きい腕が1本ある、など）問題は難しくなる。</li>
+    </ul>
+  </section>
+
+  <section id="experiments">
+    <div class="kicker">実験</div>
+    <h2>合成データで理論の挙動を確かめ、教育ゲームのデータで方法を比べる</h2>
+    <p><strong>合成データ</strong>（5腕、\(w = 0.9\)、\(\eta = 1\)、\(\lambda_{\min} = 0\)、200 回の平均）。平均報酬だけなら腕5、推定誤差だけなら分散の大きい腕4を多く引くのが最適である（\(w = 0\) で \(\lambda^*_4\) は 0.41 を超える）。</p>
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead><tr><th>腕</th><th>平均 \(\mu\)</th><th>分散 \(\sigma^2\)</th><th>\(\lambda^*\)（\(w = 0.9\)）</th></tr></thead>
+        <tbody>
+          <tr><td>1</td><td>1.0</td><td>0.05</td><td>0.0073</td></tr>
+          <tr><td>2</td><td>1.5</td><td>0.1</td><td>0.01</td></tr>
+          <tr><td>3</td><td>2.0</td><td>0.2</td><td>0.014</td></tr>
+          <tr><td>4</td><td>4.0</td><td>4.0</td><td>0.0794</td></tr>
+          <tr><td>5</td><td>5.0</td><td>0.5</td><td>0.8893</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>規格化した後悔 \(\sqrt n R_n\) は理論の3段階の形をおおむねたどる。推定した割当 \(\hat\lambda\) は強制の段階のあと速やかに \(\lambda^*\) に近づき、実際の割当 \(\tilde\lambda\) は少し遅れて追従する。\(w\) を動かした報酬と誤差のパレートフロンティアでは、\(\lambda^*_{\min}\) が大きい（\(w = 0\) で 0.097、\(w = 0.95\) で 0.004）\(w\) の小さい側ほど、ForcingBalance は最適に近づく。</p>
+    <p><strong>教育ゲームのデータ</strong>：数直線の上で分数を探す数学ゲーム Treefrog Treasure の実験（Liu ら（2014））で、34,197 人に 64 通りの最初の問題の組を出した結果から、各条件のその後の解いた問題数（粘り強さ）の平均と分散を推定し、64 腕の問題を作る。\(n = 25{,}000\)、100 回の繰り返しで比べる。次の表は \(w = 0.95\)（参加者の体験を重視）の結果である（論文の表。報酬は最大の平均、誤差は最大の標準偏差で規格化。RankErr は推定した腕の順位と真の順位の差の平均）。</p>
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead><tr><th>方法</th><th>報酬 \(\rho/\mu_{\max}\)</th><th>誤差 \(\varepsilon/\sigma_{\max}\)</th><th>後悔 \(\sqrt n R_n\)</th><th>RankErr</th></tr></thead>
+        <tbody>
+          <tr><td>最適な割当 \(\lambda^*\)</td><td>0.9405</td><td>6.549</td><td>—</td><td>—</td></tr>
+          <tr><td class="B">ForcingBalance</td><td class="B">0.9424</td><td class="B">6.708</td><td class="B">1.878</td><td class="B">5.935</td></tr>
+          <tr><td class="A">UCB</td><td class="A">0.9712</td><td class="A">11.03</td><td class="A">95.15</td><td class="A">8.629</td></tr>
+          <tr><td>GAFS-MAX</td><td>0.9183</td><td>5.859</td><td>17.79</td><td>5.117</td></tr>
+          <tr><td>均等割当</td><td>0.9168</td><td>5.861</td><td>20.49</td><td>5.25</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <ul class="def">
+      <li><strong>UCB</strong> は報酬が最も高いが、誤差と順位づけの誤りが大きく、設計者は次のゲームを作るための知見を得にくい。</li>
+      <li><strong>GAFS-MAX</strong>（推定誤差の最小化に合わせたもの）と均等割当は推定が正確だが、報酬は低い。難しすぎる条件があれば多くの参加者がやめてしまうおそれがある。</li>
+      <li><strong>ForcingBalance</strong> は後悔が最も小さく、RankErr は GAFS-MAX に近いまま報酬を高める。\(w = 0.6\) では後悔 0.4437、RankErr 5.178 で、誤差は GAFS-MAX と同程度（5.859）になる。</li>
+    </ul>
+  </section>
+
+  <section id="position">
+    <div class="kicker">エリアA/Bテスト（地域単位の実験）の研究の中での位置づけ</div>
+    <h2>実験中の損失と効果の推定精度を、1つの重みで交換する初期の定式化</h2>
+    <ul class="def">
+      <li><strong>実験のコストと学習</strong>：ジオ実験でも、効果の低い施策や対照に地域を割り当てる損失と、効果をどれだけ正確に推定できるかは相反する。論文は、全腕の推定誤差を目的に明示的に入れ、割当の比率をその重みで決める枠組みを与える。地域の数が少なく割当を何度も変えられないジオ実験にそのまま使うものではないが、どの程度の精度のためにどれだけ報酬を手放すかを数値で示すという考え方は共通する。</li>
+      <li><strong>その後</strong>：<a href="../simchi-levi-wang-2025/">Simchi-Levi と Wang（2025）</a>は、この論文の重みつき和の定式化ではトレードオフを明示的に捉えられず設計の最適性を述べられないとして、後悔と処置効果の推定誤差のパレート最適性として定式化し直す。<a href="../zhao-2024/">Zhao（2024）</a>も、後悔の最小化と純粋探索を組み合わせるとトレードオフが生じる研究としてこの論文を挙げている。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@inproceedings{erraqabi2017trading,
+  title     = {Trading off Rewards and Errors in Multi-Armed Bandits},
+  author    = {Erraqabi, Akram and Lazaric, Alessandro and Valko, Michal and Brunskill, Emma and Liu, Yun-En},
+  booktitle = {Proceedings of the 20th International Conference on Artificial Intelligence and Statistics (AISTATS)},
+  series    = {Proceedings of Machine Learning Research},
+  volume    = {54},
+  pages     = {709--717},
+  year      = {2017}
+}</pre>
+    </div>
+    <p class="src">ページの記述は arXiv 2605.00488v1（2026年5月1日登録。AISTATS 2017 の書式の本文と付録）による。PMLR の掲載版の PDF は取得できず、本文が同じであることは確かめていない。ページ番号（709〜717）は ML Anthology の書誌で確認した。付録の証明は読んでいない。表の数値は本文の図4・図6の表の値である。論文の図は使っていない。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>
