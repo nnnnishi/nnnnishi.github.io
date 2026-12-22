@@ -1,0 +1,509 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>需要を学習しながら個別価格をつける動的価格での差分プライバシー（論文解説）</title>
+<meta name="description" content="Privacy-Preserving Dynamic Personalized Pricing with Demand Learning（X. Chen, D. Simchi-Levi, Y. Wang, Management Science 2022, arXiv:2009.12920）の非公式の解説。後に出す価格の動きから前の顧客の特徴量と購買が漏れないように、予見的差分プライバシーを定義し、雑音を入れた共分散行列と最尤推定から価格を決める方策で Õ(ε⁻¹√(d³T)) と Õ(d√T + ε⁻²d²) の regret を示した研究をまとめる。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE — Japanese-only unofficial explainer (data-driven pricing survey)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Section: kicker label -> one-sentence claim (h2) -> short prose -> one figure.
+   Colour : two semantic accents only, used consistently in text, maths, figures and the teaser.
+            --a  (orange) = what leaks or what privacy costs: prices that reveal an earlier customer's data,
+                            classical DP that forces Omega(T) regret, the 1/epsilon factors in the regret,
+                            the noise of per-period re-estimation, and input perturbation
+            --b  (blue)   = what the paper keeps: anticipating DP (only prices after t are public), the private
+                            releasers (noisy covariance, objective-perturbed MLE), the O(d log T) MLE calls,
+                            and the d sqrt(T) term of the stochastic-context bound
+   Lang   : Japanese only (unofficial explainer of someone else's paper). data-lang="ja" is fixed;
+            it stays only because ../../../assets/teaser-engine.js reads it.
+   Figures: no paper figures are used (arXiv non-exclusive licence, INFORMS copyright); only schematics
+            (模式図), a plot computed by the explainer from Algorithm 1's formulas, and tables transcribed
+            from the paper's tables.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(1.85rem, 4.3vw, 2.95rem); font-weight: 650; line-height: 1.12; letter-spacing: -0.022em; max-width: 26ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.2rem; line-height: 1.65; max-width: 40rem; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-ja); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.25rem/1.25 var(--font-ja); }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-ja); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 24em; }
+h2, .lead, .subtitle, .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.55rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+
+/* ---------- self-drawn inline SVG ---------- */
+svg.fig { display: block; width: 100%; max-width: 58rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+
+/* ---------- interactive figure ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: minmax(15rem, 19rem) 1fr; gap: 1.6rem; background: var(--paper); }
+.ctrl { display: flex; flex-direction: column; gap: 1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl select { font: 500 0.9rem var(--font-ja); padding: 0.4rem 0.55rem; border: 1px solid var(--hair); border-radius: 8px; background: #fff; color: var(--ink); }
+.kv { display: grid; grid-template-columns: 1fr auto; gap: 0.36rem 0.8rem; font-size: 0.88rem; padding-top: 0.3rem; border-top: 1px solid var(--hair); }
+.kv span { color: var(--muted); }
+.kv output { font: 600 0.9rem var(--font-mono); color: var(--ink); text-align: right; }
+.kv output.B { color: var(--b); }
+.kv output.A { color: var(--a); }
+.lab svg { width: 100%; height: auto; display: block; }
+.note { font-size: 0.86rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- tables ---------- */
+.tblwrap { max-width: var(--wide); overflow-x: auto; }
+table.tbl { border-collapse: collapse; font-size: 0.88rem; width: 100%; max-width: var(--wide); }
+table.tbl th, table.tbl td { padding: 0.45rem 0.5rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; white-space: nowrap; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl td.A, table.tbl th.A { color: var(--a); font-weight: 600; }
+table.tbl td.B, table.tbl th.B { color: var(--b); font-weight: 600; }
+table.tbl tr.hl td { background: #F8FAFF; font-weight: 600; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; font-family: var(--font-ja); }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .lab { grid-template-columns: 1fr; padding: 1rem; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+table.tbl td[style] { white-space: normal; min-width: 9rem; }
+table.tbl.left th, table.tbl.left td { text-align: left; }
+table.tbl.left td { white-space: normal; }
+/* ---------- this page ---------- */
+.lab svg text { font-family: var(--font-ja); }
+.tblwrap { position: relative; }
+@media (min-width: 761px) { .lab { grid-template-columns: minmax(15rem, 18rem) 1fr; } }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← データ駆動の価格最適化 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">Management Science · 2022 · arXiv 2009.12920</div>
+  <h1>Privacy-Preserving Dynamic Personalized Pricing with Demand Learning</h1>
+  <p class="subtitle">需要を学習しながら個別価格をつける動的価格でのプライバシーの保護</p>
+
+  <ul class="authors">
+    <li><b>Xi Chen</b><span>New York University</span></li>
+    <li><b>David Simchi-Levi</b><span>Massachusetts Institute of Technology</span></li>
+    <li><b>Yining Wang</b><span>University of Florida</span></li>
+  </ul>
+
+  <p class="lead">顧客の特徴量を見て価格を決め、購買の結果から需要を学ぶ個別の動的価格では、<span class="A">後の顧客に出す価格の動きから、前の顧客の特徴量や購買の有無が第三者に漏れるおそれがある</span>。本論文は、ある顧客より後に出す価格だけを攻撃者が見られる情報とみなす予見的差分プライバシーを定義し、<span class="B">雑音を入れた共分散行列と最尤推定だけから価格を決める方策</span>を示す。regret は、特徴量が事前に任意に決められる場合は \(\tilde O(\varepsilon^{-1}\sqrt{d^3T})\)、i.i.d. の場合は \(\tilde O(d\sqrt T + \varepsilon^{-2}d^2)\) である。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://doi.org/10.1287/mnsc.2021.4129">Paper</a>
+    <a class="btn" href="https://arxiv.org/abs/2009.12920">arXiv</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。第三者が対象の顧客の前後に注文して価格の上昇から購買を推測する漏れの例、通常の差分プライバシーと t より後の価格だけを守る予見的差分プライバシーの違い、雑音を入れた公開器と行列式が2倍になったときだけ最尤推定をやり直す方策、合成データで ε が大きいほど平均 regret が下がり特徴量に直接雑音を入れる方法より小さかった結果、まとめとタイトルの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">予見的差分プライバシー</span><span class="d">顧客 \(t\) のデータを変えても、\(t\) より後の価格の分布がほとんど変わらないことを求める（Definition 2）。\(t\) の価格まで含む通常の差分プライバシーでは、どの方策も最悪の regret が \(\Omega(T)\) になる（Proposition 1）。</span></li>
+    <li><span class="k">一般の場合は \(\tilde O(\varepsilon^{-1}\sqrt{d^3T})\)</span><span class="d">特徴量の列が事前に任意に決められる場合の regret の上界（Theorem 1）。\(T\) について \(\sqrt T\) のオーダーで、プライバシーを強めるほど（\(\varepsilon\) が小さいほど）上界は大きくなる。</span></li>
+    <li><span class="k">i.i.d. なら \(\tilde O(d\sqrt T + \varepsilon^{-2}d^2)\)</span><span class="d">特徴量が i.i.d. のとき、最初に価格を無作為に出して探索すると、プライバシーによる項が \(T\) によらない足し算の項に分かれる（Theorem 2）。主要項 \(d\sqrt T\) は \(d\) と \(T\) の両方で最適なオーダーである。</span></li>
+  </ul>
+
+  <section id="setting">
+    <div class="kicker">背景と問題設定</div>
+    <h2>個別価格で需要を学ぶと、後の顧客に出す価格の動きから前の顧客の特徴量や購買が漏れうる</h2>
+    <p>各回 \(t = 1, \dots, T\) に顧客が1人来る。売り手は顧客の個人の情報 \(x_t\)（年齢、居住地、購買履歴、信用スコアなど）を見て価格 \(p_t \in [0, 1]\) を出し、需要 \(y_t\) を観測する。需要は既知の特徴量の写像 \(\phi(x_t, p_t) \in \mathbb{R}^d\) と未知の係数 \(\theta^*\) をもつ指数型分布族の一般化線形モデル（GLM）に従う（式 (1)(2)）。在庫に制限のない1つの商品を売る単純化した設定である。</p>
+    <div class="eq">\[ y_t = f(\phi_t^\top\theta^*) + \xi_t, \qquad \phi_t = \phi(x_t, p_t), \qquad \mathbb{E}[\xi_t \mid x_t, p_t] = 0 \]</div>
+    <p>仮定は、需要が有界（\(|y_t| \le B_Y\)）、\(\|\phi(x, p)\|_2 \le 1\) かつ \(\|\theta^*\|_2 \le 1\)、雑音がサブガウス、\(f\) が \([0, 1]\) に値をとる狭義単調増加の関数で \(|z| \le 2\) では \(K^{-1} \le f'(z) \le K\)、などである（3 節）。ロジスティックモデルとガウスモデルが例に当たる。特徴量の列 \(\{x_t\}\) は価格づけが始まる前に任意に決められている（oblivious adversary）とする。regret は \(\theta^*\) を知っていて毎回最適な価格 \(p_t^*\) を出せる売り手との期待収益の差の累計 \(\sum_t \{p_t^* f(\phi(p_t^*, x_t)^\top\theta^*) - p_t f(\phi(p_t, x_t)^\top\theta^*)\}\) である（7 節）。</p>
+    <p>\((x_t, p_t, y_t)\) は暗号化された通信で売り手と顧客 \(t\) の間だけでやりとりされる。それでも過去のデータは後の価格に影響する。販売が増えると価格を上げる方策なら、第三者が対象の顧客の直前と直後に注文して価格のわずかな上昇を見れば、薬のような慎重に扱うべき商品をその顧客が買ったかどうか \(y_t\) を推測できるかもしれない。似た顧客に似た価格を出す方策なら、推測した特徴量で前後に来て価格の変化を見ることで、\(x_t\) をある程度推し量れる（1 節）。匿名化では漏れの程度を測りにくく、AOL の検索ログや Netflix の視聴記録のように再識別された例もある。そこで著者らは Dwork et al. (2006) の差分プライバシーにもとづいて、漏れの大きさを数式で保証できる方策を設計する。</p>
+  </section>
+
+  <section id="adp">
+    <div class="kicker">定式化：予見的差分プライバシー</div>
+    <h2>通常の差分プライバシーをそのまま課すとどの方策も regret が \(T\) に比例するので、顧客 \(t\) より後の価格だけを守る</h2>
+    <p>顧客ごとの機密のデータ \(o_t = (x_t, y_t)\) を並べたデータベースを \(D\) とし、1回分だけが違う \(D'\) を隣接するデータベースと呼ぶ。方策が出す価格の列 \(A(D) = (p_1, \dots, p_T)\) の分布が、隣接するどの \(D, D'\) でも \(e^{\varepsilon}\) 倍と \(\delta\) の範囲でしか変わらないことを \((\varepsilon, \delta)\)-差分プライバシーという（Definition 1）。\(\varepsilon\) が小さいほど保護は強い。\(\delta\) は攻撃者が2つのデータベースを完全に見分けてしまう確率に当たるので、ごく小さくとる必要があると著者らは説明する。</p>
+    <p>この定義の出力には、顧客 \(t\) 自身の価格 \(p_t\) が入る。収益を上げる個別価格は \(x_t\) が変われば \(p_t\) も変えるので、\(p_t\) から \(x_t\) が分かってしまう。Proposition 1 は \(\varepsilon &lt; \ln 2\)、\(\delta &lt; 1/4\) の \((\varepsilon, \delta)\)-差分プライバシーを満たすどの方策も、<span class="A">最悪の regret が \(\Omega(T)\)</span> になることを示す。しかし \(p_t\) は暗号化された通信で顧客 \(t\) にしか届かない。攻撃者が見られるのは、偽の顧客を送って得られるほかの回の価格である。\(t\) より前の価格は \(x_t\) を知る前に決まるので、守る対象は <span class="B">\(t\) より後の価格 \(p_{t+1}, \dots, p_T\)</span> だけでよい。これが予見的 \((\varepsilon, \delta)\)-差分プライバシー（Definition 2）である。</p>
+    <div class="eq">\[ \Pr\bigl[(p_{t+1}, \dots, p_T) \in \mathcal{P}_{&gt;t} \mid \pi, D\bigr] \;\le\; e^{\varepsilon}\,\Pr\bigl[(p_{t+1}, \dots, p_T) \in \mathcal{P}_{&gt;t} \mid \pi, D'\bigr] + \delta \]</div>
+    <p>これは Shariff &amp; Sheffet (2018) が線形の文脈つきバンディットで提案した joint DP を、動的価格の文脈で名前を変えて使ったものである。どちらの定義も需要のモデルによらないので、プライバシーの保証は GLM の仮定が成り立たなくても保たれる。GLM の仮定を使うのは regret の解析だけである（4.2 節）。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 900 330" role="img" aria-label="模式図。上の段は通常の差分プライバシーで、顧客 t の価格 p_t を含むすべての価格が守る対象（橙）になる。下の段は予見的差分プライバシーで、p_t は暗号化された通信で顧客 t にしか届かず、t より前の価格は x_t を知る前に決まるので対象外（灰色）とし、t より後の価格だけが守る対象（青）になる。">
+        <text x="24" y="40" font-size="17" font-weight="650" fill="#16202E">通常の差分プライバシー（Definition 1）</text>
+        <g font-size="16" text-anchor="middle">
+          <rect x="24" y="58" width="96" height="46" rx="8" fill="#FCEBDF" stroke="#C2410C" stroke-width="1.6"/><text x="72" y="87" fill="#16202E">p₁ … pₜ₋₁</text>
+          <rect x="132" y="58" width="96" height="46" rx="8" fill="#FCEBDF" stroke="#C2410C" stroke-width="2.6"/><text x="180" y="87" fill="#C2410C" font-weight="700">pₜ</text>
+          <rect x="240" y="58" width="300" height="46" rx="8" fill="#FCEBDF" stroke="#C2410C" stroke-width="1.6"/><text x="390" y="87" fill="#16202E">pₜ₊₁ … p<tspan baseline-shift="sub" font-size="70%">T</tspan></text>
+        </g>
+        <text x="570" y="78" font-size="15" fill="#C2410C" font-weight="650">pₜ まで守る対象に入る</text>
+        <text x="570" y="102" font-size="15" fill="#16202E">→ どの方策も最悪の regret が Ω(T)</text>
+        <text x="24" y="170" font-size="17" font-weight="650" fill="#16202E">予見的差分プライバシー（Definition 2）</text>
+        <g font-size="16" text-anchor="middle">
+          <rect x="24" y="188" width="96" height="46" rx="8" fill="#F2F4F7" stroke="#9AA4B2" stroke-width="1.4"/><text x="72" y="217" fill="#5B6676">p₁ … pₜ₋₁</text>
+          <rect x="132" y="188" width="96" height="46" rx="8" fill="#F2F4F7" stroke="#9AA4B2" stroke-width="1.4" stroke-dasharray="5 4"/><text x="180" y="217" fill="#5B6676">pₜ</text>
+          <rect x="240" y="188" width="300" height="46" rx="8" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="2.2"/><text x="390" y="217" fill="#1D4ED8" font-weight="700">pₜ₊₁ … p<tspan baseline-shift="sub" font-size="70%">T</tspan></text>
+        </g>
+        <text x="72" y="258" font-size="14" fill="#5B6676" text-anchor="middle">xₜ を知る前</text>
+        <text x="72" y="278" font-size="14" fill="#5B6676" text-anchor="middle">に決まる</text>
+        <text x="180" y="258" font-size="14" fill="#5B6676" text-anchor="middle">顧客 t との</text>
+        <text x="180" y="278" font-size="14" fill="#5B6676" text-anchor="middle">通信は暗号化</text>
+        <text x="390" y="258" font-size="14" fill="#1D4ED8" text-anchor="middle">偽の顧客を送れば見られる</text>
+        <text x="390" y="278" font-size="14" fill="#1D4ED8" text-anchor="middle">→ この分布だけを守る</text>
+        <text x="570" y="208" font-size="15" fill="#1D4ED8" font-weight="650">顧客 t の (xₜ, yₜ) を変えても</text>
+        <text x="570" y="232" font-size="15" fill="#16202E">後の価格の分布はほぼ変わらない</text>
+        <text x="876" y="318" font-size="13" fill="#5B6676" text-anchor="end">模式図（論文 4.2 節）</text>
+      </svg>
+      <figcaption>図1　通常の差分プライバシーと予見的差分プライバシーで、攻撃者が見られるとみなす価格の範囲（解説者による模式図。論文の Figure 1・2 の考え方を言葉の説明から描き直した）。</figcaption>
+    </figure>
+  </section>
+
+  <section id="policy">
+    <div class="kicker">提案手法</div>
+    <h2>機密のデータには雑音を入れる2つの公開器だけが触れ、価格を決める部分はその出力と今の顧客の特徴量だけを使う</h2>
+    <p>方策は3層からなる（論文の Figure 4、Algorithm 1）。機密のデータ \(\{(x_t, p_t, y_t)\}\) に触れるのは、2つの公開器（private releasers）PrivateCov と PrivateMLE だけである。それぞれ \((\varepsilon_1, \delta_1)\)、\((\varepsilon_2, \delta_2)\) の差分プライバシーを満たす出力を返す。価格を決める部分（price optimizer）は過去のデータを直接見ずに、公開器の出力と今の顧客の \(x_t\) だけで \(p_t\) を決める。Proposition 2 によれば、公開器の出力の列が \((\varepsilon, \delta)\)-差分プライバシーを満たし、\(p_t\) が \(x_t\) とそれまでの出力の決定的な関数なら、方策は予見的 \((\varepsilon, \delta)\)-差分プライバシーを満たす。合成の基本の規則（Fact 1）から、方策全体は \((\varepsilon_1 + \varepsilon_2, \delta_1 + \delta_2)\) になる（Corollary 4）。</p>
+    <p>PrivateCov（Algorithm 2）は標本共分散行列 \(\Sigma_n = \sum_{t \le n}\phi_t\phi_t^\top\) を毎回公開する。木構造の集計（Chan et al., 2011）で各時点の和を高々 \(\lceil\log_2 T\rceil\) 個の部分和に分け、部分和ごとに対称なガウス雑音の行列を足す（AnalyzeGauss、Dwork et al., 2014）。誤差は作用素ノルムで \(O(\varepsilon^{-1}\sqrt d\ln^{4.5}(T/\delta))\) に収まる（Lemma 1）。\(\rho \ge \varepsilon^{-1}d\sqrt d\ln^5(T/\delta)\) とすれば、正則化した \(\Lambda_n^p = \Sigma_n^p + \rho I_d\) の行列式は真の値の 0.9〜1.11 倍に入る（Corollary 2）。</p>
+    <p>PrivateMLE（Algorithm 3）は、目的関数に雑音の1次の項 \(w^\top\theta\) を加える目的関数摂動（Chaudhuri et al., 2011; Kifer et al., 2012）で、制約つきの最尤推定量を公開する。対数尤度は \(\theta\) について凸なので、計算は通常の最尤推定と同程度で済む（Remark 2）。</p>
+    <div class="eq">\[ \hat\theta_n^p = \mathop{\arg\min}_{\|\theta\|_2 \le 2}\Bigl\{\sum_{t&lt;n} -\ln p(y_t \mid \phi_t, \theta) + \frac{\rho}{2}\|\theta\|_2^2 + w^\top\theta\Bigr\}, \qquad w \sim \mathcal{N}(0, \nu_{\varepsilon,\delta}^2 I_d) \]</div>
+    <p>価格は推定した期待収益に信頼幅を足した上側信頼限界を最大にするものを選ぶ。\(\hat\theta^p\) は最後に受け取った推定量、\(\Lambda^p\) はその推定を求めたときの \(\Lambda_n^p\) である。</p>
+    <div class="eq">\[ p_n = \mathop{\arg\max}_{p \in [0, 1]} \min\Bigl\{1,\; p\,f(\phi_n^\top\hat\theta^p) + \gamma\sqrt{\phi_n^\top(\Lambda^p)^{-1}\phi_n}\Bigr\}, \qquad \phi_n = \phi(x_n, p) \]</div>
+    <figure>
+      <svg class="fig" viewBox="0 0 900 360" role="img" aria-label="模式図。左に機密のデータ (x_t, p_t, y_t)、中央に公開器 PrivateCov と PrivateMLE があり、それぞれ雑音の行列 W と雑音のベクトル w を加えた出力 Λ^p と θ^p を右の価格を決める部分に渡す。価格を決める部分は今の顧客の x_t と組み合わせて p_t を出し、行列式が2倍を超えたときだけ PrivateMLE に推定を求める。">
+        <rect x="24" y="60" width="200" height="230" rx="14" fill="#F2F4F7" stroke="#9AA4B2" stroke-width="1.4"/>
+        <text x="124" y="92" font-size="17" font-weight="700" fill="#16202E" text-anchor="middle">機密のデータ</text>
+        <text x="124" y="130" font-size="15" fill="#16202E" text-anchor="middle">(x₁, p₁, y₁)</text>
+        <text x="124" y="156" font-size="15" fill="#16202E" text-anchor="middle">(x₂, p₂, y₂)</text>
+        <text x="124" y="182" font-size="15" fill="#16202E" text-anchor="middle">…</text>
+        <text x="124" y="208" font-size="15" fill="#16202E" text-anchor="middle">(xₜ₋₁, pₜ₋₁, yₜ₋₁)</text>
+        <text x="124" y="262" font-size="13.5" fill="#5B6676" text-anchor="middle">公開器だけが触れる</text>
+        <rect x="300" y="60" width="270" height="100" rx="14" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.8"/>
+        <text x="320" y="90" font-size="16.5" font-weight="700" fill="#1D4ED8">PrivateCov（ε₁, δ₁）</text>
+        <text x="320" y="118" font-size="14.5" fill="#16202E">共分散の部分和に雑音の行列 W</text>
+        <text x="320" y="142" font-size="14.5" fill="#16202E">毎回 Λₙᵖ = Σₙᵖ + ρI を公開</text>
+        <rect x="300" y="190" width="270" height="100" rx="14" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.8"/>
+        <text x="320" y="220" font-size="16.5" font-weight="700" fill="#1D4ED8">PrivateMLE（ε₂, δ₂）</text>
+        <text x="320" y="248" font-size="14.5" fill="#16202E">目的関数に雑音 wᵀθ を足す</text>
+        <text x="320" y="272" font-size="14.5" fill="#16202E">求められたときだけ θ̂ᵖ を公開</text>
+        <path d="M224 110 L296 110 M224 240 L296 240" stroke="#5B6676" stroke-width="2" fill="none"/>
+        <path d="M288 104 L298 110 L288 116 M288 234 L298 240 L288 246" stroke="#5B6676" stroke-width="2" fill="none"/>
+        <rect x="646" y="60" width="230" height="230" rx="14" fill="#FFFFFF" stroke="#16202E" stroke-width="1.6"/>
+        <text x="761" y="92" font-size="16.5" font-weight="700" fill="#16202E" text-anchor="middle">価格を決める部分</text>
+        <text x="666" y="128" font-size="14.5" fill="#16202E">Λᵖ と θ̂ᵖ を保持</text>
+        <text x="666" y="160" font-size="14.5" fill="#16202E">今の顧客の xₜ と合わせて</text>
+        <text x="666" y="184" font-size="14.5" fill="#16202E">上側信頼限界が最大の pₜ</text>
+        <text x="666" y="226" font-size="14" fill="#1D4ED8" font-weight="650">det Λₙᵖ &gt; 2 det Λᵖ なら</text>
+        <text x="666" y="248" font-size="14" fill="#1D4ED8" font-weight="650">推定をやり直す</text>
+        <path d="M570 110 L642 110 M570 240 L642 240" stroke="#1D4ED8" stroke-width="2" fill="none"/>
+        <path d="M634 104 L644 110 L634 116 M634 234 L644 240 L634 246" stroke="#1D4ED8" stroke-width="2" fill="none"/>
+        <path d="M761 290 L761 318" stroke="#16202E" stroke-width="2" fill="none"/>
+        <text x="761" y="338" font-size="15" font-weight="700" fill="#16202E" text-anchor="middle">価格 pₜ</text>
+        <text x="435" y="330" font-size="14" fill="#5B6676" text-anchor="middle">合成で方策全体は (ε₁ + ε₂, δ₁ + δ₂)</text>
+        <text x="876" y="30" font-size="13" fill="#5B6676" text-anchor="end">模式図（論文 5 節・6 節）</text>
+      </svg>
+      <figcaption>図2　方策の3層の構成（解説者による模式図。論文の Figure 4 と Algorithm 1〜3 の説明から描き直した）。機密のデータに触れるのは青の2つの公開器だけである。</figcaption>
+    </figure>
+  </section>
+
+  <section id="updates">
+    <div class="kicker">提案手法：推定し直す回数</div>
+    <h2>推定し直すたびにプライバシーの予算を分け合うので、行列式が2倍になったときだけ推定し、回数を \(O(d\log T)\) に抑える</h2>
+    <p>線形の需要なら、最小二乗推定量は \(X^\top X\) と \(X^\top y\) という2つの十分統計量で書けるので、それに雑音を入れて公開すれば済む（Shariff &amp; Sheffet, 2018）。GLM の最尤推定量にはそのような簡単な十分統計量がないので、推定量そのものを PrivateMLE で公開する。ところが推定量を公開するたびに、合成によってプライバシーの保証が弱まる。毎回推定し直すと、1回あたりに使える \(\varepsilon\) が小さくなりすぎて、<span class="A">プライバシーと意味のある regret を両立させるのはほぼ不可能</span>だと著者らは述べる（1.1 節）。</p>
+    <p>そこで方策は、PrivateCov が出した \(\Lambda_n^p\) の行列式が、前回の推定のときの \(\Lambda^p\) の行列式の2倍を超えたときだけ PrivateMLE を呼ぶ。行列式は \(\rho^d\) から高々 \((T + \rho)^d\) までしか増えないので、呼ぶ回数は <span class="B">\(D_\infty = \lceil d\log_{1.5}T\rceil\)</span> で足りる（Theorem 1 の設定と補足の証明）。呼び出しごとには高度な合成（advanced composition、Corollary 1）で \(\varepsilon_2\) と \(\delta_2\) を \(D_\infty\) 回に分けた値を渡す（Algorithm 1 の手順3）。</p>
+    <div class="eq">\[ \delta_2' = \frac{\delta_2}{2D_\infty}, \qquad \varepsilon_2' = \frac{\varepsilon_2}{2\sqrt{2D_\infty\ln(1/\delta_2')}}, \qquad \nu_{\varepsilon_2',\delta_2'}^2 = \frac{B_1^2\bigl(8\ln(2/\delta_2') + 4\varepsilon_2'\bigr)}{(\varepsilon_2')^2} \]</div>
+    <p>推定し直す頻度が高すぎれば合成で雑音が大きくなり、低すぎれば古い推定を長く使って regret が増える。行列式がおよそ2倍になったときに推定し直すのがちょうどよい頻度だ、というのが著者らの解析の結論である（6.1 節）。図3では推定の回数 \(D\) を変えたときに、目的関数に加える雑音 \(w\) の標準偏差 \(\nu\) がどう変わるかを、上の式から計算した。</p>
+    <div class="lab" id="lab">
+      <div class="ctrl">
+        <label><span class="row">期間の長さ \(T\)<output id="o-T">10⁵</output></span><input type="range" id="i-T" min="3" max="7" step="0.5" value="5"></label>
+        <label><span class="row">特徴量の次元 \(d\)<output id="o-d">2</output></span><input type="range" id="i-d" min="2" max="20" step="1" value="2"></label>
+        <label><span class="row">PrivateMLE の予算 \(\varepsilon_2\)<output id="o-e">1.0</output></span><input type="range" id="i-e" min="0.1" max="5" step="0.1" value="1"></label>
+        <div class="kv">
+          <span>推定の回数の上限 \(D_\infty\)</span><output class="B" id="k-D">57</output>
+          <span>1回あたりの \(\varepsilon_2'\)（\(D_\infty\) 回）</span><output class="B" id="k-e1">0.0089</output>
+          <span>1回あたりの \(\varepsilon_2'\)（毎回推定）</span><output class="A" id="k-eT">0.00019</output>
+          <span>雑音の標準偏差の比（毎回推定 ÷ \(D_\infty\) 回）</span><output class="A" id="k-r">×53</output>
+        </div>
+        <p class="note">\(\delta_2 = 1/T^2\)（論文の数値実験と同じ）とし、\(\nu\) は \(B_1\) を 1 とした相対値で示した。Algorithm 1 の手順3と Algorithm 3 の式から解説者が計算したもので、regret の値ではない。</p>
+      </div>
+      <svg viewBox="0 0 520 320" id="lab-svg" role="img" aria-label="横軸が推定の回数 D（対数目盛り）、縦軸が雑音の標準偏差 ν の相対値（対数目盛り）の曲線。D が増えるほど ν は大きくなり、D = D∞ の点（青）より毎回推定する D = T の点（橙）のほうがずっと大きい。"></svg>
+    </div>
+    <p class="src">図3　推定の回数 \(D\) と、PrivateMLE が目的関数に加える雑音の標準偏差 \(\nu_{\varepsilon_2',\delta_2'}\)（解説者が式から計算した図）。\(\varepsilon_2'\) は \(\sqrt D\) にほぼ反比例して小さくなるので、\(\nu\) は \(D\) とともに大きくなる。（解説者の注）Corollary 3 の本文には分母の 2 がない式も書かれているが、ここでは Algorithm 1 の式を使った。</p>
+  </section>
+
+  <section id="regret">
+    <div class="kicker">理論：regret の上界</div>
+    <h2>推定の雑音は信頼幅を広げるので一般には regret が \(\varepsilon^{-1}\) 倍になるが、特徴量が i.i.d. なら最初の探索で雑音の影響を消せて、プライバシーの項は足し算に分かれる</h2>
+    <p>解析の要は PrivateMLE の推定誤差の評価（Lemma 2）である。\(\rho \ge \max\{5\nu\sqrt{5d\ln T},\; 2 + 48s^2G^2Kd\ln T\}\) なら、確率 \(1 - O(T^{-2})\) で \(\|\hat\theta_n^p\|_2 &lt; 2\) となって制約が効かず、1階の KKT 条件から次が出る。</p>
+    <div class="eq">\[ \|\hat\theta_n^p - \theta^*\|_{\Lambda_n}^2 \le \bigl(sK\sqrt{3d\ln T} + (2G+3)\sqrt\rho + \underbrace{G\,\nu_{\varepsilon,\delta}\sqrt{5d\ln T}}_{\text{雑音 } w \text{ による項}}\bigr)^2 \]</div>
+    <p>さらに標本共分散の最小固有値が \(\lambda_{\min}(\Sigma_n) \ge \lambda_0 = [(2G+3)\rho/\sqrt{5d\ln T} + \nu G]^2\) を満たせば、右辺は \([4sK\sqrt{d\ln T}]^2\) に下がり、雑音の項が消える。既存の目的関数摂動の解析（Chaudhuri et al., 2011; Kifer et al., 2012）は目的関数の値の差を評価し、データの i.i.d. を仮定していた。そのため、1階の条件を使うバンディットの解析にはそのまま使えなかった。また既存の GLM バンディットの解析は非凸な推定問題や i.i.d. の特徴量を前提にしていた（Filippi et al., 2010; Li et al., 2017; Wang et al., 2019）。著者らは、正則化を大きめにとって解が制約の内側に入ることを示し、凸な推定のまま解析を進めた。</p>
+    <p>一般の場合（Theorem 1）は探索をせずに \(T_0 = 0\) とし、信頼幅 \(\gamma\) に雑音の項 \(\sqrt5 G\nu\sqrt{d\ln T}\) を入れる。\(\nu \propto 1/\varepsilon_2'\) なので、<span class="A">プライバシーの代償が regret 全体に掛け算でかかる</span>。i.i.d. の場合（Theorem 2）は、特徴量の分布 \(\mu_x\) と一様な価格のもとで \(\mathbb{E}[\phi\phi^\top] \succeq \kappa_x I_d\) を仮定する（Assumption 1）。最初の \(T_0\) 回に \([0, 1]\) の一様分布から価格を出して \(\lambda_{\min}(\Sigma_n) \ge \lambda_0\) を満たし、\(\gamma = 4sK^2\sqrt{d\ln T}\) とする。プライバシーの代償は探索の長さ \(T_0\) だけに入り、<span class="B">\(T\) が大きいときの主要項は \(\tilde O(d\sqrt T)\)</span> になる。</p>
+    <div class="tblwrap">
+      <table class="tbl left">
+        <thead><tr><th>設定</th><th>主な設定値</th><th>regret の上界</th></tr></thead>
+        <tbody>
+          <tr><td>一般（特徴量は事前に任意に固定、Theorem 1）</td><td>\(T_0 = 0\)、\(D_\infty = \lceil d\log_{1.5}T\rceil\)、\(\gamma\) に雑音の項を含む</td><td>\(2\gamma\sqrt{4.6\,dT\ln T} \le\) <span class="A">\(\tilde O\bigl(\varepsilon_0^{-1}\sqrt{d^3T\ln^5(1/\delta_0)}\bigr)\)</span></td></tr>
+          <tr class="hl"><td>i.i.d. の特徴量（Assumption 1、Theorem 2、\(T \ge e^{\kappa_x^{-2}}\)）</td><td>\(T_0 = 32\lambda_0\ln^2(dT)\)、\(\gamma = 4sK^2\sqrt{d\ln T}\)</td><td>\(T_0 + 2\gamma\sqrt{4.6\,dT\ln T} \le\) <span class="B">\(\tilde O(d\sqrt T)\)</span> \(+\) <span class="A">\(\tilde O\bigl(\varepsilon_0^{-2}d^2\ln^{10}(1/\delta_0)\bigr)\)</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表1　regret の上界のまとめ（論文の Theorem 1・2 から解説者がまとめた）。\(\varepsilon_0 = \varepsilon_1 + \varepsilon_2\)、\(\delta_0 = \delta_1 + \delta_2\) で、どちらの定理も \(\varepsilon_1, \varepsilon_2 \ge 0.1\varepsilon_0\)、\(\delta_1, \delta_2 \ge 0.1\delta_0\) とする。\(\tilde O\) は \(T\) の対数因子と \(s, K, G, B_Y\) の多項式を省く。</p>
+    <p>\(\sqrt T\) への依存は最適なオーダーで（Broder &amp; Rusmevichientong, 2012）、Theorem 2 の主要項 \(d\sqrt T\) は Dani et al. (2008) の下界 \(\Omega(d\sqrt T)\) と \(d\) と \(T\) の両方で一致する（対数因子を除く）。7.3 節で著者らは2つの含意を述べる。1つは、プライバシーを強めると（\(\varepsilon \to 0\)）売り手の収益は下がるが、特徴量が十分にばらついていれば \(\varepsilon^{-2}d^2\) の項は主要項にならず、下がり方が緩やかになること。もう1つは、使う特徴量を増やすと（\(d\) が大きいと）顧客を細かく見分けられる一方で、プライバシーを守る負担が増えて regret が大きくなることである。</p>
+  </section>
+
+  <section id="experiments">
+    <div class="kicker">数値実験</div>
+    <h2>合成データでは \(\varepsilon\) を大きくするほど、また \(T\) が長いほど平均 regret が下がり、特徴量に直接雑音を入れる方法よりずっと小さかった</h2>
+    <p>需要はロジスティックモデル \(\Pr[y_t = 1] = e^{\zeta\phi_t^\top\theta^*}/(1 + e^{\zeta\phi_t^\top\theta^*})\) で、\(\zeta = 4\)、\(\phi_t = [x_t; -p_t]/\sqrt d\)、\(\theta^* = [-\sqrt{0.1}; \dots; -\sqrt{0.1}; \sqrt{1 - 0.1(d-1)}]\)、特徴量は \([-1, 1]^{d-1}\) の一様分布から引いた（8 節）。方策のパラメータは \(T_0 = 10\)、\(\rho = 10\)、\(D_\infty = \lceil d\log_2 T\rceil\)、\(\gamma = 1\) で、定理の設定値ではない。\(\delta_1 = \delta_2 = 1/T^2\) とし、各設定で 20 回の平均 regret を報告している。著者らは、実験の目的は非公開の最新の方策と競うことではなく、プライバシーのパラメータの影響を見ることだとしている。</p>
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead><tr><th>設定（平均 regret、×10⁻⁴）</th><th>\(\varepsilon = 0.1\)</th><th>\(\varepsilon = 0.2\)</th><th>\(\varepsilon = 0.5\)</th><th>\(\varepsilon = 1.0\)</th><th>\(\varepsilon = 5.0\)</th><th class="B">非公開</th></tr></thead>
+        <tbody>
+          <tr><td>\(T = 10^5,\ d = 2\)</td><td>201</td><td>142</td><td>74.6</td><td>41.9</td><td>44.7</td><td class="B">3.1</td></tr>
+          <tr><td>\(T = 10^6,\ d = 2\)</td><td>46.0</td><td>19.8</td><td>11.5</td><td>5.6</td><td>5.5</td><td class="B">0.6</td></tr>
+          <tr><td>\(T = 10^5,\ d = 3\)</td><td>156</td><td>130</td><td>92.6</td><td>62.9</td><td>43.4</td><td class="B">3.1</td></tr>
+          <tr><td>\(T = 10^6,\ d = 3\)</td><td>74.9</td><td>49.4</td><td>23.1</td><td>14.7</td><td>5.7</td><td class="B">1.6</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表2　提案方策の平均 regret（\(\varepsilon = \varepsilon_1 = \varepsilon_2\)）と、2つの公開器の雑音を除いた非公開の方策の平均 regret。論文の Table 1 から転記した。</p>
+    <p>どの \((T, d)\) でも、\(\varepsilon\) を 0.1 から 1.0 に大きくすると平均 regret は下がり、\(T = 10^5\) から \(10^6\) に長くしても下がった。\(T = 10^5\)、\(d = 2\) では \(\varepsilon = 1.0\) と 5.0 がほぼ同じだった。非公開の方策との差について著者らは、\(\varepsilon = 1.0\) や 5.0 でも保護はかなり強いからだと説明している。\(\varepsilon_1\) と \(\varepsilon_2\) を別々に変えた実験（論文の Table 2、\(T = 10^5\)）では、\(\varepsilon_1 = 0.1\) に固定して \(\varepsilon_2\) を 0.02 から 0.5 に大きくすると、\(d = 2\) で平均 regret が 0.0247 から 0.0073 に下がった。\(\varepsilon_2 = 0.1\) に固定して \(\varepsilon_1\) を変えたときは、\(d = 2\) で 0.0178〜0.0196 の範囲で、はっきりした傾向はなかった。価格を決める推定に使う \(\varepsilon_2\) のほうが regret への影響が大きいのは、方策の構造から予想どおりだという（8 節）。</p>
+    <p>9.1 節では、特徴量そのものに雑音を入れる入力摂動 \(\tilde x_t = x_t + \omega_t\) と比べた。1人ごとの特徴量は互いにほぼ独立なので、差分プライバシーを満たすには \(\Omega(1/\varepsilon)\) の大きさの雑音が要る。ロジスティックモデルでは特徴量のノルムが大きいと推定の効率が指数的に落ちるので、regret に \(O(\exp\{1/\varepsilon\})\) の項が入ると著者らは説明する。表3のとおり、入力摂動の平均 regret は \(\varepsilon = 0.2, 0.5\) ではどの \(T\) でも 393 で、\(\varepsilon = 1.0\) でも 95〜98 程度にとどまり、\(T\) を長くしてもほとんど下がらなかった。</p>
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead><tr><th>\(d = 2\)（平均 regret、×10⁻⁴）</th><th class="B">提案 \(\varepsilon = 0.2\)</th><th class="B">\(0.5\)</th><th class="B">\(1.0\)</th><th class="A">入力摂動 \(\varepsilon = 0.2\)</th><th class="A">\(0.5\)</th><th class="A">\(1.0\)</th></tr></thead>
+        <tbody>
+          <tr><td>\(T = 10^5\)</td><td class="B">142</td><td class="B">74.6</td><td class="B">41.9</td><td class="A">393</td><td class="A">393</td><td class="A">98.2</td></tr>
+          <tr><td>\(T = 5\times 10^5\)</td><td class="B">42.7</td><td class="B">19.4</td><td class="B">10.4</td><td class="A">393</td><td class="A">393</td><td class="A">95.8</td></tr>
+          <tr><td>\(T = 10^6\)</td><td class="B">19.8</td><td class="B">11.5</td><td class="B">5.6</td><td class="A">393</td><td class="A">393</td><td class="A">95.3</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表3　提案方策と入力摂動の平均 regret。論文の Table 3 から転記した。</p>
+    <p>9.2 節では、顧客の効用をロジスティック分布の誤差つきの線形の効用とし、効用が正なら1単位買ってその効用を余剰とし、負なら買わずに余剰を 0 として、その平均を消費者余剰として測った。著者らの報告では、\(\varepsilon\) を 0 から 1 に大きくする（保護を弱める）につれて消費者余剰は増えた。プライバシーが守られること自体の価値は余剰に含めていない。（解説者の注）著者らはこの結果を「\(\varepsilon\) が大きいほど売り手が個人のデータで価格を変える力が弱まり、第1種から第3種の価格差別に近づく」と説明しているが、\(\varepsilon\) が大きいほど保護が弱いという定義との関係は、本文の説明だけでは読み取りにくかった。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">価格最適化の研究の中での位置づけ</div>
+    <h2>特徴量つきの動的価格で、価格から漏れる顧客の特徴量と購買を差分プライバシーで守り、regret の保証もつけた</h2>
+    <ul class="def">
+      <li><strong>解く問題と前提</strong>：需要が特徴量と価格の GLM に従う、在庫に制限のない1商品の個別の動的価格。守る対象は顧客の特徴量 \(x_t\) と購買 \(y_t\) で、攻撃者はほかの回の価格を見られるとする。regret の上界には、\(f'\) の上下界、雑音のサブガウス性、特徴量と係数のノルムが1以下といった仮定を使う。特徴量は事前に固定された列か i.i.d. で、価格に応じて特徴量を変える適応的な敵は扱っていない（3 節の脚注）。</li>
+      <li><strong>先行研究との違い</strong>：Tang et al. (2020) も差分プライバシーつきの特徴量つき動的価格を扱ったが、特徴量を公開の情報とみなし、通常の差分プライバシーと、閾値で購買が決まる線形のモデルを使った。本論文は特徴量も守り、予見的差分プライバシーと GLM を使う。Shariff &amp; Sheffet (2018) の線形バンディットの方法は十分統計量に雑音を入れるので、GLM には使えない。局所差分プライバシーの GLM バンディット（Zheng et al., 2020）の上界は \(\tilde O(T^{3/4})\) で、本論文の上界より悪いと著者らは述べる。特徴量つき動的価格の先行研究としては<a href="../cohen-feature-2020/">Cohen et al. (2020)</a>、<a href="../ban-keskin-2021/">Ban &amp; Keskin (2021)</a>、<a href="../javanmard-nazerzadeh/">Javanmard &amp; Nazerzadeh (2019)</a> を挙げている（2 節）。</li>
+      <li><strong>限界と今後の課題</strong>：著者らはより強い局所差分プライバシーへの拡張と、在庫管理や品揃えの最適化へのプライバシーの導入を今後の課題に挙げる（10 節）。（解説者の注）同じリストの <a href="../zhao-ldp-2026/">Zhao et al. (2026)</a> は、本論文を GLM の需要での中央型の差分プライバシーの動的価格の先行研究に挙げ、局所差分プライバシーのもとでの特徴量つき動的価格を扱っている。また数値実験のパラメータ（\(\rho = 10\)、\(\gamma = 1\)、\(D_\infty = \lceil d\log_2 T\rceil\)）は定理の設定値と違い、実験は \(d \le 3\) に限られている。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <p class="src">このページの数式と数値は arXiv 2009.12920v2（2021 年 7 月 25 日）の本文にもとづく。補足の証明は arXiv の LaTeX ソースに含まれるもの（コンパイル済みの PDF には出ない）を読んだ。論文が Management Science の 68 巻 7 号（2022 年 7 月）に掲載されたことを Crossref で確認したが、掲載版の本文とは照合していない。論文の図は転載していない。</p>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@article{chen2022privacy,
+  title   = {Privacy-Preserving Dynamic Personalized Pricing with Demand Learning},
+  author  = {Chen, Xi and Simchi-Levi, David and Wang, Yining},
+  journal = {Management Science},
+  volume  = {68},
+  number  = {7},
+  pages   = {4878--4898},
+  year    = {2022},
+  doi     = {10.1287/mnsc.2021.4129}
+}</pre>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+if (window.renderMathInElement) renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- shared SVG helper ----------
+var NS = 'http://www.w3.org/2000/svg';
+function mk(tag, attrs, parent, text) {
+  var e = document.createElementNS(NS, tag);
+  for (var k in attrs) e.setAttribute(k, attrs[k]);
+  if (text != null) e.textContent = text;
+  if (parent) parent.appendChild(e);
+  return e;
+}
+var COL = { a: '#C2410C', b: '#1D4ED8', gray: '#9AA4B2', ink: '#16202E', muted: '#5B6676', hair: '#D9DEE6' };
+
+// ---------- 図3: noise std of PrivateMLE vs number of calls D (Algorithm 1 step 3, Algorithm 3) ----------
+(function () {
+  var svg = document.getElementById('lab-svg');
+  var iT = document.getElementById('i-T'), id = document.getElementById('i-d'), ie = document.getElementById('i-e');
+  var X0 = 70, X1 = 500, Y0 = 260, Y1 = 30;
+  var SUP = { '-': '⁻', '0': '⁰', '1': '¹', '2': '²', '3': '³', '4': '⁴', '5': '⁵', '6': '⁶', '7': '⁷', '8': '⁸', '9': '⁹', '.': '.' };
+  function pow10(v) { var s = String(v); return Number.isInteger(v) ? '10' + s.split('').map(function (c) { return SUP[c]; }).join('') : null; }
+  // per-call privacy parameters and noise std (B1 = 1)
+  function eps1(D, e2, T) { var d2 = 1 / (T * T) / (2 * D); return e2 / (2 * Math.sqrt(2 * D * Math.log(1 / d2))); }
+  function nu(D, e2, T) {
+    var d2 = 1 / (T * T) / (2 * D), ep = e2 / (2 * Math.sqrt(2 * D * Math.log(1 / d2)));
+    return Math.sqrt(8 * Math.log(2 / d2) + 4 * ep) / ep;
+  }
+  mk('line', { x1: X0, y1: Y0, x2: X1, y2: Y0, stroke: COL.ink, 'stroke-width': 1.4 }, svg);
+  mk('line', { x1: X0, y1: Y0, x2: X0, y2: Y1, stroke: COL.ink, 'stroke-width': 1.4 }, svg);
+  mk('text', { x: X1, y: Y0 + 44, 'font-size': 13.5, fill: COL.muted, 'text-anchor': 'end' }, svg, '推定の回数 D（対数目盛り）');
+  mk('text', { x: X0 + 6, y: Y1 - 12, 'font-size': 13.5, fill: COL.muted }, svg, '雑音の標準偏差 ν（相対値、対数目盛り）');
+  var grid = mk('g', {}, svg);
+  var path = mk('path', { fill: 'none', stroke: COL.ink, 'stroke-width': 2.4 }, svg);
+  var dB = mk('circle', { r: 7, fill: COL.b }, svg), lB = mk('text', { 'font-size': 14, 'font-weight': 700, fill: COL.b }, svg);
+  var dA = mk('circle', { r: 7, fill: COL.a }, svg), lA = mk('text', { 'font-size': 14, 'font-weight': 700, fill: COL.a, 'text-anchor': 'end' }, svg);
+  function draw() {
+    var lt = +iT.value, T = Math.pow(10, lt), d = +id.value, e2 = +ie.value;
+    var Dinf = Math.ceil(d * Math.log(T) / Math.log(1.5));
+    var yLo = Math.log10(nu(1, e2, T)), yHi = Math.log10(nu(T, e2, T));
+    var ylo = Math.floor(yLo), yhi = Math.ceil(yHi);
+    function px(D) { return X0 + Math.log10(D) / lt * (X1 - X0); }
+    function py(v) { return Y0 - (Math.log10(v) - ylo) / (yhi - ylo) * (Y0 - Y1); }
+    while (grid.firstChild) grid.removeChild(grid.firstChild);
+    for (var k = 0; k <= Math.floor(lt); k++) {
+      mk('text', { x: px(Math.pow(10, k)), y: Y0 + 20, 'font-size': 12.5, fill: COL.muted, 'text-anchor': 'middle' }, grid, pow10(k));
+    }
+    for (var j = ylo; j <= yhi; j++) {
+      mk('line', { x1: X0, x2: X1, y1: py(Math.pow(10, j)), y2: py(Math.pow(10, j)), stroke: '#EEF0F3' }, grid);
+      mk('text', { x: X0 - 8, y: py(Math.pow(10, j)) + 4, 'font-size': 12.5, fill: COL.muted, 'text-anchor': 'end' }, grid, pow10(j));
+    }
+    var dd = '';
+    for (var i = 0; i <= 160; i++) { var D = Math.pow(10, i / 160 * lt); dd += (i ? 'L' : 'M') + px(D).toFixed(1) + ' ' + py(nu(D, e2, T)).toFixed(1); }
+    path.setAttribute('d', dd);
+    var bx = px(Dinf), by = py(nu(Dinf, e2, T)), ax = px(T), ay = py(nu(T, e2, T));
+    dB.setAttribute('cx', bx); dB.setAttribute('cy', by);
+    lB.setAttribute('x', bx + 10); lB.setAttribute('y', by + 22); lB.textContent = 'D∞ = ' + Dinf;
+    dA.setAttribute('cx', ax); dA.setAttribute('cy', ay);
+    lA.setAttribute('x', ax - 12); lA.setAttribute('y', ay + 4); lA.textContent = '毎回推定（D = T）';
+    document.getElementById('o-T').textContent = pow10(lt) || ('≈ ' + Math.round(T).toLocaleString('en-US'));
+    document.getElementById('o-d').textContent = d;
+    document.getElementById('o-e').textContent = e2.toFixed(1);
+    document.getElementById('k-D').textContent = Dinf.toLocaleString('en-US');
+    document.getElementById('k-e1').textContent = eps1(Dinf, e2, T).toPrecision(2);
+    document.getElementById('k-eT').textContent = eps1(T, e2, T).toPrecision(2);
+    document.getElementById('k-r').textContent = '×' + Math.round(nu(T, e2, T) / nu(Dinf, e2, T)).toLocaleString('en-US');
+  }
+  [iT, id, ie].forEach(function (n) { n.addEventListener('input', draw); });
+  draw();
+})();
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

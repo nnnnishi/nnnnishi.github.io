@@ -1,0 +1,522 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>予約型サービスの選択モデルと価格づけ（論文解説）</title>
+<meta name="description" content="Choice Modeling and Pricing for Scheduled Services（A. N. Elmachtoub, K. Goutam, R. Lederman, KDD 2026）の非公式の解説。配送日や時間帯のように予約の時刻が違う選択肢の価格を、市場セグメンテーション木（MST）と局所参照価格つきの多項ロジット（MNL）で需要を推定し、最低価格とマークアップの2つのパラメータの方策で決める。Amazon のある事業の6週間の A/B テストで目的の指標が 19% 改善したことをまとめる。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE — Japanese-only unofficial explainer (data-driven pricing survey)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Section: kicker label -> one-sentence claim (h2) -> short prose -> one figure.
+   Colour : two semantic accents only, used consistently in text, maths, figures and the teaser.
+            --a  (orange) = the legacy system: one decision tree per discretized price, erratic
+                            non-monotone conversion curves, each lead time priced separately
+            --b  (blue)   = the new framework: MST segments, local reference-price MNL, the
+                            two-parameter (minimum price / markup) policy, the second-level MNL
+   Lang   : Japanese only (unofficial explainer of someone else's paper). data-lang="ja" is fixed;
+            it stays only because ../../../assets/teaser-engine.js reads it.
+   Figures: the paper is CC BY 4.0 (arXiv licence and the notice on PDF p.1), so four of its figures
+            are reused with attribution. Other figures are schematics (模式図) or computed by the
+            explainer from formulas in the paper.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(1.85rem, 4.3vw, 2.95rem); font-weight: 650; line-height: 1.12; letter-spacing: -0.022em; max-width: 26ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.2rem; line-height: 1.65; max-width: 40rem; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-ja); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.25rem/1.25 var(--font-ja); }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-ja); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 24em; }
+h2, .lead, .subtitle, .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.55rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+
+/* ---------- self-drawn inline SVG ---------- */
+svg.fig { display: block; width: 100%; max-width: 58rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+
+/* ---------- interactive figure ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: minmax(15rem, 19rem) 1fr; gap: 1.6rem; background: var(--paper); }
+.ctrl { display: flex; flex-direction: column; gap: 1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl select { font: 500 0.9rem var(--font-ja); padding: 0.4rem 0.55rem; border: 1px solid var(--hair); border-radius: 8px; background: #fff; color: var(--ink); }
+.kv { display: grid; grid-template-columns: 1fr auto; gap: 0.36rem 0.8rem; font-size: 0.88rem; padding-top: 0.3rem; border-top: 1px solid var(--hair); }
+.kv span { color: var(--muted); }
+.kv output { font: 600 0.9rem var(--font-mono); color: var(--ink); text-align: right; }
+.kv output.B { color: var(--b); }
+.kv output.A { color: var(--a); }
+.lab svg { width: 100%; height: auto; display: block; }
+.note { font-size: 0.86rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- tables ---------- */
+.tblwrap { max-width: var(--wide); overflow-x: auto; }
+table.tbl { border-collapse: collapse; font-size: 0.88rem; width: 100%; max-width: var(--wide); }
+table.tbl th, table.tbl td { padding: 0.45rem 0.5rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; white-space: nowrap; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl td.A, table.tbl th.A { color: var(--a); font-weight: 600; }
+table.tbl td.B, table.tbl th.B { color: var(--b); font-weight: 600; }
+table.tbl tr.hl td { background: #F8FAFF; font-weight: 600; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; font-family: var(--font-ja); }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .lab { grid-template-columns: 1fr; padding: 1rem; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+table.tbl.left th, table.tbl.left td { text-align: left; }
+table.tbl.left td { white-space: normal; }
+@media (min-width: 761px) { .lab { grid-template-columns: minmax(14rem, 17rem) 1fr; } }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; max-width: var(--wide); }
+.pair img { padding: 0.4rem; }
+figure.narrow img { max-width: 44rem; }
+figure.small img { max-width: 30rem; }
+.lab .prices { display: grid; grid-template-columns: repeat(7, 1fr); gap: 0.25rem; }
+.lab .prices label { font-size: 0.78rem; font-weight: 600; align-items: center; gap: 0.2rem; }
+.lab .prices input[type=range] { writing-mode: vertical-lr; direction: rtl; width: 1.4rem; height: 7.5rem; accent-color: var(--b); }
+.lab .prices output { font: 600 0.82rem var(--font-mono); }
+@media (max-width: 760px) { .pair { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← データ駆動の価格最適化 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">KDD 2026 · Applied Data Science · arXiv:2512.22271</div>
+  <h1>Choice Modeling and Pricing for Scheduled Services</h1>
+  <p class="subtitle">予約型サービスの選択モデルと価格づけ</p>
+
+  <ul class="authors">
+    <li><b>Adam N. Elmachtoub</b><span>Columbia University and Amazon</span></li>
+    <li><b>Kumar Goutam</b><span>Amazon</span></li>
+    <li><b>Roger Lederman</b><span>Amazon</span></li>
+  </ul>
+
+  <p class="lead">配送日や訪問の時間帯のように予約の時刻が違う選択肢は、費用も需要も違うので、それぞれに価格が要る。Amazon のある事業の従来の仕組みは、<span class="A">価格を離散化して価格ごとに決定木で予約率を予測し、日ごとに別々に価格を選んでいた</span>。本論文は<span class="B">市場セグメンテーション木（MST）で市場を分け、各セグメントで局所参照価格つきの多項ロジット（MNL）を推定し、最低価格とマークアップの2つのパラメータで全選択肢の価格を同時に決める</span>仕組みを作った。6週間の A/B テストで、最適化の目的にした指標が 19% 改善した。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://doi.org/10.1145/3770854.3783932">論文（ACM DL）</a>
+    <a class="btn" href="https://arxiv.org/abs/2512.22271">arXiv</a>
+    <a class="btn" href="https://arxiv.org/pdf/2512.22271">PDF</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。価格ごとに別の決定木で予約率を予測していた従来の仕組みと、その不規則な需要曲線、MST で分けた各セグメントで局所参照価格つき MNL を当てる仕組みと論文の7日の数値例、最低価格と費用プラスマークアップの大きいほうを価格にする方策、予測の当てはまりと A/B テストの結果、まとめとタイトルの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">目的の指標が 19% 改善</span><span class="d">2023 年の 6 週間の A/B テスト（新しい仕組み 25%、従来 75%）。売上、利益、予約の予測の改善は両側 t 検定ですべて p ≤ 0.01。2023 年第4四半期からこの事業で本番運用している。</span></li>
+    <li><span class="k">負の対数尤度が 5.9% 減</span><span class="d">日ごとの過去の平均予約率だけを使う素朴な基準と比べた値（Table 1）。従来の仕組みは 2.8% 減、市場の分割も参照価格も使わない MNL は 3.9% 減だった。</span></li>
+    <li><span class="k">価格のばらつき 30% 減、応答 40% 速く</span><span class="d">平均の予約費用も 5% 下がった。2段目の時間帯への拡張は別の A/B テストで 4〜10% 程度の改善だった。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>配送日や時間帯のように予約の時刻が違う選択肢は、費用も需要も違うので別々の価格が要る</h2>
+    <p>食料品の配送、技術者の訪問、修理工場への車の持ち込みなどでは、顧客が日（リードタイム）や時間帯を選ぶ。顧客は要件を入力すると、いくつかの選択肢とその価格を同時に見て、価格が気に入れば1つを予約する（論文はこれを conversion と呼ぶ）。価格は入力のすぐあとに出す必要があるので、応答の速さが重要になる。選択肢には2段目があることが多く、論文では1段目を日、2段目をその日の中の時間帯とする（1.1 節）。</p>
+    <p>論文の目標は (i) 選択肢ごとの予約確率を正確に予測し、(ii) 事業の目的を最大にする価格を選び、(iii) 2段目・3段目の選択肢の価格づけのような新しい機能にも対応できる仕組みを作ることである。KDD の Applied Data Science トラックの論文で、Amazon での導入の方法と結果を報告している。定理や証明はない。</p>
+  </section>
+
+  <section id="legacy">
+    <div class="kicker">従来の仕組み</div>
+    <h2>従来の仕組みは価格ごとに別の決定木で予約率を予測していたので、需要曲線が単調にならず、日の間の乗り換えも扱えなかった</h2>
+    <p>従来の仕組みは価格を離散化し、価格ごとに決定木を当ててその価格での予約確率を予測し、選択肢ごとに目的を最大にする価格を選んでいた。決定木は探索と活用を両立させるためにブートストラップしたデータで学習していた（Elmachtoub et al., 2017）。論文はこの仕組みの限界を3つ挙げる（1.2 節）。</p>
+    <ul class="def">
+      <li><span class="A">データを分けて使う</span>：価格ごとにデータとモデルが分かれるので、データの少ない価格では予約率の曲線が不規則で単調でない形になり、最適でない価格を選ぶことがある（論文の Figure 1(a)）。</li>
+      <li><span class="A">日の間の代替がない</span>：日ごとに別々に価格を最適化しており、価格しだいで顧客が別の日に乗り換えることを表していない。論文の Figure 1(b) のように顧客には好みの日があるので、乗り換えるなら前後の日だろうと論文は考える。代替を入れようとしても、複数の離散的な価格を同時に最適化する組合せ問題は解けない規模になる。</li>
+      <li><span class="A">新しい選択肢を足しにくい</span>：集荷・配送の時間帯や時間帯の長さで価格を変えるといった2段目の選択肢は、学習も計算も難しくする。</li>
+    </ul>
+    <figure>
+      <div class="pair">
+        <img src="assets/fig1a_legacy_quote.png" alt="従来のモデルによる1件の見積もり。横軸は正規化した価格、青線は予約確率、緑線は期待目的値で、どちらも価格に対して上下に振れる。赤い点線が2本ある。縦軸の目盛りは隠されている。">
+        <img src="assets/fig1b_leadtime_dist.png" alt="予約した顧客が選んだ日（1〜14）の度数の棒グラフ。2日目が最も多く、日が先になるほど減る。橙はキャンセルされた件数で、赤線のキャンセル率は日が先になるほど上がる。縦軸の目盛りは隠されている。">
+      </div>
+      <figcaption>図1　左：従来のモデルによる1件の見積もりの予約確率（青）と期待目的値（緑）。14日の平均で、価格は正規化してある。最終価格は 2.0 で、顧客は予約しなかった。赤い点線は価格の上下限。右：ある期間に予約した顧客が選んだ日の分布（青が予約、橙がキャンセル）とキャンセル率（赤線）。どちらも縦軸は秘匿のため隠されている（論文の Figure 1(a)(b)、CC BY 4.0）。</figcaption>
+    </figure>
+  </section>
+
+  <section id="formulation">
+    <div class="kicker">問題設定</div>
+    <h2>期待利益は選択確率、期待費用との差、キャンセルしない確率の積の和に分かれ、選択モデルが鍵になる</h2>
+    <p>見積もりの依頼と顧客の特徴量を \(\mathbf X \in \mathbb R^d\)（事業固有の情報、曜日、Amazon のネットワークの状況、繁忙期など）、\(L\) 個の日の選択肢の費用を確率変数 \(\mathbf C \in \mathbb R^L\)、価格を決定変数 \(\mathbf p \in \mathbb R^L\) とする。顧客が選ぶ日を \(Y(\mathbf p) \in \{0, \dots, L\}\)（0 はどれも選ばない）、予約後のキャンセルを \(Z \in \{0, 1\}\) とする。実際の目的は売上・費用・予約の期待値の凸結合で、公開されていないので、論文は期待利益の最大化を例に書く（2 節）。</p>
+    <div class="eq">\[ \max_{\mathbf p \ge 0}\ \mathbb E\Big[\sum_{i=1}^L (p_i - C_i)\,\mathbb I(Y(\mathbf p) = i)\,(1 - Z) \,\Big|\, \mathbf X = \mathbf x\Big] \]</div>
+    <p>\(\mathbf X\) のもとで \(\mathbf C\) が \(Y(\mathbf p)\) とも \(Z\) とも独立だと仮定すると、全期待値の法則から次の形に書き直せる（式 (2)）。</p>
+    <div class="eq">\[ \max_{\mathbf p \ge 0}\ \sum_{i=1}^L \textcolor{#1D4ED8}{\mathbb P(Y(\mathbf p) = i \mid \mathbf x)}\,\big(p_i - \mathbb E[C_i \mid \mathbf x]\big)\,\mathbb P(Z = 0 \mid \mathbf x, Y(\mathbf p) = i) \]</div>
+    <p>必要なのは、期待費用、キャンセル率、選択確率の3つの予測である。費用は既存の予測モデルを使う前提で論文の対象外とし、キャンセル率は通常の分類問題として扱う。鍵は<span class="B">選択確率 \(\mathbb P(Y(\mathbf p) = i \mid \mathbf x)\) のモデル</span>である。費用を除けば売上の最大化、価格と費用の差を除けば予約の最大化になり、論文はそれらの凸結合にも同じ方法が使えるとする。選択とキャンセルを省いて書くと、一般の目的は次の形で、\(\alpha = 1\) が重みつきの予約、\(\alpha = 0.5\) が売上、\(\alpha = 0\) が利益の最大化にあたる。</p>
+    <div class="eq">\[ \max_{\mathbf p \ge 0}\ (1 - \alpha)\,\mathbb E\Big[\sum_{i=1}^L (p_i - C_i)\Big] + \alpha\,\mathbb E\Big[\sum_{i=1}^L C_i\Big], \qquad 0 \le \alpha \le 1 \]</div>
+  </section>
+
+  <section id="choice">
+    <div class="kicker">需要モデル：MST と参照価格つき MNL</div>
+    <h2>市場セグメンテーション木で市場を分け、各セグメントでは近くの日の最低価格を参照価格にした MNL を当てる</h2>
+    <p>MST は二分の決定木で、各葉に選択モデルを当て、分割の基準を葉の選択モデルの当てはまりで決める（Aouad et al., 2023）。予約の反応にもとづく教師ありの市場の分け方で、各葉が1つの市場セグメントになる。特徴量の非線形な効果を木で捉えながら、各セグメントの中では価格づけに使えるパラメトリックなモデルを保てる。市場全体を1つの豊かな文脈つき MNL で表すこともできるが、推定するパラメータが多くなりすぎる、と論文は述べる（3.1 節・3.2 節）。MST は定期的にオフラインで学習し直し、そのとき直近数か月のデータを部分抽出して探索を促す。</p>
+    <figure class="narrow">
+      <img src="assets/fig2_mst.png" alt="MST の例。根で Inbound? を分け、True の側を Miles >= 110 で、さらに Weekday? で分ける。False の側は Weekday? で分ける。5つの葉にそれぞれ P_1 から P_5 の選択確率 P_l(Y(p)=i) がある。">
+      <figcaption>図2　MST の例。分割には離散と連続の特徴量を使い、5つのセグメントがそれぞれ固有の MNL の選択確率 \(P_l(Y(\mathbf p) = i)\) を持つ（論文の Figure 2、CC BY 4.0）。</figcaption>
+    </figure>
+    <p>各セグメントでは<span class="B">局所参照価格</span> \(r_i\) を次のように決める。日 \(i\) が平日なら、その日を中心とする平日3日（最初と最後の平日では2日）の最低価格、週末なら週末の日の最低価格である。論文の Figure 3(a) は、顧客が希望の日の前後にある程度の幅を持ち、その中で安い価格を選ぶ傾向を示しており、これが局所参照価格を使う理由である（3.2 節）。日 \(i\) が選ばれる確率は次の式で表す。</p>
+    <div class="eq">\[ \mathbb P(Y(\mathbf p) = i) = \frac{\exp\big(\alpha_1 i + \alpha_2 i^2 + \alpha_3 \sqrt i - \beta_i p_i - \textcolor{#1D4ED8}{\gamma_i (p_i - r_i)}\big)}{1 + \sum_{j=1}^L \exp\big(\alpha_1 j + \alpha_2 j^2 + \alpha_3 \sqrt j - \beta_j p_j - \gamma_j (p_j - r_j)\big)} \]</div>
+    <p>\(\alpha_1, \alpha_2, \alpha_3\) は日による好み（論文の Figure 1(b) の形）、\(\beta_i\) は日 \(i\) の価格感応度、\(\gamma_i\) は参照価格より高く払うことへの感応度である。\(r_i\) は日 \(i\) 自身を含む範囲の最低価格なので \(p_i - r_i \ge 0\) となり、近くの日より高い分だけ選ばれにくくなる。日 \(i\) の価格が隣の \(i+1\)（どちらも平日、またはどちらも週末）より安いとき、\(i\) の価格を上げると、参照価格の効果を通じて \(i+1\) が選ばれる確率がさらに上がる。ある日の価格を変えたとき、影響は近い日に最も強く出る。</p>
+    <p>パラメータは過去の価格、参照価格、選択から最尤推定する。参照価格の定義を \(\mathbf X\) に依存させたり、係数に平日・週末や日のまとまりごとの構造を持たせたりしてもよい。5 節の実装では、2週間先まで選べる事業で 14 日を「最初の平日3日、次の平日3日、残りの平日4日、週末4日」の4つにまとめ、パラメータの数を減らして過学習を防いでいる。</p>
+    <p>次の図は論文の数値例（3.2 節）を動かせるようにしたものである。日曜から土曜の7日で、価格を 10, 11, 9, 12, 12, 10, 8 ドル、\(\alpha_1 = \alpha_2 = \alpha_3 = 0\)、\(\beta_i = 0.10\)、\(\gamma_i = 0.05\) とすると、参照価格は 8, 9, 9, 9, 10, 10, 8 で、どれも選ばない確率は 0.295、各日の確率は 0.098, 0.089, 0.120, 0.076, 0.080, 0.109, 0.133 になる。水曜と木曜は同じ 12 ドルだが、木曜のほうが参照価格が高いので選ばれやすい。火曜は水曜と参照価格が同じで価格が低いので、水曜より選ばれやすい。</p>
+    <div class="lab" id="lab">
+      <div class="ctrl">
+        <div class="prices" id="lab-prices"></div>
+        <label><span class="row"><span>参照価格の感応度 \(\gamma\)</span><output id="lab-g-out">0.05</output></span>
+          <input type="range" id="lab-g" min="0" max="0.30" step="0.01" value="0.05"></label>
+        <div class="kv">
+          <span>どれも選ばない確率</span><output id="lab-p0">0.295</output>
+          <span>期待売上（価格×確率の和）</span><output id="lab-rev" class="B">–</output>
+        </div>
+        <button type="button" class="tb" id="lab-reset">論文の数値例に戻す</button>
+        <p class="note">\(\beta = 0.10\)、\(\alpha = 0\) は固定。初期値は論文の数値例で、確率は論文の値と一致する（解説者が式から計算）。</p>
+      </div>
+      <svg id="lab-svg" viewBox="0 0 560 300" role="img" aria-label="7日の価格（青の点）と参照価格（灰色の横線）、各日と選ばない場合の選択確率の棒グラフ。スライダーで価格を変えると更新される。"></svg>
+    </div>
+    <p class="src">図3　局所参照価格つき MNL の数値例（論文 3.2 節の式と数値から解説者が作成）。上段の点が価格、灰色の横線が参照価格で、点が横線より上にある日は参照価格の効果で選ばれにくくなる。下段の棒が選択確率で、左端の灰色が「どれも選ばない」。</p>
+  </section>
+
+  <section id="pricing">
+    <div class="kicker">価格最適化</div>
+    <h2>各日の価格は「最低価格」と「費用＋マークアップ」の大きいほうとし、探すのは2つのパラメータだけにする</h2>
+    <p>Wang (2018) は、参照価格が全選択肢の最低価格 \(r_i = \min_j p_j\) で、価格感応度 \(\beta_i\) がすべて等しい MNL では、最適な価格が最低価格と最適なマークアップの2つのパラメータで決まり、各選択肢の価格は「最低価格」と「費用＋マークアップ」の大きいほうになることを示した。本論文のモデルは参照価格が局所的で、感応度も日ごとに違い、ほかにも複雑な要素があるので、この形が最適とは限らない。それでも妥当で直感的なヒューリスティックとして使う（4 節）。</p>
+    <div class="eq">\[ p_i = \max\Big\{\textcolor{#1D4ED8}{m_1},\ c_i + \frac{1}{\beta_i + \gamma_i} + \textcolor{#1D4ED8}{m_2}\Big\} \]</div>
+    <p>\(m_1\) は最低価格、\(m_2\) はマークアップ、\(c_i\) は日 \(i\) の期待費用である。論文が挙げる利点は4つある。単純なので最適化が速く、応答を遅くしない。価格が費用に連動するので、顧客に費用の低い選択肢を使うよう促せる。費用の推定の小さな差が参照価格の効果に表れ、顧客は少し安い選択肢へ移り、予約率は上がる。最低価格があるので、1つの費用だけが極端に低くても大きな価格差は生じない。従来と同じ価格の上下限もかけ、最低限の利幅を確保しつつ、市場の相場から離れすぎた価格を出さないようにする。</p>
+    <figure class="small">
+      <img src="assets/fig3b_cost_price.png" alt="横軸が日（1〜14）、縦軸が正規化した比率で目盛りは隠されている。青線の平均価格と橙線の平均費用がほぼ平行に動き、どちらも1日目が高く2日目で下がる。">
+      <figcaption>図4　従来の仕組みでの日ごとの平均費用（橙）と平均価格（青）。価格は費用に沿って動いており、論文はマークアップ型の方策が自然で、従来の仕組みとも合うとする（論文の Figure 3(b)、CC BY 4.0）。</figcaption>
+    </figure>
+  </section>
+
+  <section id="results">
+    <div class="kicker">A/B テストの結果</div>
+    <h2>6週間の A/B テストで目的の指標が 19% 上がり、予約の予測の当てはまりも従来より良かった</h2>
+    <p>実装では、参照価格に選択肢の暦の日付が正確に要るが、タイムゾーンの不整合で当初はモデルの当てはまりが悪く、想定外の価格が出た。そこでデータを正確に集める仕組みを作り直した。公開されている MST のパッケージは葉のモデルが単純だったので、提示する選択肢の集合が毎回同じではない（空きのない日がある）場合にも葉で選択モデルを推定できるように改造した。木の深さ（3〜5）、葉の最小標本数（100〜400）、学習に使う期間（6〜12 週）は、過去データとシミュレータで繰り返し試して決めた。日々のデータはあまり変わらないので、推定の前にデータを部分抽出し、たまたま悪いモデルに固定されることを防ぎ、価格の探索も残す（5.1 節）。論文はこの部分抽出をトンプソン抽出に近い考え方だと説明している（3.1 節）。</p>
+    <p>A/B テストは 2023 年に6週間行った。自動の見積もり依頼を依頼の単位で無作為に分け、25% を新しい仕組み、75% を従来の仕組みに送った。新しいモデルは毎日、直近数週間のデータから約 50% を部分抽出して推定し直した。ある日の MST では、1つ目のセグメントが距離の長い依頼で、2つ目と3つ目は距離が中程度と短い依頼を地域の特徴量でさらに分けたものだった。早い日ほど価格感応度が低く、局所参照価格の効果は統計的に有意だった（5.2 節）。</p>
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead><tr><th>モデル</th><th>NLL</th><th>変化</th><th>Brier スコア</th><th>変化</th></tr></thead>
+        <tbody>
+          <tr><td>素朴な基準（日ごとの過去の平均予約率）</td><td>24945</td><td>–</td><td>0.4429</td><td>–</td></tr>
+          <tr><td class="A">従来の仕組み</td><td>24248</td><td>−2.8%</td><td>0.4245</td><td>−4.2%</td></tr>
+          <tr><td>Vanilla MNL（分割なし、参照価格なし）</td><td>23971</td><td>−3.9%</td><td>0.4303</td><td>−2.8%</td></tr>
+          <tr class="hl"><td class="B">新しい仕組み（MST＋参照価格つき MNL）</td><td>23461</td><td class="B">−5.9%</td><td>0.4193</td><td class="B">−5.3%</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表1　テストデータでの予測の当てはまり（論文の Table 1）。NLL は負の対数尤度、Brier スコアは二乗誤差に近い指標で、どちらも小さいほど良い。変化は素朴な基準からの相対的な変化。</p>
+    <p>従来の仕組みに比べて、NLL は 3% 以上、Brier スコアは 1% 以上改善した。分割も参照価格も使わない MNL は、NLL では従来の仕組みより良いが、Brier スコアでは劣る。従来の仕組みには、価格と需要の関係が単調でない、不安定、代替を表さないといった問題もあるので、事業の指標でも比べる必要がある、と論文は述べる。</p>
+    <div class="tblwrap">
+      <table class="tbl left">
+        <thead><tr><th>事業の指標（従来の仕組みとの比較）</th><th>結果</th></tr></thead>
+        <tbody>
+          <tr class="hl"><td>最適化の目的にした指標（式は非公開）</td><td class="B">19% 改善（統計的に有意）</td></tr>
+          <tr><td>売上、利益、予約の予測</td><td>改善し、両側 t 検定ですべて p ≤ 0.01</td></tr>
+          <tr><td>価格のばらつき</td><td>30% 減</td></tr>
+          <tr><td>見積もりの応答時間</td><td>40% 速い</td></tr>
+          <tr><td>予測の精度</td><td>5% 改善</td></tr>
+          <tr><td>平均の予約費用</td><td>5% 減</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表2　A/B テストでの事業の指標（論文 5.3 節の本文から整理）。価格の上下限は従来と同じにして比べた。各指標の定義と、19% がどの量の何の比かは論文に書かれていない。</p>
+    <p>テストが終わってまもなく、新しい仕組みを全トラフィックに広げた。論文の要約によれば、この事業では 2023 年第4四半期からこの仕組みが本番で動いている。</p>
+  </section>
+
+  <section id="second-level">
+    <div class="kicker">拡張：2段目の時間帯</div>
+    <h2>時間帯の2段目は、日と時間帯の組をすべて選択肢にせず、日を選んだあとに使う別の MNL として付け足す</h2>
+    <p>ある事業は日に加えて時間帯も選べるサービスを始めた。1ページ目で顧客は日を選び、そこに出る価格はその日の時間帯の中で最も安い価格である。2ページ目で時間帯を選ぶ。モデルでは 24 時間を、2時間ずつ 12、3時間ずつ 8、4時間ずつ 6、6時間ずつ 4 のいずれかに区切り、どれにするかは事業の必要と実際の選択から決める（6 節）。</p>
+    <p>\(L\) 日 × \(M\) 時間帯の \(LM\) 個の価格を見積もりのたびにすぐ出す必要がある。論文の工夫は、\(LM\) 個の選択肢を作って同じ方法を当てるのではなく、\(M\) 個の時間帯の上に別の MNL を学習して基本のモデルに付け足すことである。まず各日の最も低い費用 \(c_i = \min_j c_{ij}\) を使って基本のモデルから日の価格 \(p_i\) と日の選択確率を出す。この価格は2ページ目では変えられない。日 \(i\) をクリックしたあとに時間帯 \(j\) を選ぶ確率は次の式である。</p>
+    <div class="eq">\[ \mathbb P(Y_2(\mathbf p) = j \mid \mathbf x, i \text{ をクリック}) = \frac{e^{V_{ij}}}{1 + \sum_{k=1}^M e^{V_{ik}}}, \qquad V_{ij} = \alpha_j - \beta p_{ij} + \gamma^\top \mathbf x_i + \delta j + \epsilon_{ij} \]</div>
+    <p>\(\beta\) は時間帯に共通の価格感応度、\(\gamma\) は見積もりの特徴量の係数、\(\delta\) は2段目の選択肢の係数、\(\epsilon_{ij}\) は独立なガンベル分布の誤差である。学習データでは、予約した依頼は選んだ日がわかるが、予約しなかった依頼はどの日をクリックしたかがわからない。そこで、基本のモデルが出す日ごとの選択確率を使って、この欠けた特徴量を補完し、部分抽出する。2段目の MNL ではコストで調整した1つのマークアップの方策が最適なので（Talluri &amp; van Ryzin, 2004）、価格の最適化は1ページ目の価格と矛盾しないという制約つきのマークアップの1次元探索になる。</p>
+    <figure>
+      <svg class="fig" id="fig-two" viewBox="0 0 900 330" role="img" aria-label="模式図。上の1ページ目では基本のモデルが日1から日Lまでと選ばない場合の選択確率を出し、各日の価格はその日の最安の時間帯の価格。日iをクリックすると下の2ページ目に進み、2段目の MNL が時間帯1から時間帯Mまでと選ばない場合の確率を出す。時間帯の価格は1次元のマークアップ探索で決める。"></svg>
+      <figcaption>図5　2段目の拡張の模式図（論文 6 節を解説者が図にしたもの）。日の価格は基本のモデルで決めて固定し、時間帯の価格は2段目の MNL と1次元のマークアップ探索で決める。</figcaption>
+    </figure>
+    <p>評価に使う全体の利益は次の式で書ける。最初の比は選ばない選択肢を2段目で一度だけ数えるための補正で、予約しない顧客も含めて全員が2段目に進むと仮定している。この仮定がないと、選ばない確率を精度よく合わせにくい、と論文は述べる。</p>
+    <div class="eq">\[ \sum_{i=1}^L \frac{\mathbb P(Y_1(\mathbf p) = i \mid \mathbf x)}{1 - \mathbb P(Y_1(\mathbf p) = 0 \mid \mathbf x)} \sum_{j=0}^M (p_{ij} - c_{ij})\,\mathbb P(Y_2(\mathbf p) = j \mid \mathbf x, i \text{ をクリック}) \]</div>
+    <p>別の A/B テストの試行では、2段目の時間帯を使う見積もりについて、4〜10% 程度の大きな改善があった。この2段目のモデルも全面的に導入された。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">価格最適化の研究の中での位置づけ</div>
+    <h2>木の葉に構造のある選択モデルを置き、既知の最適な価格の形を近似に使って、予約型サービスの価格を本番で運用した</h2>
+    <ul class="def">
+      <li><strong>解く問題と前提</strong>：見積もりの依頼ごとに、代わりになりうる複数の日（と時間帯）の価格を同時に決める。費用の予測モデルは与えられたものとし、特徴量のもとで費用は選択ともキャンセルとも独立と仮定する。需要は MST の各葉の局所参照価格つき MNL で表し、価格は2つのパラメータの方策で決める。方策の最適性の保証はない。</li>
+      <li><strong>先行研究との違い</strong>：MNL は選択確率が閉じた形で書け、凸な最尤推定で学習でき、最適な価格は全選択肢に共通の一定のマークアップになる（Hopp &amp; Xu, 2005; Wang, 2012）。ノンパラメトリックな選択モデル（Farias et al., 2013; Chen &amp; Mišić, 2022 など）は推定の精度や柔軟さに利点がある。本論文は MST（Aouad et al., 2023）の葉に、Wang (2018) に着想を得た局所参照価格つき MNL を置き、Wang (2018) の2パラメータの方策を、その最適性の条件（全体の最低価格を参照価格にし、感応度が等しい）が成り立たない設定でヒューリスティックとして使う。選択の推定を収益管理に使った例としては、<a href="../airbnb-2018/">Airbnb の価格（Ye et al., 2018）</a>などを挙げている。</li>
+      <li><strong>限界と今後の課題</strong>：論文は今後の課題として、価格の探索に強化学習をより直接に取り入れることと、ネットワーク最適化の道具を価格最適化の流れに入れることを挙げる。（解説者の注）秘匿のため価格は正規化され、図の縦軸は隠されている。最適化した目的の重みは公開されておらず、19% がどの量の改善かは具体的にはわからない。2パラメータの方策が本論文のモデルでどれだけ最適に近いかは示されていない。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@inproceedings{elmachtoub2026choice,
+  title     = {Choice Modeling and Pricing for Scheduled Services},
+  author    = {Elmachtoub, Adam N. and Goutam, Kumar and Lederman, Roger},
+  booktitle = {Proceedings of the 32nd ACM SIGKDD Conference on Knowledge Discovery and Data Mining V.1 (KDD '26)},
+  pages     = {2176--2183},
+  year      = {2026},
+  publisher = {ACM},
+  doi       = {10.1145/3770854.3783932}
+}</pre>
+    </div>
+    <p class="src">ページの式と数値は arXiv 版（2512.22271v1、2025 年 12 月 24 日、CC BY 4.0）の LaTeX 原稿と PDF による。本文の 1〜7 節をすべて読んだ（付録はない）。原稿は KDD '26 の体裁で、掲載版と同じ DOI を記している。会議名、ページ、出版社は Crossref で確認したが、ACM DL の掲載版の本文とは照合していない。図1・2・4 は論文の図（CC BY 4.0）で、図3・5 は解説者が作成した。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+var NS = 'http://www.w3.org/2000/svg';
+function mk(tag, attrs, parent, text) {
+  var e = document.createElementNS(NS, tag);
+  for (var k in attrs) e.setAttribute(k, attrs[k]);
+  if (text != null) e.textContent = text;
+  if (parent) parent.appendChild(e);
+  return e;
+}
+
+// ---------- figure 3: the paper's toy example of the local reference-price MNL (Sec 3.2) ----------
+// Days 1..7 = Sun..Sat. Weekend = {1, 7}; weekday reference = min over the 3-weekday window centred
+// at i (2 days at the first/last weekday); weekend reference = min over the weekend days.
+(function () {
+  var DAYS = ['日', '月', '火', '水', '木', '金', '土'];
+  var P0 = [10, 11, 9, 12, 12, 10, 8], BETA = 0.10;
+  var p = P0.slice(), gam = 0.05;
+  var box = document.getElementById('lab-prices'), sliders = [], outs = [];
+  DAYS.forEach(function (d, i) {
+    var lab = document.createElement('label');
+    var o = document.createElement('output'); o.textContent = p[i];
+    var s = document.createElement('input');
+    s.type = 'range'; s.min = 6; s.max = 14; s.step = 1; s.value = p[i];
+    s.setAttribute('aria-label', d + '曜の価格');
+    s.addEventListener('input', function () { p[i] = +s.value; draw(); });
+    lab.appendChild(o); lab.appendChild(s); lab.appendChild(document.createTextNode(d));
+    box.appendChild(lab); sliders.push(s); outs.push(o);
+  });
+  var g = document.getElementById('lab-g'), gOut = document.getElementById('lab-g-out');
+  g.addEventListener('input', function () { gam = +g.value; draw(); });
+  document.getElementById('lab-reset').addEventListener('click', function () {
+    p = P0.slice(); gam = 0.05; g.value = 0.05; sliders.forEach(function (s, i) { s.value = p[i]; }); draw();
+  });
+  function refs(p) {
+    var r = [];
+    for (var i = 0; i < 7; i++) {
+      if (i === 0 || i === 6) r.push(Math.min(p[0], p[6]));
+      else r.push(Math.min.apply(null, [i - 1, i, i + 1].filter(function (j) { return j >= 1 && j <= 5; }).map(function (j) { return p[j]; })));
+    }
+    return r;
+  }
+  var svg = document.getElementById('lab-svg');
+  var X0 = 70, W = 60, TOPY0 = 120, TOPY1 = 24, PMIN = 5, PMAX = 15, BY0 = 270, BY1 = 150, PRMAX = 0.4;
+  function xc(k) { return X0 + k * W + W / 2; }
+  function ty(v) { return TOPY0 - (v - PMIN) / (PMAX - PMIN) * (TOPY0 - TOPY1); }
+  function by(v) { return BY0 - v / PRMAX * (BY0 - BY1); }
+  mk('text', { x: 8, y: 20, 'font-size': 13, fill: '#5B6676' }, svg, '価格');
+  mk('text', { x: 8, y: BY1 - 6, 'font-size': 13, fill: '#5B6676' }, svg, '選択確率');
+  [6, 10, 14].forEach(function (v) {
+    mk('line', { x1: X0 - 4, y1: ty(v), x2: X0 + 8 * W, y2: ty(v), stroke: '#EEF0F3' }, svg);
+    mk('text', { x: X0 - 8, y: ty(v) + 4, 'font-size': 12, fill: '#5B6676', 'text-anchor': 'end' }, svg, '$' + v);
+  });
+  [0, 0.1, 0.2, 0.3].forEach(function (v) {
+    mk('line', { x1: X0 - 4, y1: by(v), x2: X0 + 8 * W, y2: by(v), stroke: v ? '#EEF0F3' : '#16202E' }, svg);
+    mk('text', { x: X0 - 8, y: by(v) + 4, 'font-size': 12, fill: '#5B6676', 'text-anchor': 'end' }, svg, v.toFixed(1));
+  });
+  var lbl = ['なし'].concat(DAYS);
+  var bars = [], vals = [], refL = [], dots = [];
+  for (var k = 0; k < 8; k++) {
+    bars.push(mk('rect', { x: xc(k) - 18, width: 36, y: BY0, height: 0, fill: k ? '#1D4ED8' : '#CBD2DC' }, svg));
+    vals.push(mk('text', { x: xc(k), y: BY0, 'font-size': 12, 'font-weight': 600, fill: '#16202E', 'text-anchor': 'middle' }, svg, ''));
+    mk('text', { x: xc(k), y: BY0 + 18, 'font-size': 13, fill: '#16202E', 'text-anchor': 'middle' }, svg, lbl[k]);
+    if (k) {
+      refL.push(mk('line', { x1: xc(k) - 20, x2: xc(k) + 20, y1: 0, y2: 0, stroke: '#8A94A6', 'stroke-width': 3 }, svg));
+      dots.push(mk('circle', { cx: xc(k), cy: 0, r: 6, fill: '#1D4ED8' }, svg));
+    }
+  }
+  function draw() {
+    var r = refs(p), u = [], s = 1;
+    for (var i = 0; i < 7; i++) { u.push(Math.exp(-BETA * p[i] - gam * (p[i] - r[i]))); s += u[i]; }
+    var pr = [1 / s].concat(u.map(function (x) { return x / s; }));
+    var rev = 0;
+    for (var k = 0; k < 8; k++) {
+      var h = BY0 - by(pr[k]);
+      bars[k].setAttribute('y', (BY0 - h).toFixed(1)); bars[k].setAttribute('height', h.toFixed(1));
+      vals[k].setAttribute('y', (BY0 - h - 5).toFixed(1)); vals[k].textContent = pr[k].toFixed(3);
+      if (k) {
+        rev += p[k - 1] * pr[k];
+        refL[k - 1].setAttribute('y1', ty(r[k - 1]).toFixed(1)); refL[k - 1].setAttribute('y2', ty(r[k - 1]).toFixed(1));
+        dots[k - 1].setAttribute('cy', ty(p[k - 1]).toFixed(1));
+        outs[k - 1].textContent = p[k - 1];
+      }
+    }
+    gOut.textContent = gam.toFixed(2);
+    document.getElementById('lab-p0').textContent = pr[0].toFixed(3);
+    document.getElementById('lab-rev').textContent = '$' + rev.toFixed(2);
+  }
+  draw();
+})();
+
+// ---------- figure 5: second-level extension, schematic ----------
+(function () {
+  var svg = document.getElementById('fig-two');
+  var defs = mk('defs', {}, svg), m = mk('marker', { id: 'arr2', viewBox: '0 0 10 10', refX: 8, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse' }, defs);
+  mk('path', { d: 'M0,0 L10,5 L0,10 z', fill: '#1D4ED8' }, m);
+  function box(x, y, w, h, fill, stroke) { return mk('rect', { x: x, y: y, width: w, height: h, rx: 10, fill: fill, stroke: stroke, 'stroke-width': 1.6 }, svg); }
+  function row(y0, title, names, hi, sub, col) {
+    mk('text', { x: 30, y: y0 - 12, 'font-size': 15, 'font-weight': 700, fill: '#16202E' }, svg, title);
+    names.forEach(function (d, k) {
+      var x = 30 + k * 70;
+      box(x, y0, 62, 64, k === hi ? '#E7EEFC' : '#FFFFFF', k === hi || col ? '#1D4ED8' : '#CBD2DC');
+      mk('text', { x: x + 31, y: y0 + 26, 'font-size': 14, 'font-weight': 600, fill: '#16202E', 'text-anchor': 'middle' }, svg, d);
+      if (sub[k]) mk('text', { x: x + 31, y: y0 + 50, 'font-size': 12.5, fill: col ? '#1D4ED8' : '#5B6676', 'text-anchor': 'middle' }, svg, sub[k]);
+    });
+  }
+  row(44, '1ページ目：日を選ぶ（基本のモデル）', ['日 1', '…', '日 i', '…', '日 L', 'なし'], 2, ['p_1', '', 'p_i', '', 'p_L', ''], false);
+  [['日の価格 p_i は、その日の最安の時間帯の価格（変えない）', '#16202E'], ['費用 c_i = min_j c_ij で基本のモデルから決める', '#16202E'], ['日の選択確率 P(Y₁ = i) も基本のモデルから出す', '#16202E']].forEach(function (t, k) {
+    mk('text', { x: 480, y: 64 + k * 22, 'font-size': 13.5, fill: t[1] }, svg, t[0]);
+  });
+  mk('line', { x1: 201, y1: 112, x2: 201, y2: 186, stroke: '#1D4ED8', 'stroke-width': 2.4, 'marker-end': 'url(#arr2)' }, svg);
+  mk('text', { x: 214, y: 154, 'font-size': 13.5, 'font-weight': 700, fill: '#1D4ED8' }, svg, '日 i をクリック');
+  row(222, '2ページ目：時間帯を選ぶ（2段目の MNL）', ['帯 1', '…', '帯 j', '…', '帯 M', 'なし'], -1, ['p_i1', '', 'p_ij', '', 'p_iM', ''], true);
+  [['V_ij = α_j − β p_ij + γᵀx_i + δ j + ε_ij', '#16202E'], ['価格は1つのマークアップの1次元探索で決める', '#1D4ED8'], ['（1ページ目の価格と矛盾しないという制約つき）', '#16202E']].forEach(function (t, k) {
+    mk('text', { x: 480, y: 242 + k * 22, 'font-size': 13.5, fill: t[1] }, svg, t[0]);
+  });
+  mk('text', { x: 880, y: 318, 'font-size': 12, fill: '#5B6676', 'text-anchor': 'end' }, svg, '模式図（論文 6 節）');
+})();
+
+if (window.renderMathInElement) renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>
