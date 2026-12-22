@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kleinberg ら（2024）：注意が減衰する利用者に、好みの割合に合うリストを近似保証つきで作る（論文解説）</title>
+<meta name="description" content="Calibrated Recommendations for Users with Decaying Attention（SAGT 2024）の非公式の解説。下の順位ほど注意が薄れることを重みで表し、ジャンルの割合を利用者の好みに近づけるリストを作る問題について、貪欲法の 2/3 近似と、ジャンルの混合を扱う 1−1/e 近似の保証と条件、計算実験を紹介する。">
+<link rel="canonical" href="https://nnnnishi.github.io/misc/survey/robust-slate/papers/kleinberg-2024/">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Kleinberg ら（2024）：注意が減衰する利用者に、好みの割合に合うリストを近似保証つきで作る（論文解説）">
+<meta property="og:description" content="Calibrated Recommendations for Users with Decaying Attention（SAGT 2024）の非公式の解説。下の順位ほど注意が薄れることを重みで表し、ジャンルの割合を利用者の好みに近づけるリストを作る問題について、貪欲法の 2/3 近似と、ジャンルの混合を扱う 1−1/e 近似の保証と条件、計算実験を紹介する。">
+<meta property="og:url" content="https://nnnnishi.github.io/misc/survey/robust-slate/papers/kleinberg-2024/">
+<meta property="og:image" content="https://nnnnishi.github.io/assets/og-image.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = treating the list as an unordered set (earlier calibration work);
+            --b (blue)   = ordered list with position weights (this paper)
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+@media (max-width: 760px) { .notice a { white-space: normal; } }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-ja); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.3rem/1.15 var(--font-ja); letter-spacing: 0; }
+.points .k .katex { font-size: 1.1em; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-ja); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { position: relative; max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.4rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl.txt th, table.tbl.txt td { text-align: left; }
+table.tbl.txt th:first-child, table.tbl.txt td:first-child { white-space: nowrap; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { position: relative; max-width: var(--prose); overflow-x: auto; }
+
+/* ---------- BibTeX & source note ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+p.src { font-size: 0.9rem; color: var(--muted); overflow-wrap: anywhere; }
+.lead { text-wrap: pretty; }
+p.src code { overflow-wrap: anywhere; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。SAGT 2024 の論文の全文として arXiv で公開されている第2版（2302.03239v2、付録つき）を読みました。会議録の版とは確かめていない違いがあるかもしれません。正確な内容は論文本文を確認してください。<a href="../../">← 不確実性のもとでの推薦リスト最適化 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">SAGT · 2024</div>
+  <h1>Calibrated Recommendations for Users with Decaying Attention</h1>
+  <p class="subtitle">注意が減衰する利用者に向けた、好みの割合に合う推薦</p>
+
+  <ul class="authors">
+    <li><b>Jon Kleinberg</b><span>Cornell University</span></li>
+    <li><b>Emily Ryu</b><span>Cornell University</span></li>
+    <li><b>Éva Tardos</b><span>Cornell University</span></li>
+  </ul>
+
+  <p class="lead">好みの割合に合わせてジャンルを混ぜる推薦は、これまで<span class="A">順序のない集合</span>として選ばれてきた。しかし利用者の注意はリストの下にいくほど薄れる。論文は<span class="B">順位ごとの注意の重みを入れたリスト</span>を作る問題を考え、最適なリストに対して定数倍の近似を保証するアルゴリズムを示した。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://doi.org/10.1007/978-3-031-71033-9_25">論文（Springer）</a>
+    <a class="btn" href="https://arxiv.org/abs/2302.03239">arXiv</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。順序を見ない場合のジャンルの割合、注意の重みを入れると順序で割合が変わること、貪欲法が上の順位から重みをジャンルに割り当てる様子、3つの近似保証と計算実験の値、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">貪欲法で 2/3</span><span class="d">各アイテムのジャンルが1つに決まる場合、上から順に選ぶ貪欲法のリストは、ヘリンジャー距離にもとづく重なりの値が最適なリストの 2/3 以上になる（定理 9）。</span></li>
+    <li><span class="k">混合なら \(1 - 1/e\)</span><span class="d">アイテムが複数のジャンルの混合で、同じものを2度並べない場合は、連続貪欲法と丸めによって最適なリストの \(1 - 1/e\) 倍以上を得る（定理 12）。</span></li>
+    <li><span class="k">実験では最悪でも 0.932</span><span class="d">小さな問題を乱数で作った実験では、ジャンルが1つに決まる場合の貪欲法は、最も悪いときでも最適値の 0.932 倍だった（論文の Table 2）。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>好みの割合に合わせる推薦は、リストの順序を扱えていなかった</h2>
+    <p>関連の強さだけで選ぶと、推薦は利用者の好みのうち1つの面に偏りやすい。そこで、推薦に含まれるジャンルの割合を利用者の好みの割合に近づける<strong>較正</strong>（calibration）が提案されている。たとえばドキュメンタリーとスポーツ映画の両方が好きな人に、スポーツ映画だけを並べないようにする。</p>
+    <p>Steck（2018）はこれを \(k\) 件の集合を選ぶ劣モジュラ最大化として表し、貪欲法で最適値の \(1 - 1/e\) 倍以上になることを示した。ただしこの保証は、利用者がどの件も同じだけ見ると仮定したときのものである。実際には、利用者がリストの上にあるものほどよく見ることが、視線の計測などで確かめられている。</p>
+    <p>順位で重みが変わると、目的は集合の関数ではなくなり、劣モジュラ最大化の結果をそのまま使えない。著者の知る限り、この論文は、重みが等しくない場合の較正に初めて意味のある近似保証を与えた。</p>
+  </section>
+
+  <section id="problem">
+    <div class="kicker">問題設定</div>
+    <h2>順位の重みをつけたジャンルの割合を、利用者の好みの割合に近づける</h2>
+    <p>利用者が望むジャンル \(g\) の割合を \(p(g)\)、アイテム \(i\) のジャンルの分布を \(q_i\) とする。順位 \(j\) の重みを \(w_j\) とし、\(w_1 \ge w_2 \ge \dots \ge w_k\)、合計は 1 とする。リスト \(\pi = \pi_1 \pi_2 \dots \pi_k\) のジャンルの割合は、重みつきの平均で決まる。</p>
+    <div class="eq">\[ q(\pi)(g) = \sum_{j=1}^{k} w_j \, q_{\pi_j}(g) \]</div>
+    <p>近さは<strong>重なりの尺度</strong> \(G(p, q)\) で測る。値は 0 以上で、\(q = p\) のときだけ最大になる関数である。代表は2乗ヘリンジャー距離から作る次の尺度で、完全に一致すると 1 になる。</p>
+    <div class="eq">\[ G(p, q) = \sum_{g} \sqrt{p(g)\, q(g)} \]</div>
+    <p>Steck が使った KL ダイバージェンスにもとづく目的は採用していない。値が正にも負にもなり、「最適値の何倍」という保証に意味がなくなるからである。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 640 316" role="img" aria-label="ジャンルAが2件とジャンルBが1件のリストを、Bの位置だけ変えて比べた図。Bが2番目のとき、注意の重みをつけた割合が好みの割合0.7と0.3に一致する。">
+        <g font-size="15" fill="#16202E">
+          <text x="24" y="30" font-size="14" fill="#5B6676">1番目（重み 0.5）</text><text x="176" y="30" font-size="14" fill="#5B6676">2番目（0.3）</text><text x="286" y="30" font-size="14" fill="#5B6676">3番目（0.2）</text><text x="400" y="30" font-size="14" fill="#5B6676">A の割合</text><text x="510" y="30" font-size="14" fill="#5B6676">重なり</text>
+          <g text-anchor="middle" font-weight="600">
+            <rect x="24" y="48" width="140" height="48" rx="8" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="2"/><rect x="174" y="48" width="100" height="48" rx="8" fill="#1D4ED8"/><rect x="284" y="48" width="70" height="48" rx="8" fill="#1D4ED8"/>
+            <text x="94" y="78" fill="#1D4ED8">B</text><text x="224" y="78" fill="#FFFFFF">A</text><text x="319" y="78" fill="#FFFFFF">A</text>
+            <rect x="24" y="118" width="140" height="48" rx="8" fill="#1D4ED8"/><rect x="174" y="118" width="100" height="48" rx="8" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="2"/><rect x="284" y="118" width="70" height="48" rx="8" fill="#1D4ED8"/>
+            <text x="94" y="148" fill="#FFFFFF">A</text><text x="224" y="148" fill="#1D4ED8">B</text><text x="319" y="148" fill="#FFFFFF">A</text>
+            <rect x="24" y="188" width="140" height="48" rx="8" fill="#1D4ED8"/><rect x="174" y="188" width="100" height="48" rx="8" fill="#1D4ED8"/><rect x="284" y="188" width="70" height="48" rx="8" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="2"/>
+            <text x="94" y="218" fill="#FFFFFF">A</text><text x="224" y="218" fill="#FFFFFF">A</text><text x="319" y="218" fill="#1D4ED8">B</text>
+          </g>
+          <text x="400" y="78">0.5</text><text x="510" y="78">0.979</text>
+          <text x="400" y="148" font-weight="650" fill="#1D4ED8">0.7（一致）</text><text x="510" y="148" font-weight="650" fill="#1D4ED8">1</text>
+          <text x="400" y="218">0.8</text><text x="510" y="218">0.993</text>
+          <text x="24" y="272">好みの割合：A が 0.7、B が 0.3</text>
+          <text x="24" y="298" fill="#C2410C">順序を見なければ、3つとも A の割合は 2/3 で区別できない</text>
+        </g>
+      </svg>
+      <figcaption>図1　模式図。同じ3件でも、並べる順序で、注意の重みをつけたジャンルの割合が変わる。数値例は解説者が作り、上の式で計算した。</figcaption>
+    </figure>
+  </section>
+
+  <section id="method">
+    <div class="kicker">手法</div>
+    <h2>ジャンルが1つなら貪欲法で選び、混合なら順位とアイテムの組を選ぶ問題に直す</h2>
+    <p><strong>ジャンルが1つに決まる場合。</strong>どのジャンルにもアイテムが十分にあり、同じジャンルを何度並べてもよいとする。するとリスト作りは、各順位の重み \(w_j\) をどのジャンルの箱に入れるかを決める問題になる。貪欲法は上の順位から順に、重なりが最も増えるジャンルへ重みを入れていく。</p>
+    <p>著者は、順序のある列でも劣モジュラ性に似た不等式が成り立つ関数を<strong>順序劣モジュラ</strong>と名づけた。列の途中の1件を別のものに取りかえて失う値が、その1件をその場で加えたときの増加分を超えないという性質である。この性質だけで、貪欲法は最適値の 1/2 以上になる。さらに、ヘリンジャー距離の形を使って、貪欲法の選択で失う分は増加分の半分までに抑えられることを示し、保証を 2/3 に上げた。</p>
+    <p><strong>複数のジャンルの混合の場合。</strong>アイテムごとに混合の割合が違うので、同じアイテムは2度並べないとする。論文は「アイテム \(i\) を順位 \(j\) に置く」という組を選ぶ問題に直し、上から \(\ell\) 番目までに \(\ell\) 件までという入れ子の制約（ラミナーマトロイド）を課す。この制約つきの劣モジュラ最大化を既存の連続貪欲法と丸め（pipage rounding）で解き、選ばれた組を、値を下げずにリストへ戻す。</p>
+  </section>
+
+  <section id="theory">
+    <div class="kicker">理論の結果</div>
+    <h2>どちらの場合も、同じ件数で最適に並べたリストの定数倍以上になる</h2>
+    <p>比べる相手は同じ順位の重みのもとで重なり \(G\) を最大にする長さ \(k\) のリストである。アルゴリズムが返すのも長さ \(k\) の1つのリストで、件数を増やしたり、リストの確率分布を返したりはしない。</p>
+    <div class="tblwrap">
+      <table class="tbl txt" style="min-width: 33rem">
+        <thead><tr><th>最適値との比</th><th>アルゴリズム</th><th>必要な条件</th></tr></thead>
+        <tbody>
+          <tr><td>\(1/2\)（定理 6、7）</td><td>貪欲法</td><td>尺度が MDR。リストの中で要素を繰り返してよい</td></tr>
+          <tr><td class="B"><strong>\(2/3\)</strong>（定理 9）</td><td>貪欲法</td><td>ジャンルが1つに決まる。尺度は2乗ヘリンジャー距離によるもの</td></tr>
+          <tr><td class="B"><strong>\(1 - 1/e\)</strong>（定理 12）</td><td>連続貪欲法と丸め</td><td>ジャンルは混合でもよく、繰り返しなし。尺度が SMDR</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>MDR は、アイテムと順位の組を選ぶ問題として尺度を書き直したとき、単調で劣モジュラになることをいう。SMDR はさらに、どのジャンルの割合 \(q(g)\) が増えても尺度が減らないことを求める。2乗ヘリンジャー距離による尺度は両方を満たす。</p>
+    <p>\(1 - 1/e\) は約 0.632 なので、2/3 のほうが強い。劣モジュラ性だけを使う方法では \(1 - 1/e\) が限界になるが、著者は箱詰めの見方でそれを超えた。2/3 と \(1 - 1/e\) がこの問題での限界かどうかは、未解決の問いとして残している。</p>
+    <p><strong>好みや重みに誤差がある場合</strong>も、ジャンルが1つに決まる設定で調べている。\(p(g)\) と \(w_j\) の推定値がどれも真の値の \(1/(1+\varepsilon)\) 倍から \((1+\varepsilon)\) 倍の間にあれば、推定値で \(\alpha\) 近似になるリストは、真の値で測っても最適なリストの \(\alpha / (1+\varepsilon)^2\) 倍以上になる。貪欲法なら \(\alpha = 2/3\) である。</p>
+  </section>
+
+  <section id="experiments">
+    <div class="kicker">実験</div>
+    <h2>乱数で作った小さな問題では、貪欲法は最適なリストにとても近かった</h2>
+    <p>論文は、好み、ジャンル、順位の重みを乱数で作り、貪欲法の重なり（2乗ヘリンジャー距離）を最適値と比べた。順位の数は 2〜5、映画の数は 3〜10、ジャンルの数は 3〜5 で、42 通りの設定のそれぞれを 10,000 回試している。</p>
+    <div class="tblwrap">
+      <table class="tbl">
+        <caption style="text-align:left;font-size:0.9rem;color:var(--muted);padding-bottom:0.4rem">貪欲法の値と最適値の比（論文の Table 2 から解説者が集計）</caption>
+        <thead>
+          <tr><th rowspan="2">順位の数</th><th colspan="2" style="text-align:center">ジャンルが1つ</th><th colspan="2" style="text-align:center">ジャンルの混合</th></tr>
+          <tr><th style="text-align:right">平均</th><th>最悪</th><th>平均</th><th>最悪</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>2</td><td>1.000</td><td>1.000</td><td>0.999</td><td>0.927</td></tr>
+          <tr><td>3</td><td>0.999</td><td>0.945</td><td>0.999</td><td>0.950</td></tr>
+          <tr><td>4</td><td>0.997</td><td>0.932</td><td>0.999</td><td>0.964</td></tr>
+          <tr><td>5</td><td>0.996</td><td>0.937</td><td>0.999</td><td>0.970</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>各行は映画の数とジャンルの数を変えた設定の中で最も小さい値を示す。混合の場合に試したのも貪欲法で、\(1 - 1/e\) の保証がある連続貪欲法ではない。実際の利用者のデータは使っていない。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">不確実性のもとでの推薦リスト最適化の研究の中での位置づけ</div>
+    <h2>集合に対する保証を、順位で見られ方が変わるリストに広げた</h2>
+    <ul class="def">
+      <li><strong>目的の違い</strong>：ジャンル \(g\) を利用者の意図 \(z\) と読むと、この論文が求めるのは意図の割合に合ったリストであり、少なくとも1件が反応する確率 \(1 - \prod (1 - p)\) を最大にするリストではない。重なりの尺度は、割合が一致したときに最大になることを条件にしている。<a href="../peng-2024/">Peng ら（2024）</a>によると、好まれやすさがどのアイテムでも同じとき、1件以上が好まれる確率を最大にするリストは、件数を増やすと意図の割合によらず等分に近づく。</li>
+      <li><strong>反応確率への当てはめ</strong>：論文にはない見方だが、1/2 の保証は較正に限らず、値が 0 以上の順序劣モジュラな関数すべてに成り立つ。順位 \(j\) が見られる確率を \(v_j\)、意図 \(z\) のもとでのアイテム \(i\) の反応確率を \(p_{i,z}\) とし、1件以上が反応する確率 \(1 - \prod_j (1 - v_j\, p_{\pi_j, z})\) を意図で平均した目的もこの性質を満たす。同じアイテムの繰り返しを許すなら、貪欲法は最適な \(k\) 件のリストの 1/2 以上になる。2/3 はヘリンジャー距離の形に頼っているので、ここには使えない。</li>
+      <li><strong>確率の誤差</strong>：上の \(\alpha / (1+\varepsilon)^2\) は、推定値をそのまま使って選んだリストがどこまで悪くなりうるかを抑える結果である。<a href="../yanagi-2024/">Yanagi ら（2024）</a>のロバスト最適化のように、誤差を見込んでリストを選び直すものではない。</li>
+      <li><strong>関連する論文</strong>：<a href="../agrawal-2009/">Agrawal ら（2009）</a>などは多様性の目的を劣モジュラな集合関数で表し、順序が影響する場合を未解決のまま残していた。Kleinberg らは較正についてその場合を扱っている。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@inproceedings{kleinberg2024calibrated,
+  title     = {Calibrated Recommendations for Users with Decaying Attention},
+  author    = {Kleinberg, Jon and Ryu, Emily and Tardos, {\'E}va},
+  booktitle = {Algorithmic Game Theory (SAGT 2024)},
+  series    = {Lecture Notes in Computer Science},
+  pages     = {443--460},
+  year      = {2024},
+  publisher = {Springer Nature Switzerland},
+  doi       = {10.1007/978-3-031-71033-9_25}
+}</pre>
+    </div>
+    <p class="src">ページの記述と数値は、arXiv の第2版（https://arxiv.org/abs/2302.03239v2 、2024 年 7 月、31 ページ）の本文と付録による。定理と表の番号もこの版のもので、会議録の版では違う可能性がある。会議録の版は読んでいない。巻の番号は確かめていないので BibTeX から外した。論文の図は使わず、模式図と本文の値で説明している。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>
