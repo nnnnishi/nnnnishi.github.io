@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Neve と McConville（2022）：TIRR、写真の好意の履歴からマッチを直接予測する（論文解説）</title>
+<meta name="description" content="Photos Are All You Need for Reciprocal Recommendation in Online Dating（KDD 2022 のワークショップ OARS）の非公式の解説。オンラインデートの相互推薦で、写真に対する好意の履歴を LSTM で読み、両方向の選好をまとめる代わりにマッチを1つのモデルで直接予測する TIRR と、実データでの比較結果を紹介する。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = existing recommenders that estimate each direction and aggregate (RECON, ImRec, LFRR), Dislike
+            --b (blue)   = TIRR: LSTM over photo-preference histories, predicts the match directly; Match
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+html[data-lang="en"] .lead { line-height: 1.45; letter-spacing: -0.005em; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-en); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+html[data-lang="ja"] .tb { font-family: var(--font-ja); }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.5rem/1.15 var(--font-en); letter-spacing: -0.02em; }
+html[data-lang="ja"] .points .k { font-family: var(--font-ja); font-size: 1.3rem; letter-spacing: 0; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+html[data-lang="ja"] .kicker { letter-spacing: 0.08em; }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 30ch; }
+html[data-lang="en"] h2 { line-height: 1.2; letter-spacing: -0.018em; }
+html[data-lang="ja"] h2 { max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.75rem; }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- interactive figure (optional; markup in the example page) ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: minmax(14rem, 18rem) 1fr; gap: 1.6rem; background: var(--paper); }
+.ctrl { display: flex; flex-direction: column; gap: 1.1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl .mix { height: 10px; border-radius: 999px; overflow: hidden; display: flex; background: var(--a); }
+.ctrl .mix i { display: block; background: var(--b); height: 100%; }
+.ctrl .legend { display: flex; justify-content: space-between; font-size: 0.82rem; color: var(--muted); }
+.grid { display: grid; grid-template-columns: auto 1fr 1fr; gap: 0.5rem 0.75rem; align-items: stretch; font-size: 0.92rem; }
+.grid .h { font-weight: 600; color: var(--muted); font-size: 0.82rem; align-self: end; }
+.cell { border: 1px solid var(--hair); border-radius: 10px; padding: 0.65rem 0.75rem; display: flex; flex-direction: column; gap: 0.4rem; }
+.cell .bar { height: 8px; background: var(--panel); border-radius: 999px; overflow: hidden; display: flex; }
+.cell .bar i { display: block; height: 100%; }
+.cell .bar i.fa { background: var(--a); } .cell .bar i.fb { background: var(--b); }
+.cell .nums { display: flex; justify-content: space-between; font: 500 0.85rem var(--font-mono); gap: 0.5rem; }
+.cell.bad { border-color: var(--a); background: var(--a-soft); }
+.rowlab { display: flex; flex-direction: column; justify-content: center; font-weight: 600; font-size: 0.88rem; line-height: 1.35; }
+.rowlab small { font-weight: 400; color: var(--muted); }
+.note { font-size: 0.88rem; color: var(--muted); grid-column: 1 / -1; line-height: 1.6; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+.points .k .katex { font-size: 1.1em; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  .lab { grid-template-columns: 1fr; padding: 1rem; }
+  .cell .nums { flex-direction: column; gap: 0; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.4rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { max-width: var(--prose); overflow-x: auto; }
+table.tbl th.kind, table.tbl td.kind { text-align: left; color: var(--muted); font-size: 0.88rem; white-space: nowrap; }
+table.tbl thead th { white-space: nowrap; }
+</style>
+</head>
+
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← 双方向市場の推薦 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">KDD 2022 Workshop (OARS) · 2022</div>
+  <h1>Photos Are All You Need for Reciprocal Recommendation in Online Dating</h1>
+  <p class="subtitle">オンラインデートの相互推薦に必要なのは写真だけ</p>
+
+  <ul class="authors">
+    <li><b>James Neve</b><span>University of Bristol</span></li>
+    <li><b>Ryan McConville</b><span>University of Bristol</span></li>
+  </ul>
+
+  <p class="lead">これまでの相互推薦の多くは、<span class="A">x が y を好む度合いと y が x を好む度合いを別々に推定し、あとで1つの得点にまとめる</span>。しかし、2つの得点をどうまとめれば両者の好みを表せるかははっきりしない。Neve と McConville の <span class="B">TIRR</span> は、プロフィールの写真に対する好意の履歴を LSTM で時系列として読み、マッチするかどうかを1つのモデルで直接予測する。オンラインデートの実データでは写真だけを使って F1 0.87、AUC 0.91 となり、同じ著者らの ImRec（F1 0.71）と、協調フィルタリングの LFRR（F1 0.86）を上回った。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://arxiv.org/abs/2108.11714">arXiv</a>
+    <a class="btn" href="https://oars-workshop.github.io/2022/index.html">OARS 2022</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。片方向の得点を2つ推定してまとめる従来の相互推薦、2枚の写真から好意を推定するシャム型ネットワークの事前学習、写真への好意の履歴を LSTM で読んでマッチを直接予測する TIRR、論文 Table 3 と Table 4 の F1 と AUC の比較、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">写真だけで F1 0.87</span><span class="d">マッチした組と、好意が返らなかった組を見分ける課題で、TIRR の F1 は 0.87、AUC は 0.91 だった（論文 Table 3）。</span></li>
+    <li><span class="k">ImRec の F1 0.71 から 0.87 へ</span><span class="d">同じシャム型ネットワークを部品に使う ImRec を大きく上回る。論文は、好意の履歴を時系列で読めるかどうかが差を生んだと考える。</span></li>
+    <li><span class="k">LFRR とは僅差</span><span class="d">協調フィルタリングの LFRR は F1 0.86、AUC 0.90。TIRR は内容ベースの方法でこれを上回ったが、差はそれぞれ 0.01 である（論文 Table 4）。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>相互推薦の多くは片方向の選好を2つ推定してまとめるが、まとめ方に決め手がない</h2>
+    <p>オンラインデートの相互推薦（RRS）では、薦めた相手が応じたときにだけマッチが成立する。そのため多くの方法はふつうの推薦と同じように \(x\) から \(y\) への選好と \(y\) から \(x\) への選好を別々に推定し、それを1つの得点にまとめる。<a href="../recon/">RECON</a> は年齢や趣味などの属性への好みから両方向の選好を推定して調和平均でまとめ、<a href="../xia-2015/">Xia ら（2015）の RCF</a> は近傍にもとづく協調フィルタリングで、\(y\) を好んだほかの利用者と \(x\) との類似度を、逆向きも合わせて計算する。論文は、2つの片方向の得点をどうまとめれば2人の互いへの選好を表せるかには疑問が残ると述べる。</p>
+    <p>写真も手がかりになる。同じ著者らの <a href="../imrec/">ImRec</a> はプロフィールの写真をシャム型ネットワークで比べて片方向の選好を推定し、属性を使う RECON より高い精度を出した。ただし ImRec は利用者全体で1つのモデルを使い、好意の履歴を時系列としては扱わない。両方向の選好もランダムフォレストと集約の関数でまとめる。TIRR（Temporal Image-Based Reciprocal Recommender）は、この2点を変える。写真に対する好意の履歴を時系列として読み、マッチを直接予測する。</p>
+  </section>
+
+  <section id="problem">
+    <div class="kicker">問題設定</div>
+    <h2>2人の好意の履歴と2人自身から、互いへの選好をまとめて1つの関数で推定する</h2>
+    <p>データを提供したサービスは異性間の出会いだけを扱うので、一方の性別の利用者の集合を \(X\)、推薦の候補になる利用者の集合を \(Y\) とする。利用者 \(x\) は相手を検索するか推薦の一覧から見つけ、関心があれば Like を送る。受け取った \(y\) が Like を返せば <strong class="B">Match</strong>、返さなければ <strong class="A">Dislike</strong> と数える。Match は両方向の好意、Dislike は好意が返らなかった組を表す。</p>
+    <p>\(x\) の好意の表明（だれに、いつ、好意を示したか示さなかったか）を時刻の順に並べた列を \(S^x\) とする。論文が推定するのは、2人が互いを好む度合い \(R^{x,y}\) である。これまでのように片方向の2つのモデルの結果をまとめるのではなく、すべての情報を入れた1つのモデルで推定する。</p>
+    <div class="eq">\[ R^{x,y} = f\bigl(S^{x}, S^{y}, x, y;\, \theta\bigr), \qquad R^{x,y} = R^{y,x} \]</div>
+    <p class="src">論文の式 1 と、その下の「相互の選好は対称である」という記述。\(\theta\) はモデルのパラメータ。</p>
+  </section>
+
+  <section id="method">
+    <div class="kicker">提案手法</div>
+    <h2>写真の比較を学んだシャム型ネットワークの出力を、LSTM で好意の履歴として読む</h2>
+    <ul class="def">
+      <li><strong>シャム型ネットワーク（事前学習）</strong>：ImRec の部品と同じく、重みを共有する2本の CNN が2枚の顔写真をそれぞれ 128 次元の点 \(h_{y_1}, h_{y_2}\) に写し、差の絶対値 \(|h_{y_1} - h_{y_2}|\) からシグモイドで Like の確率を出す。学習には、\(x\) が Like した写真2枚（\(y_a, y_p\)）と Dislike した写真1枚（\(y_n\)）の3つ組を使う。\(y_a\) を基準にした \((y_a, y_p)\) の組は 1、\((y_a, y_n)\) の組は 0 を正解とする。</li>
+      <li><strong>損失</strong>：2値の交差エントロピーで学習する。論文によれば、対照損失（contrastive loss）よりこちらのほうが実験で指標がよかった。顔認証と違ってここでの好みははっきりした区分に分かれず、似た写真ほど同じ利用者に好まれやすい。交差エントロピーのほうがよかったのはこのためかもしれないと論文は述べる。</li>
+      <li><strong>LSTM で履歴を読む</strong>：シャム型ネットワークの出力（128 次元）を履歴の各時点の入力にし、最後の時点に推定したい相手 \(y\) を入れる。履歴は最大 15 件で、短い履歴はゼロで埋め、マスクの層で除く。LSTM の忘却ゲートを使えば、時間とともに好みが変わる様子を表せると論文は考える。</li>
+      <li><strong>マッチの出力</strong>：LSTM のあとの 128 ニューロンの全結合層の出力を2本分つなぎ、全結合層を通してマッチの確率を出す（論文 Table 2）。ドロップアウト率は 0.4、最適化は Adam（学習率 0.0001）である。</li>
+    </ul>
+    <div class="eq">\[ s_t = f_t \odot s_{t-1} + i_t \odot \tilde{s}_t \]</div>
+    <p class="src">LSTM の状態の更新（論文の式 6）。\(f_t\) は忘却ゲート、\(i_t\) は書き込みゲート、\(\tilde{s}_t\) は入力と前の状態から作る書き込みの候補。</p>
+    <figure>
+      <img src="assets/fig2_tirr.png" alt="TIRR の構成図。上下2段のそれぞれで、2枚の写真を同じ構成の CNN で 128 次元の埋め込みにし、差の絶対値を全結合層とシグモイドに通す。その出力を 15 個並べた 15×128 のベクトルを LSTM に入れ、128 次元の全結合層を通す。上下2本の出力を 256 次元に結合し、128 次元の全結合層を通してマッチを出力する。" loading="lazy">
+      <figcaption>図1　TIRR の構成（論文の Figure 2、CC BY 4.0）。左がシャム型ネットワーク、中央が LSTM、右で2本を結合してマッチを出力する。図の入力は 400×400×3 だが、論文 Table 1 の入力は 100×100×3 で、論文の中で食い違っている。</figcaption>
+    </figure>
+    <p>2本の枝がだれの履歴に当たるかを論文は明記していない。式 1 が \(S^x\) と \(S^y\) の両方を入力にとるので、\(x\) の履歴と \(y\) の履歴を読む2本と読める。また、本文の一部（入力層の説明）はシャム型ネットワークの出力を 256 次元と書き、Table 2 と図は 128 次元としている。</p>
+  </section>
+
+  <section id="training">
+    <div class="kicker">学習と評価の手順</div>
+    <h2>シャム型ネットワーク、LSTM、評価で、重なりのない3つの好意の記録を使い分ける</h2>
+    <p>ネットワーク全体を初期値から学習すると非常に遅かったため、著者らは段階を分けて学習した。顔を含まない写真は顔検出で除き、何らかの理由でサービスから除かれた利用者も除いた。ImRec の知見に従い、シャム型ネットワークは男性と女性の写真で別々に学習した。</p>
+    <ul class="def">
+      <li><strong>シャム型ネットワーク</strong>：25 万人から、男性と女性の写真が半数ずつになるよう抜き出した 50 万個の3つ組 \((y_a, y_p, y_n)\)。ここでは片方向の好意を予測し、\(y_p\) は \(x\) が Like した写真（マッチしたかは問わない）、\(y_n\) は Dislike した写真である。写真は顔を中心に切り抜いた。アフィン変換などの前処理は効果がなかった。</li>
+      <li><strong>LSTM</strong>：別の 10 万人の好意の履歴から、Match と Like・Dislike の組を見分けるよう学習した。履歴は直近 1 年、最大 15 件に絞った。サービスの画面や検索の仕組みが変わると好みも変わりうるためと、何千回も好意を送る利用者で学習と予測の時間が膨らむためである。15 件より長くしても精度は上がらなかった。</li>
+      <li><strong>評価</strong>：別の 2 万件の Match と Like・Dislike の組。3つのデータで好意の表明は重ならないが、利用者は重なる。論文は実際の運用でもサービスの利用者で学習してその利用者に推薦するので、この評価は妥当だとする。</li>
+    </ul>
+    <p>評価の指標は <a href="../pizzato-2013/">Pizzato ら（2013）</a>の相互推薦向けの定義による適合率・再現率・F1 と、ROC 曲線の AUC である。F1 は、学習データで F1 が最もよかった閾値をテストデータに当てて計算した。</p>
+  </section>
+
+  <section id="results">
+    <div class="kicker">実験の結果</div>
+    <h2>写真の履歴だけで、内容ベースの方法を大きく、協調フィルタリングの LFRR をわずかに上回った</h2>
+    <div class="tblwrap">
+    <table class="tbl">
+      <thead><tr><th>方法</th><th class="kind">種類</th><th>F1</th><th>適合率</th><th>再現率</th><th>AUC</th></tr></thead>
+      <tbody>
+        <tr><td class="A">RECON</td><td class="kind">内容ベース（属性）</td><td>0.61</td><td>0.56</td><td>0.68</td><td>0.51</td></tr>
+        <tr><td class="A">ImRec</td><td class="kind">内容ベース（写真）</td><td>0.71</td><td>0.60</td><td>0.88</td><td>0.65</td></tr>
+        <tr><td class="A">LFRR</td><td class="kind">協調フィルタリング</td><td>0.86</td><td>0.86</td><td>0.85</td><td>0.90</td></tr>
+        <tr><td class="B">TIRR</td><td class="kind">内容ベース（写真の履歴）</td><td class="B">0.87</td><td class="B">0.86</td><td class="B">0.88</td><td class="B">0.91</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="src">表1　学習データで決めた閾値での F1 と、そのときの適合率・再現率、AUC（論文 Table 3 と Table 4 をまとめた。TIRR の行は両方の表で同じ）。</p>
+    <p>内容ベースの方法の中では、TIRR が F1 と AUC の両方で大きく上回った。RECON はこのデータでうまく働かず、AUC は 0.51 だった。論文は、いまのデートサービスが RECON の開発された約 10 年前より写真を重視するようになった可能性を挙げるが、データを直接比べていないので原因は分からないとしている。ImRec は再現率が 0.88 と高い一方、適合率は 0.60 にとどまる。論文は、推薦の適合率は利用者の信頼に関わるので、適合率の高い TIRR は信頼されて使われやすいと述べる。</p>
+    <p>協調フィルタリングの LFRR（潜在因子モデルを確率的勾配降下法で学習する方法）との差は小さく、F1 と AUC がそれぞれ 0.01 高い。適合率は同じ 0.86 で、再現率は 0.88 対 0.85 である。論文は近傍にもとづく RCF とも比べ、TIRR が上回ったと書くが、RCF の数値も ROC 曲線も載せていない。</p>
+    <div class="pair">
+      <figure>
+        <img src="assets/fig6_content_roc.png" alt="内容ベースの方法の ROC 曲線。TIRR の曲線は左上に大きく張り出し、ImRec はその下、RECON は対角線の近くにある。" loading="lazy">
+        <figcaption>図2　内容ベースの方法の ROC 曲線（論文の Figure 6、CC BY 4.0）。赤が TIRR、橙が ImRec、青が RECON。</figcaption>
+      </figure>
+      <figure>
+        <img src="assets/fig7_cf_roc.png" alt="TIRR と LFRR の ROC 曲線。2本はほぼ重なり、偽陽性率の小さい範囲で TIRR がわずかに上にある。" loading="lazy">
+        <figcaption>図3　TIRR と協調フィルタリングの LFRR の ROC 曲線（論文の Figure 7、CC BY 4.0）。赤が TIRR、紫が LFRR。</figcaption>
+      </figure>
+    </div>
+    <p>事前学習したシャム型ネットワークだけでも、基準の写真が1枚あれば Like した写真と Dislike した写真をおおむね見分けられた。ただし ROC 曲線はやや不規則で、論文は写真1枚では情報が足りないためだろうと述べる（論文の Figure 4。学習に使っていない 2 万件で描き、AUC の数値は書かれていない）。出力の埋め込みを UMAP で2次元にすると、Like と Dislike の点は2次元でもある程度分かれた。ほぼ Dislike ばかりの離れた塊は、ひどくゆがんだ写真や画質の悪い写真、顔検出の誤りで顔のない写真だったという（論文の Figure 5）。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">双方向市場の推薦の研究の中での位置づけ</div>
+    <h2>好意の系列を RNN で読む方法を相互推薦に持ち込み、両方向をまとめる段階をなくした研究</h2>
+    <ul class="def">
+      <li><strong>目的</strong>：写真だけを手がかりに、2人がマッチするかを予測する相互推薦。片方向の2つの得点をまとめる代わりに、マッチを1つのモデルで直接予測する。論文は、RNN で好意の系列を読む方法を相互推薦に使ったのはこれが初めてだとする。</li>
+      <li><strong>解き方</strong>：Like と Dislike の3つ組でシャム型ネットワークを事前学習し、その出力を LSTM で好意の履歴として読み、2本の出力を結合してマッチの確率を出す。</li>
+      <li><strong>限界</strong>：データはプライバシーのため公開されず、サービス名も書かれていない。サービスは異性間の出会いだけを扱う。評価はオフラインだけで、統計的な検定やばらつきは示されていない。RCF との比較は数値が載っていない。データの規模は、序論の「20 万人、好意の表明約 80 万件」と学習の節の「シャム型ネットワークに 25 万人」が食い違う。RECON と ImRec の適合率・再現率は、<a href="../imrec/">ImRec の解説</a>に載せた ImRec の論文の値と異なる（F1 と AUC は同じ）。どう計算し直したかは書かれていない。推薦の混雑や公平性は扱わない。</li>
+      <li><strong>先行研究とのつながり</strong>：同じ著者らの <a href="../imrec/">ImRec</a> のシャム型ネットワークを部品として引き継ぎ、ImRec と <a href="../recon/">RECON</a> を内容ベースの比較相手にする。協調フィルタリングの比較相手は <a href="../xia-2015/">Xia ら（2015）の RCF</a> と LFRR である。LFRR は第一著者の <a href="../neve-palomares/">Neve と Palomares（2019）</a>の方法と同じ名前だが、この論文の参考文献には載っていない。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@misc{neve2021photos,
+  title         = {Photos Are All You Need for Reciprocal Recommendation in Online Dating},
+  author        = {Neve, James and McConville, Ryan},
+  year          = {2021},
+  eprint        = {2108.11714},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.IR}
+}</pre>
+    </div>
+    <p class="src">内容と数値は arXiv の第 1 版（2021 年 8 月 26 日、CC BY 4.0）の本文と表による。付録はなく、本文と参考文献まで読んだ。KDD 2022 のワークショップ OARS でのポスター発表は、ワークショップのページで確認した。ワークショップの論文集や DOI は確認できなかったので、BibTeX は arXiv 版にした。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。論文の図は CC BY 4.0 のもとで転載しています（Neve, McConville, arXiv:2108.11714）。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

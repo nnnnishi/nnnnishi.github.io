@@ -1,0 +1,646 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CoupleNet：結合注意で二人のツイートから相性を推定する関係の推薦（論文解説）</title>
+<meta name="description" content="CoupleNet: Paying Attention to Couples with Coupled Attention for Relationship Recommendation（Y. Tay, L. A. Tuan, S. C. Hui, ICWSM 2018）の非公式の解説。Twitter の愛情表現のツイートから実在のカップルを集めるデータの作り方、単語・ツイート・利用者の3段で表現を作り相手のツイートと照らし合わせる結合注意、100人の負例を使った順位の評価と注意の重みの定性分析をまとめる。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE — Japanese-only unofficial explainer (reciprocal recommendation survey)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Section: kicker label -> one-sentence claim (h2) -> short prose -> one figure.
+   Colour : two semantic accents only, used consistently in text, maths, figures and the teaser.
+            --a  (orange) = what the paper compares against: like/reply signals on dating sites,
+                            the baselines (concatenated GRU, DeepCoNN, ...) and the ablated variants
+            --b  (blue)   = CoupleNet and its coupled attention
+   Lang   : Japanese only (unofficial explainer of someone else's paper). data-lang="ja" is fixed;
+            it stays only because ../../../assets/teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(1.85rem, 4.3vw, 2.95rem); font-weight: 650; line-height: 1.12; letter-spacing: -0.022em; max-width: 26ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.2rem; line-height: 1.65; max-width: 40rem; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-ja); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.25rem/1.25 var(--font-ja); }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-ja); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 24em; }
+h2, .lead, .subtitle, .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.55rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+
+/* ---------- self-drawn inline SVG ---------- */
+svg.fig { display: block; width: 100%; max-width: 58rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+
+/* ---------- interactive figure ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: minmax(15rem, 19rem) 1fr; gap: 1.6rem; background: var(--paper); }
+.ctrl { display: flex; flex-direction: column; gap: 1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl select { font: 500 0.9rem var(--font-ja); padding: 0.4rem 0.55rem; border: 1px solid var(--hair); border-radius: 8px; background: #fff; color: var(--ink); }
+.kv { display: grid; grid-template-columns: 1fr auto; gap: 0.36rem 0.8rem; font-size: 0.88rem; padding-top: 0.3rem; border-top: 1px solid var(--hair); }
+.kv span { color: var(--muted); }
+.kv output { font: 600 0.9rem var(--font-mono); color: var(--ink); text-align: right; }
+.kv output.B { color: var(--b); }
+.kv output.A { color: var(--a); }
+.lab svg { width: 100%; height: auto; display: block; }
+.note { font-size: 0.86rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- tables ---------- */
+.tblwrap { max-width: var(--wide); overflow-x: auto; }
+table.tbl { border-collapse: collapse; font-size: 0.88rem; width: 100%; max-width: var(--wide); }
+table.tbl th, table.tbl td { padding: 0.45rem 0.5rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; white-space: nowrap; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl td.A, table.tbl th.A { color: var(--a); font-weight: 600; }
+table.tbl td.B, table.tbl th.B { color: var(--b); font-weight: 600; }
+table.tbl tr.hl td { background: #F8FAFF; font-weight: 600; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; font-family: var(--font-ja); }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .lab { grid-template-columns: 1fr; padding: 1rem; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* ---------- coupled-attention lab (this page only) ---------- */
+.choice { display: flex; flex-direction: column; gap: 0.45rem; }
+.choice .cap { font-size: 0.92rem; font-weight: 600; }
+.choice button { text-align: left; font: 500 0.9rem/1.45 var(--font-ja); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 10px; padding: 0.5rem 0.75rem; cursor: pointer; }
+.choice button[aria-pressed="true"] { border-color: var(--b); background: var(--b-soft); font-weight: 650; }
+.choice.mode button[aria-pressed="true"] { border-color: var(--ink); background: var(--panel); }
+table.tbl td.wrap { white-space: normal; text-align: left; min-width: 18rem; }
+</style></head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← 双方向市場の推薦 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">ICWSM · 2018</div>
+  <h1>CoupleNet: Paying Attention to Couples with Coupled Attention for Relationship Recommendation</h1>
+  <p class="subtitle">二人のツイートを照らし合わせる結合注意で、恋愛関係の相性を推定する</p>
+
+  <ul class="authors">
+    <li><b>Yi Tay</b><span>School of Computer Science and Engineering, Nanyang Technological University (Singapore)</span></li>
+    <li><b>Luu Anh Tuan</b><span>Institute for Infocomm Research (Singapore)</span></li>
+    <li><b>Siu Cheung Hui</b><span>School of Computer Science and Engineering, Nanyang Technological University (Singapore)</span></li>
+  </ul>
+
+  <p class="lead">出会い系サービスの相互推薦は、<span class="A">「いいね」や返信が往復するか</span>を予測してきた。本論文は、それが長く続く関係の証拠ではないと考え、Twitter のようなふつうの SNS で実在のカップルから二人の相性を学ぶ「関係の推薦」という問題を提案する。愛情を伝えるツイートを手がかりに 4,645 組のカップルを集め、<span class="B">二人のツイートを互いに照らし合わせて注目するツイートを決める結合注意（coupled attention）を持つ CoupleNet</span> で相性のスコアを計算する。100 人の負例の中で正解の相手を上位 10 人に入れた割合は 64.1% だった。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://doi.org/10.1609/icwsm.v12i1.15007">Paper</a>
+    <a class="btn" href="https://arxiv.org/abs/1805.11535">arXiv</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。出会い系の相互推薦が「いいね」の往復を成功とみなすこと、愛情を伝えるツイートから実在のカップルを集めるデータの作り方、相手のツイートと照らし合わせて注目するツイートを決める結合注意の仕組み、部品を外したときの HR@10 の比較、まとめとタイトルカードの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">実在のカップル 4,645 組</span><span class="d">ハートの絵文字を含む約 1,000 万件のツイートを語と利用者の条件で絞り、約 1.2 万件の愛情のツイートからカップルの組を作った。1 人あたり 200 件、計 185.8 万件のツイートを使う。</span></li>
+    <li><span class="k">相手によって注目するツイートが変わる</span><span class="d">二人のツイートの全組に類似度を計算し、各ツイートの類似度の最大値から重みを決める結合注意で、利用者の表現を相手ごとに作る。</span></li>
+    <li><span class="k">上位 10 人に入る割合 64.1%</span><span class="d">100 人の負例の中で正解の相手を順位づける評価で、HR@10 は 64.1%、1 位に置けた割合は 25%。注意の層を両方外すと HR@10 は 50.2% に下がる（論文 Table 1）。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>出会い系サービスの「いいね」の往復は長く続く関係の証拠ではないとして、ふつうの SNS の実在のカップルから相性を学ぶ</h2>
+    <p>Tinder や OkCupid のような出会い系サービス（論文は dating social networks、DSN と呼ぶ）の推薦の研究は、二人が互いに「いいね」を送るか、メッセージに返信するかを予測する相互推薦が中心だった。論文はこれに対して、<span class="A">「いいね」や返信は相性の確かな表明でも、長く続く関係の証拠でもない</span>と指摘する。Tinder で多くの相手とマッチしても、意味のある友人関係や恋愛関係に進むのはその一部にすぎない。</p>
+    <p>そこで本論文は出会い系ではない Facebook や Twitter のようなふつうの SNS（regular social networks、RSN）を対象に、二人のプロフィールの投稿から長く真剣な関係の相性を推定する「関係の推薦」（relationship recommendation、論文は RSR と略す）を新しい問題として提案する。ふつうの SNS を使う理由として、論文は3つを挙げる。出会い系に多い偽りの自己紹介、嫌がらせ、ボットの問題を避けられる。投稿から性格や関心が読み取れる。既存研究が出会い系サービスとの共同研究で得た非公開のデータを使ってきたのに対し、Twitter の公式 API で合法に集めて配布できる。</p>
+    <p>論文は計算した相性のスコアで候補を順位づけ、「おすすめのユーザー」（who to follow）のような機能に組み込む使い方を想定している。論文は CoupleNet を、特徴量を手で設計しない、テキストだけで動く関係の推薦の概念実証と位置づけている。</p>
+  </section>
+
+  <section id="data">
+    <div class="kicker">データ：LoveBirds2M</div>
+    <h2>愛情を伝えるツイートを手がかりに、Twitter から 4,645 組のカップルと約 186 万件のツイートを集めた</h2>
+    <p>関係の推薦に使える公開データはなかったため、著者らは遠隔教師（distant supervision）でデータを作った。「おやすみ、大好き」のように恋人に宛てたツイートには、送り手と、メンションされた愛情の相手がいる。この二人を少なくともその時点で安定した関係にあるカップルとみなして正解の組にする。データの名前 LoveBirds は仲の良い恋人どうしを指す love birds と、Twitter のアイコンが鳥であることにかけている。作り方は図1のとおりである（論文の Dataset の節）。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 880 330" role="img" aria-label="LoveBirds2M を作る5つの段階の模式図。ハートの絵文字を含むツイートを数日で約1,000万件集め、家族・音楽・フォロー依頼の語で除き、メンションが1人だけでフォロワー5K以下の投稿に絞って約1.2万件にし、名前順にそろえて重複を除いて4,645組を作り、各人の最新200件のツイートから愛情の語を含む投稿を消してメンションを伏せる。">
+        <defs>
+          <marker id="f1ah" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#16202E"/></marker>
+        </defs>
+        <text x="20" y="26" font-size="14.5" font-weight="650" fill="#16202E">遠隔教師でカップルを集める手順（論文の Dataset の節にもとづく模式図）</text>
+
+        <rect x="20" y="46" width="156" height="200" rx="12" fill="#F8F9FB" stroke="#D9DEE6"/>
+        <text x="34" y="72" font-size="13.5" font-weight="700" fill="#16202E">① 集める</text>
+        <text x="34" y="100" font-size="12.5" fill="#16202E">ハートや愛情の絵文字</text>
+        <text x="34" y="120" font-size="12.5" fill="#16202E">を含むツイートを</text>
+        <text x="34" y="140" font-size="12.5" fill="#16202E">公開 API で監視</text>
+        <text x="34" y="196" font-size="20" font-weight="700" fill="#16202E">約 1,000 万件</text>
+        <text x="34" y="222" font-size="12" fill="#5B6676">数日間で収集</text>
+
+        <line x1="178" y1="146" x2="196" y2="146" stroke="#16202E" stroke-width="1.6" marker-end="url(#f1ah)"/>
+
+        <rect x="198" y="46" width="156" height="200" rx="12" fill="#F8F9FB" stroke="#D9DEE6"/>
+        <text x="212" y="72" font-size="13.5" font-weight="700" fill="#16202E">② 語で除く</text>
+        <text x="212" y="100" font-size="12.5" fill="#16202E">家族への愛情</text>
+        <text x="212" y="118" font-size="11.5" fill="#5B6676">bro, sis, dad, mum</text>
+        <text x="212" y="144" font-size="12.5" fill="#16202E">音楽についての投稿</text>
+        <text x="212" y="162" font-size="11.5" fill="#5B6676">perform, music,</text>
+        <text x="212" y="178" font-size="11.5" fill="#5B6676">official, song</text>
+        <text x="212" y="204" font-size="12.5" fill="#16202E">フォローの依頼</text>
+        <text x="212" y="222" font-size="11.5" fill="#5B6676">follow</text>
+
+        <line x1="356" y1="146" x2="374" y2="146" stroke="#16202E" stroke-width="1.6" marker-end="url(#f1ah)"/>
+
+        <rect x="376" y="46" width="156" height="200" rx="12" fill="#F8F9FB" stroke="#D9DEE6"/>
+        <text x="390" y="72" font-size="13.5" font-weight="700" fill="#16202E">③ 利用者で除く</text>
+        <text x="390" y="100" font-size="12.5" fill="#16202E">メンションが 1 人</text>
+        <text x="390" y="120" font-size="12.5" fill="#16202E">だけの投稿に絞る</text>
+        <text x="390" y="146" font-size="12.5" fill="#16202E">フォロワーが 5K を</text>
+        <text x="390" y="166" font-size="12.5" fill="#16202E">超える利用者を含む</text>
+        <text x="390" y="186" font-size="12.5" fill="#16202E">投稿を除く</text>
+        <text x="390" y="226" font-size="20" font-weight="700" fill="#16202E">約 1.2 万件</text>
+
+        <line x1="534" y1="146" x2="552" y2="146" stroke="#16202E" stroke-width="1.6" marker-end="url(#f1ah)"/>
+
+        <rect x="554" y="46" width="146" height="200" rx="12" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.4"/>
+        <text x="568" y="72" font-size="13.5" font-weight="700" fill="#1D4ED8">④ 組を作る</text>
+        <text x="568" y="100" font-size="12.5" fill="#16202E">2 人を名前順に</text>
+        <text x="568" y="120" font-size="12.5" fill="#16202E">そろえ、重複する</text>
+        <text x="568" y="140" font-size="12.5" fill="#16202E">組を除く</text>
+        <text x="568" y="196" font-size="20" font-weight="700" fill="#1D4ED8">4,645 組</text>
+        <text x="568" y="222" font-size="12" fill="#5B6676">利用者 9,290 人</text>
+
+        <line x1="702" y1="146" x2="720" y2="146" stroke="#16202E" stroke-width="1.6" marker-end="url(#f1ah)"/>
+
+        <rect x="722" y="46" width="138" height="200" rx="12" fill="#F8F9FB" stroke="#D9DEE6"/>
+        <text x="736" y="72" font-size="13.5" font-weight="700" fill="#16202E">⑤ 履歴を集める</text>
+        <text x="736" y="100" font-size="12.5" fill="#16202E">各人の最新の</text>
+        <text x="736" y="120" font-size="12.5" fill="#16202E">ツイート 200 件</text>
+        <text x="736" y="146" font-size="12.5" fill="#16202E">愛情の語を含む</text>
+        <text x="736" y="166" font-size="12.5" fill="#16202E">投稿を消す</text>
+        <text x="736" y="192" font-size="12.5" fill="#16202E">メンションは</text>
+        <text x="736" y="212" font-size="12.5" fill="#16202E">@USER に置換</text>
+
+        <rect x="20" y="262" width="840" height="52" rx="12" fill="#16202E"/>
+        <text x="440" y="285" font-size="13.5" font-weight="650" fill="#FFFFFF" text-anchor="middle">最終のデータ：185.8 万件のツイート（1 人 200 件）、小文字化したあとの語彙は 233 万語</text>
+        <text x="440" y="305" font-size="12.5" fill="#CBD5E1" text-anchor="middle">カップルの組を学習 80%・テスト 10%・検証 10% に分ける</text>
+      </svg>
+      <figcaption>図1　LoveBirds2M を作る手順。論文の Dataset の節の記述を解説者が図にした模式図で、数値は本文の値。</figcaption>
+    </figure>
+    <p>絞り込みの理由も本文に書かれている。愛情の絵文字を含むツイートには家族への愛情が多く、「この曲が大好き」のような音楽の投稿や、フォローを頼む投稿にもハートがよく使われる。2 人以上へのメンションは仲間内への投稿とみなして除いた。フォロワー数に大きな差がある組の多くはアイドルへのファンの投稿だったため、フォロワーが 5K を超える利用者を含む投稿を除いた。Twitter の API は性別を返さないため、男女は区別していない。</p>
+    <p>タイムラインから正解が漏れないよう、ハートの絵文字や love、dear のような愛情の語を含む投稿をすべて消し、メンションを @USER に置き換えた。ただし、二人が知り合った日を自動で知る方法はないため、交際を始めたあとの投稿がタイムラインの一部に残りうることを、論文は認めている。Twitter を選んだ理由として、Facebook は記事の共有や「いいね」が中心で本人の書いた投稿が少ないこと、Instagram は投稿の頻度が低く、画像の顔を伏せるのが難しいことを挙げている。データはツイートの ID と正解の組の形で配布するとしている。</p>
+  </section>
+
+  <section id="setting">
+    <div class="kicker">問題設定</div>
+    <h2>二人のツイートから相性のスコアを計算し、実際の相手を候補の中で上位に並べる順位学習として解く</h2>
+    <p>利用者 \(u_i\) のプロフィール \(s_i\) は \(\eta\) 件の投稿からなり、各投稿は最大 \(L\) 語である。関係の推薦は、利用者 \(u_i\) とそのプロフィール \(s_i\) が与えられたとき、候補 \(u_j\) とのスコア \(F(s_i, s_j)\) で候補を順位づける問題として定義される（論文 Definition 3.1）。\(F\) はパラメータを持つ関数である。</p>
+    <p>学習の方式には組ごとに二値分類するポイントワイズ、正例と負例のスコアの差を学ぶペアワイズ、候補のリスト全体を扱うリストワイズがある。論文はペアワイズを選んだ。各利用者に正解の相手は 1 人しかいないため、関係の推薦は非常に疎で正例と負例の数が大きく偏り、二値分類では偏りの影響を受けるからである。初期の実験でもペアワイズの成績が良かったとしている。</p>
+  </section>
+
+  <section id="method">
+    <div class="kicker">提案手法：CoupleNet</div>
+    <h2>CoupleNet は単語・ツイート・利用者の3段で表現を作り、相手のツイートと照らし合わせて注目するツイートを決める</h2>
+    <p><span class="B">CoupleNet</span> は階層型の再帰ニューラルネットで、二人の利用者それぞれに同じパラメータのネットワークを使う Siamese 型の構造である。1 件の学習データはカップルの組 \((U_1, U_2)\) と負例の組 \((U_1, U_3)\) からなる。各利用者は \(K\) 件のツイートで表され、各ツイートは最大 \(L\) 語である（図2）。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 880 380" role="img" aria-label="CoupleNet の構造の模式図。利用者1と利用者2のツイートを、共通の単語埋め込みと GRU と注意プーリングでツイートごとのベクトルにする。中央で二人のツイートの全組の類似度の表 S を作り、各行と各列の最大値をソフトマックスにかけて重みにする。重みつきの和で利用者の表現 u1、u2 を作り、コサイン類似度でスコアを出す。">
+        <defs>
+          <marker id="f2ah" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#16202E"/></marker>
+          <marker id="f2ahb" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#1D4ED8"/></marker>
+        </defs>
+        <text x="20" y="26" font-size="14.5" font-weight="650" fill="#16202E">CoupleNet の構造（論文 Figure 2 と Our Proposed Approach の節にもとづく模式図）</text>
+
+        <text x="125" y="56" font-size="13.5" font-weight="700" fill="#16202E" text-anchor="middle">利用者 U₁</text>
+        <rect x="30" y="66" width="190" height="40" rx="8" fill="#F8F9FB" stroke="#D9DEE6"/>
+        <text x="125" y="91" font-size="12.5" fill="#16202E" text-anchor="middle">ツイート K 件 × 各 L 語</text>
+        <line x1="125" y1="107" x2="125" y2="121" stroke="#16202E" stroke-width="1.4" marker-end="url(#f2ah)"/>
+        <rect x="30" y="122" width="190" height="40" rx="8" fill="#F8F9FB" stroke="#D9DEE6"/>
+        <text x="125" y="147" font-size="12.5" fill="#16202E" text-anchor="middle">単語埋め込み（GloVe で初期化）</text>
+        <line x1="125" y1="163" x2="125" y2="177" stroke="#16202E" stroke-width="1.4" marker-end="url(#f2ah)"/>
+        <rect x="30" y="178" width="190" height="40" rx="8" fill="#F8F9FB" stroke="#D9DEE6"/>
+        <text x="125" y="203" font-size="12.5" fill="#16202E" text-anchor="middle">GRU ＋ 注意プーリング</text>
+        <line x1="125" y1="219" x2="125" y2="233" stroke="#16202E" stroke-width="1.4" marker-end="url(#f2ah)"/>
+        <text x="125" y="250" font-size="12.5" font-weight="650" fill="#16202E" text-anchor="middle">ツイートのベクトル t¹₁ … t¹<tspan baseline-shift="sub" font-size="9">K</tspan></text>
+
+        <text x="755" y="56" font-size="13.5" font-weight="700" fill="#16202E" text-anchor="middle">利用者 U₂</text>
+        <rect x="660" y="66" width="190" height="40" rx="8" fill="#F8F9FB" stroke="#D9DEE6"/>
+        <text x="755" y="91" font-size="12.5" fill="#16202E" text-anchor="middle">ツイート K 件 × 各 L 語</text>
+        <line x1="755" y1="107" x2="755" y2="121" stroke="#16202E" stroke-width="1.4" marker-end="url(#f2ah)"/>
+        <rect x="660" y="122" width="190" height="40" rx="8" fill="#F8F9FB" stroke="#D9DEE6"/>
+        <text x="755" y="147" font-size="12.5" fill="#16202E" text-anchor="middle">単語埋め込み（共通）</text>
+        <line x1="755" y1="163" x2="755" y2="177" stroke="#16202E" stroke-width="1.4" marker-end="url(#f2ah)"/>
+        <rect x="660" y="178" width="190" height="40" rx="8" fill="#F8F9FB" stroke="#D9DEE6"/>
+        <text x="755" y="203" font-size="12.5" fill="#16202E" text-anchor="middle">GRU ＋ 注意プーリング（共通）</text>
+        <line x1="755" y1="219" x2="755" y2="233" stroke="#16202E" stroke-width="1.4" marker-end="url(#f2ah)"/>
+        <text x="755" y="250" font-size="12.5" font-weight="650" fill="#16202E" text-anchor="middle">ツイートのベクトル t²₁ … t²<tspan baseline-shift="sub" font-size="9">K</tspan></text>
+
+        <rect x="270" y="46" width="340" height="226" rx="12" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.6"/>
+        <text x="440" y="68" font-size="13.5" font-weight="700" fill="#1D4ED8" text-anchor="middle">結合注意（coupled attention）</text>
+        <text x="440" y="88" font-size="12" fill="#16202E" text-anchor="middle">全組の類似度 s<tspan baseline-shift="sub" font-size="9">ij</tspan> = W<tspan baseline-shift="sub" font-size="9">c</tspan> [t¹ᵢ ; t²ⱼ] + b<tspan baseline-shift="sub" font-size="9">c</tspan></text>
+        <g id="f2grid"></g>
+        <text x="440" y="262" font-size="12" fill="#16202E" text-anchor="middle">各行・各列の最大値 → ソフトマックス → 重み</text>
+
+        <line x1="220" y1="246" x2="268" y2="166" stroke="#16202E" stroke-width="1.4" marker-end="url(#f2ah)"/>
+        <line x1="660" y1="246" x2="612" y2="166" stroke="#16202E" stroke-width="1.4" marker-end="url(#f2ah)"/>
+
+        <rect x="30" y="290" width="230" height="44" rx="10" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="1.4"/>
+        <text x="145" y="317" font-size="13" font-weight="650" fill="#1D4ED8" text-anchor="middle">u₁ = Σᵢ a⁽¹⁾ᵢ t¹ᵢ</text>
+        <rect x="620" y="290" width="230" height="44" rx="10" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="1.4"/>
+        <text x="735" y="317" font-size="13" font-weight="650" fill="#1D4ED8" text-anchor="middle">u₂ = Σⱼ a⁽²⁾ⱼ t²ⱼ</text>
+        <rect x="330" y="290" width="220" height="44" rx="10" fill="#1D4ED8"/>
+        <text x="440" y="317" font-size="13.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">スコア s(u₁, u₂) = cos(u₁, u₂)</text>
+        <line x1="262" y1="312" x2="328" y2="312" stroke="#1D4ED8" stroke-width="1.6" marker-end="url(#f2ahb)"/>
+        <line x1="618" y1="312" x2="552" y2="312" stroke="#1D4ED8" stroke-width="1.6" marker-end="url(#f2ahb)"/>
+        <text x="440" y="362" font-size="12.5" fill="#16202E" text-anchor="middle">負例 U₃ とも同じ計算をして（図では省略）、ヒンジ損失 max{0, λ − s(u₁,u₂) + s(u₁,u₃)} を小さくする</text>
+      </svg>
+      <figcaption>図2　CoupleNet の構造。論文の Figure 2 は arXiv の既定ライセンスのため転載せず、本文の式と説明から解説者が描いた模式図。中央の表の色の濃さは仮のもの。</figcaption>
+    </figure>
+    <p>1 段目はツイートの表現である。各語を、Twitter のコーパスで学習した GloVe で初期化した \(d\) 次元の埋め込みにし、各ツイートを GRU に通して \(n\) 次元の隠れ状態の列 \(\mathbf{H}\in\mathbb{R}^{L\times n}\) を得る。最後の隠れ状態だけを使う代わりに、注意プーリングで語ごとの重みを学び、ノイズになる語を抑える。</p>
+    <div class="eq">\[ \mathbf{Y}=\tanh(W_y\mathbf{H}),\qquad a=\mathrm{softmax}(w^{\top}\mathbf{Y}),\qquad r=\mathbf{H}\,a^{\top} \]</div>
+    <p>\(r\in\mathbb{R}^{n}\) がツイートのベクトルで、注意プーリングのパラメータはすべてのツイートと二人の利用者で共通である。</p>
+    <p>2 段目が<span class="B">結合注意</span>で、利用者ごとの \(K\) 本のツイートのベクトルを 1 本の利用者の表現にまとめる。\(U_1\) のツイート \(t^1_i\) と \(U_2\) のツイート \(t^2_j\) のすべての組について、全結合層で類似度を計算し、\(K\times K\) の表 \(\mathbf{S}\) を作る。</p>
+    <div class="eq">\[ s_{ij}=W_c\,[\,t^1_i\,;\,t^2_j\,]+b_c \]</div>
+    <p>\(U_1\) のツイート \(i\) の重要度は、そのツイートが \(U_2\) のツイートのどれかに対して持つ最も強い類似度で測る。各行・各列の最大値をとり、ソフトマックスで重みにして、ツイートのベクトルの重みつきの和を利用者の表現にする（論文の式を添字で書き直した）。</p>
+    <div class="eq">\[ a^{(1)}_i=\mathrm{softmax}_i\Bigl(\max_{j}s_{ij}\Bigr),\qquad a^{(2)}_j=\mathrm{softmax}_j\Bigl(\max_{i}s_{ij}\Bigr) \]</div>
+    <div class="eq">\[ u_1=\sum_i a^{(1)}_i\,t^1_i,\qquad u_2=\sum_j a^{(2)}_j\,t^2_j \]</div>
+    <p>負例の組 \((U_1, U_3)\) には、\(U_1\) と \(U_3\) の間で結合注意を計算し直す。論文の狙いは相手によって \(U_1\) のどのツイートに注目するかを変えることにある。</p>
+    <p>3 段目でスコアと損失を計算する。二人の表現のコサイン類似度 \(s(u_1,u_2)=\frac{u_1\cdot u_2}{|u_1||u_2|}\) をスコアにし、マージン \(\lambda\) のヒンジ損失を最小化する。カップルの組のスコアが負例の組のスコアを \(\lambda\) 以上上回るように学習する。</p>
+    <div class="eq">\[ J=\max\{\,0,\ \lambda-s(u_1,u_2)+s(u_1,u_3)\,\} \]</div>
+
+    <div class="lab" id="ca-lab" aria-label="結合注意の重みが相手によってどう変わるかを試す模式図">
+      <div class="ctrl">
+        <div class="choice" role="group" aria-label="候補の相手">
+          <span class="cap">候補の相手を選ぶ</span>
+          <button type="button" data-c="0" aria-pressed="true">候補 A：K-POP の話題が多い</button>
+          <button type="button" data-c="1" aria-pressed="false">候補 B：学校の話題が多い</button>
+          <button type="button" data-c="2" aria-pressed="false">候補 C：共通の話題がない</button>
+        </div>
+        <div class="choice mode" role="group" aria-label="類似度の形">
+          <span class="cap">類似度の形</span>
+          <button type="button" data-m="0" aria-pressed="true">話題が一致すると高い（論文の説明する狙い）</button>
+          <button type="button" data-m="1" aria-pressed="false">各ツイートの項の和（論文の式の形）</button>
+        </div>
+        <div class="kv">
+          <span>U₁ で重みが最大のツイート</span><output id="ca-top" class="B">–</output>
+          <span>その重み</span><output id="ca-topw" class="B">–</output>
+        </div>
+      </div>
+      <svg id="ca-svg" viewBox="0 0 560 366" role="img" aria-label="U₁ の5件のツイートと候補の5件のツイートの類似度の表、各行の最大値、ソフトマックスで求めた U₁ のツイートの重み。"></svg>
+      <p class="note" style="grid-column: 1 / -1">模式図。ツイートの話題と類似度の値は解説者が決めた仮のもので、論文の学習済みモデルの値ではない。「話題が一致すると高い」では、同じ話題の組の類似度を 2、学校行事と勉強の組を 1、ほかを 0 とした。「各ツイートの項の和」では、論文の式 \(s_{ij}=W_c[t^1_i;t^2_j]+b_c\) が \(t^1_i\) だけの項と \(t^2_j\) だけの項の和に分かれることを、話題ごとに決めた仮の値の和で表した。</p>
+    </div>
+    <p>上の模式図で「各ツイートの項の和」を選ぶと、候補を替えても \(U_1\) の重みは変わらない。これは解説者の計算による指摘である。論文の式のように類似度が1層の線形変換なら、\(s_{ij}\) は \(t^1_i\) だけで決まる項と \(t^2_j\) だけで決まる項の和に分かれ、\(\max_j s_{ij}\) の第2項はどの \(i\) でも同じ値になる。ソフトマックスは全体に足した定数の影響を受けないので、\(a^{(1)}\) は相手 \(U_2\) によらなくなる。論文は類似度を「フィードフォワードのニューラルネットワーク」で計算すると書いているが、本文には式の1層しかなく、実装に非線形の層があるかは本文から分からない。</p>
+  </section>
+
+  <section id="setup">
+    <div class="kicker">実験の設定</div>
+    <h2>100 人の負例の中で正解の相手を何位に並べられるかを、6 つの基準手法と比べた</h2>
+    <p>評価は LoveBirds2M で行う。各テストの組について 100 人の利用者を負例として抜き出し、その中で正解の相手を順位づける。指標は、上位 \(N\) 人に正解が入った割合 HR@\(N\)（\(N=10,5,3\)）、1 位に置けた割合（論文は Accuracy と呼ぶ）、平均逆順位 MRR、平均順位 Mean Rank である。ツイートの件数 \(\eta\) は \(\{10,20,50,100,150,200\}\) の中で変えて比べた。</p>
+    <p>関係の推薦には確立したベンチマークがないため、著者らは6つの基準手法を用意した（表1）。ニューラルネットの手法はすべて CoupleNet と同じ Siamese 型の構造、コサイン類似度、ヒンジ損失で学習し、エンコーダーだけを替えている。</p>
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead>
+          <tr><th>手法</th><th style="text-align:left">利用者の表現の作り方</th></tr>
+        </thead>
+        <tbody>
+          <tr><td class="A">RankSVM (Tf-idf)</td><td class="wrap">頻度の高い 5,000 個の n-gram（1〜3 語）の tf-idf ベクトル。線形カーネルの RankSVM</td></tr>
+          <tr><td class="A">RankSVM (Embed)</td><td class="wrap">学習済みの単語埋め込み（固定）を二人の全単語について足したもの</td></tr>
+          <tr><td class="A">MLP (Embed)</td><td class="wrap">各単語の埋め込みを ReLU の 2 層 MLP で変換して足す</td></tr>
+          <tr><td class="A">DeepCoNN</td><td class="wrap">全ツイートをつないで CNN（幅 3、フィルター 100 個、最大値プーリング）で符号化。レビューによるアイテム推薦の手法で、FM 層をコサイン類似度に替えて使う</td></tr>
+          <tr><td class="A">GRU</td><td class="wrap">全ツイートをつないで 1 本の系列として GRU（100 次元）で符号化</td></tr>
+          <tr><td class="A">H-GRU</td><td class="wrap">ツイートごとに GRU で符号化し（最後の隠れ状態）、全ツイートを足す。注意の層をすべて外した CoupleNet にあたる</td></tr>
+          <tr class="hl"><td class="B">CoupleNet</td><td class="wrap">GRU と注意プーリングでツイートを符号化し、結合注意でまとめる</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表1　比較した手法（論文の Algorithms Compared の節から解説者が整理）。DeepCoNN の FM 層を外した理由について、論文はこの問題では FM 層が性能を大きく下げたと脚注に書いている。</p>
+    <p>実装は TensorFlow で、Adam（学習率 \(10^{-3}\)）で 10 エポック学習し、検証データで最も良かった結果を報告する。バッチサイズは \(\{16,32,64\}\)、マージンは \(\{0.1,0.2,0.5\}\) から選ぶ。テキストは NLTK のツイート用のトークナイザーで分割し、5 回以下しか出ない語を未知語にし、各ツイートを 10 語で切る。初期の実験で、1 ツイートの語数を増やしても性能は上がらなかったとしている。</p>
+  </section>
+
+  <section id="results">
+    <div class="kicker">結果</div>
+    <h2>CoupleNet はすべての基準手法を上回り、上位 10 人に正解の相手が入る割合は約 64% だった</h2>
+    <p>主な結果は 6 つの指標をツイートの件数 \(\eta\) の関数として描いた論文の Figure 3 にある。図の値の表は論文にないため、このページでは図から値を読まず、本文に書かれた比較を表2にまとめた。</p>
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead>
+          <tr><th>比較</th><th style="text-align:left">本文の記述</th></tr>
+        </thead>
+        <tbody>
+          <tr><td class="B">CoupleNet と DeepCoNN</td><td class="wrap">ほとんどの指標で、DeepCoNN に対する相対改善率がおよそ 180〜200%</td></tr>
+          <tr><td class="B">CoupleNet と GRU</td><td class="wrap">すべての指標で、およそ 4 倍の相対改善</td></tr>
+          <tr><td class="A">DeepCoNN と GRU</td><td class="wrap">DeepCoNN が GRU のおよそ 2 倍</td></tr>
+          <tr><td class="A">H-GRU と GRU</td><td class="wrap">H-GRU が GRU を大きく上回るが、CoupleNet には大きく及ばない</td></tr>
+          <tr><td class="A">MLP (Embed)</td><td class="wrap">DeepCoNN を上回る強い基準手法だが、CoupleNet よりかなり低い</td></tr>
+          <tr><td class="A">RankSVM の2手法</td><td class="wrap">どちらも低い。Tf-idf がときどき Embed をわずかに上回り、ツイートの件数に対して成績が上下する</td></tr>
+          <tr class="hl"><td class="B">CoupleNet の最高値</td><td class="wrap">HR@10 がおよそ 64%、1 位に置けた割合が 25%</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表2　手法の比較（論文の Discussion and Analysis と Overall Quantitative Findings の節から解説者が整理）。</p>
+    <p>論文は差の理由を次のように考察している。全ツイートを 1 本の長い系列にすると、再帰型のモデルは長い系列をうまく扱えず性能が大きく落ちる。H-GRU は長さ 10 の系列を共通のパラメータで \(K\) 回符号化するので GRU より良いが、CoupleNet はさらに注意の層でノイズを除き、重要な語に注目できる。MLP と RankSVM (Embed) は同じ特徴を使うので、差は ReLU による非線形の変換と 2 層の構造から来ると著者らは見ている。</p>
+    <p>RankSVM の2手法を除き、ツイートの件数を増やすほど成績ははっきり上がった。論文は、ツイートが多いほど利用者の関心や性格がよく分かるからだと説明し、伸びは対数的で、ある件数を超えると頭打ちになるように見えると述べている。学習時間は 1 人 200 件のツイートで中程度の GPU を使って 1 エポックあたり約 2 分だった。</p>
+    <p>部品ごとの効果は \(\eta=200\) の HR@10 で調べている（表3、図3）。注意の層を片方だけ外したときの低下は小さいが、両方を外すと 13.9 ポイント下がり、それぞれの低下の和（6.4 ポイント）より大きい。コサイン類似度を出力が 0〜1 の MLP に替えたときと、ペアワイズの損失をポイントワイズの交差エントロピーに替えたときは、HR@10 が 30 台まで下がった。論文はポイントワイズにすると性能が半分になったと述べ、ペアワイズの順位学習が重要だとしている。</p>
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead>
+          <tr><th>モデル</th><th>HR@10（%）</th><th>CoupleNet との差</th></tr>
+        </thead>
+        <tbody>
+          <tr class="hl"><td class="B">CoupleNet</td><td class="B">64.1</td><td>–</td></tr>
+          <tr><td class="A">結合注意を外す</td><td>61.6</td><td>−2.5</td></tr>
+          <tr><td class="A">ツイート内の注意（GRU の注意）を外す</td><td>60.2</td><td>−3.9</td></tr>
+          <tr><td class="A">両方の注意を外す</td><td>50.2</td><td>−13.9</td></tr>
+          <tr><td class="A">コサイン類似度を外す（MLP にする）</td><td>33.8</td><td>−30.3</td></tr>
+          <tr><td class="A">ペアワイズをやめる（ポイントワイズにする）</td><td>36.1</td><td>−28.0</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表3　部品を外したときの HR@10（\(\eta=200\)、論文 Table 1 から転記）。論文の表は差を「−2.5%」のように % で書いているが、値は HR@10 の差（ポイント）である。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 880 300" role="img" aria-label="論文 Table 1 の HR@10 の横棒グラフ。CoupleNet が 64.1、結合注意を外すと 61.6、ツイート内の注意を外すと 60.2、両方を外すと 50.2、コサイン類似度を外すと 33.8、ペアワイズをやめると 36.1。">
+        <text x="20" y="26" font-size="14.5" font-weight="650" fill="#16202E">部品を外したときの HR@10（%、η = 200。論文 Table 1 の値から作図）</text>
+        <text x="320" y="68" font-size="12.5" font-weight="600" fill="#16202E" text-anchor="end">CoupleNet</text>
+        <rect x="330" y="54" width="384.6" height="20" rx="3" fill="#1D4ED8"/>
+        <text x="722.6" y="69" font-size="12.5" font-weight="700" fill="#1D4ED8">64.1</text>
+        <text x="320" y="108" font-size="12.5" font-weight="600" fill="#16202E" text-anchor="end">結合注意を外す</text>
+        <rect x="330" y="94" width="369.6" height="20" rx="3" fill="#C2410C"/>
+        <text x="707.6" y="109" font-size="12.5" fill="#C2410C">61.6</text>
+        <text x="320" y="148" font-size="12.5" font-weight="600" fill="#16202E" text-anchor="end">ツイート内の注意を外す</text>
+        <rect x="330" y="134" width="361.2" height="20" rx="3" fill="#C2410C"/>
+        <text x="699.2" y="149" font-size="12.5" fill="#C2410C">60.2</text>
+        <text x="320" y="188" font-size="12.5" font-weight="600" fill="#16202E" text-anchor="end">両方の注意を外す</text>
+        <rect x="330" y="174" width="301.2" height="20" rx="3" fill="#C2410C"/>
+        <text x="639.2" y="189" font-size="12.5" fill="#C2410C">50.2</text>
+        <text x="320" y="228" font-size="12.5" font-weight="600" fill="#16202E" text-anchor="end">コサイン類似度を外す</text>
+        <rect x="330" y="214" width="202.8" height="20" rx="3" fill="#C2410C"/>
+        <text x="540.8" y="229" font-size="12.5" fill="#C2410C">33.8</text>
+        <text x="320" y="268" font-size="12.5" font-weight="600" fill="#16202E" text-anchor="end">ペアワイズをやめる</text>
+        <rect x="330" y="254" width="216.6" height="20" rx="3" fill="#C2410C"/>
+        <text x="554.6" y="269" font-size="12.5" fill="#C2410C">36.1</text>
+        <line x1="330" y1="46" x2="330" y2="282" stroke="#16202E" stroke-width="1"/>
+      </svg>
+      <figcaption>図3　表3の HR@10 を横棒で示した図（論文 Table 1 の値から解説者が作図。横軸は 0 から始まる）。</figcaption>
+    </figure>
+    <p>論文は、HR@10 が約 64% であることを「上位 10 人を薦めれば 64% の確率で実際の相手がその中に入る」と読み、問題の難しさを考えれば有望な結果だとしている。そのうえで、テキストにもとづく関係の推薦は成り立ちうるが、モデルの選び方が重要だと結論づけている。参考までに、候補を無作為に並べた場合に上位 10 人に正解が入る割合はおよそ 1 割、1 位になる割合はおよそ 1% である（解説者の計算で、論文はこの比較を示していない）。</p>
+  </section>
+
+  <section id="qualitative">
+    <div class="kicker">定性分析</div>
+    <h2>注意の重みから、共通の趣味や同じ年代を示すツイートが二人を結びつけていると読み取れる場合がある</h2>
+    <p>結合注意の重みを見ると、各利用者のどのツイートが利用者の表現と予測に最も寄与したかが分かる。論文は実際のカップルの例を3つ示している（ツイートは特定されないよう少し書き換えてあり、アカウントは示していない）。</p>
+    <ul class="def">
+      <li><strong>共通の趣味</strong>：二人とも韓国のアイドルグループ BTS のファンの例では、メンバーの名前やグループ名を含むツイートが二人とも上位の重みを持ち、CoupleNet はこの組を 1 位に置いた（論文 Table 2）。一方、文脈のない「ありがとう」のようなツイートがなぜ上位に来たかは分かりにくいと論文は認めている。</li>
+      <li><strong>属性と年代</strong>：高校の行事（homecoming など）についてのツイートが二人とも上位に来た例がある（論文 Table 3）。年齢や居住地は入力にないので、CoupleNet は語の使い方から利用者の属性を推し量り、高校生には高校生を薦めやすくなると論文は考察している。上位のツイートが二人とも明るい内容だったことから、論文は感情や気分も予測に関わっている可能性を挙げている。</li>
+      <li><strong>明示的な手がかりがない組</strong>：上位のツイートが気分についての投稿ばかりで、内容も一致しない組を、CoupleNet が 1 位に置いた例もある（論文 Table 4）。論文は、CoupleNet が単純な語の一致を超えて、感情や性格のような潜在的なパターンを学んでいるのではないかと考察している。</li>
+    </ul>
+    <p>論文は説明のしやすさの限界も述べている。そもそも二人のプロフィールに解釈できる内容がない場合があり、二人が交際する理由は人間にも説明しにくい。そのため著者らは、CoupleNet の出力は参考にとどめるよう勧め、数百〜数千件のツイートを社会科学者や言語学者が効率よく分析するために、注意で並べ替えたリストを使う方法を一例として挙げている。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">相互推薦の研究の中での位置づけ</div>
+    <h2>相互推薦とは目的の違う問題として、テキストだけで二人の相性を推定する方法を示した</h2>
+    <p>論文はオンラインデートの推薦の先行研究として、メッセージの履歴に LDA を使う <a href="../tu-2014/">Tu ら（2014）</a>、利用者のやりとりのグラフでリンク予測として解く <a href="../xia-2015/">Xia ら（2015）</a> と Xia ら（2014）、プロフィールの類似度と協調フィルタリングを組み合わせる CCR（Akehurst ら 2011）を挙げる。いずれも出会い系サービスで双方向の「いいね」や返信を成功とみなす相互推薦で、出会い系サービスとの共同研究で得た非公開のデータを使っている。本論文はこれらと目的が異なるとして、相手が応じるかではなく良い関係の本質を関数として近似し、二人の相性のスコアを学ぶ問題を扱う。</p>
+    <ul class="def">
+      <li><strong>解く問題と前提</strong>：入力は二人のツイートだけで、属性や位置の情報は使わない。愛情を伝えるツイートを交わした二人を、少なくともその時点で交際しているカップルとみなす。スコアは二人について対称なコサイン類似度で、相互推薦の多くの研究のように二人それぞれの関心を別々に推定することはしない。</li>
+      <li><strong>論文が主張する新しさ</strong>：関係の推薦という問題、遠隔教師による最初の公開データ（ツイートの ID の形で配布）、関係の推薦と相互推薦の両方で最初の深層学習のモデル、注意の重みによる説明を挙げている。</li>
+      <li><strong>評価の範囲</strong>：評価は無作為に抜き出した 100 人の負例との順位づけで、実際のサービスでの推薦やオンライン実験はしていない。主な比較は図だけで示され、数値の表は部品を外す実験（\(\eta=200\) の HR@10）だけである。交際を始めたあとのツイートがタイムラインに残りうることは論文も認めている。</li>
+      <li><strong>今後の課題</strong>：論文はより大きなベンチマークの構築と、画像を含む Instagram への拡張を挙げている。データの配布先として論文は GitHub のリポジトリ（vanzytay/ICWSM18_LB2M）を示している。</li>
+    </ul>
+    <p>このリストの相互推薦の系統では、RECON（Pizzato ら 2010）以来、両側の関心を推定して1つのスコアにまとめる手法が多い。本論文は双方向の反応を予測せず、実在のカップルという別の正解からテキストの深層学習で相性を学ぶ点で、相互推薦の周辺にある研究にあたる。この整理は解説者によるものである。</p>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@inproceedings{tay2018couplenet,
+  title     = {CoupleNet: Paying Attention to Couples with Coupled Attention for Relationship Recommendation},
+  author    = {Tay, Yi and Luu, Anh Tuan and Hui, Siu Cheung},
+  booktitle = {Proceedings of the Twelfth International AAAI Conference on Web and Social Media (ICWSM 2018)},
+  pages     = {415--424},
+  year      = {2018},
+  doi       = {10.1609/icwsm.v12i1.15007}
+}</pre>
+    </div>
+    <p class="src">ページの数式・数値は arXiv 版（1805.11535v1、2018 年 5 月 29 日）の LaTeX 原稿にもとづく。AAAI の ICWSM 2018 論文集に載った版（DOI 10.1609/icwsm.v12i1.15007、415〜424 ページ）の本文とも、ページに書いた数値が一致することを確かめた。arXiv の既定の非独占配布ライセンスで、論文集版も AAAI の著作権表示があるため、論文の図は転載せず、模式図と本文・表の数値からの作図を使った。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- figure 2: decorative similarity grid (illustrative shades only) ----------
+(function () {
+  var NS = 'http://www.w3.org/2000/svg', g = document.getElementById('f2grid');
+  var shade = [[0.15, 0.30, 0.85, 0.20, 0.10], [0.25, 0.10, 0.20, 0.35, 0.15], [0.10, 0.55, 0.15, 0.10, 0.30], [0.20, 0.15, 0.30, 0.15, 0.25], [0.10, 0.20, 0.15, 0.40, 0.10]];
+  function el(tag, a) { var e = document.createElementNS(NS, tag); for (var k in a) e.setAttribute(k, a[k]); g.appendChild(e); return e; }
+  var x0 = 380, y0 = 100, cs = 26;
+  for (var i = 0; i < 5; i++) for (var j = 0; j < 5; j++) {
+    var v = shade[i][j];
+    el('rect', { x: x0 + j * cs, y: y0 + i * cs, width: cs - 3, height: cs - 3, rx: 3, fill: 'rgba(29,78,216,' + (0.12 + 0.8 * v).toFixed(2) + ')' });
+  }
+  for (var r = 0; r < 5; r++) {
+    var m = Math.max.apply(null, shade[r]);
+    el('rect', { x: x0 - 40, y: y0 + r * cs + 4, width: 30 * m + 4, height: cs - 11, rx: 2, fill: '#1D4ED8' });
+  }
+  var t1 = el('text', { x: x0 - 46, y: y0 + 5 * cs / 2 + 4, 'font-size': 11.5, fill: '#16202E', 'text-anchor': 'end' }); t1.textContent = 'a⁽¹⁾ →';
+  var t2 = el('text', { x: x0 + 5 * cs + 6, y: y0 + 5 * cs / 2, 'font-size': 11.5, fill: '#16202E' }); t2.textContent = '← U₁ の行';
+  var t3 = el('text', { x: x0 + 5 * cs / 2, y: y0 + 5 * cs + 16, 'font-size': 11.5, fill: '#16202E', 'text-anchor': 'middle' }); t3.textContent = '↑ U₂ の列（列の最大値から a⁽²⁾）';
+})();
+
+// ---------- interactive: coupled attention (toy) ----------
+(function () {
+  var NS = 'http://www.w3.org/2000/svg', svg = document.getElementById('ca-svg');
+  var U1 = ['K-POP', '学校行事', '食べ物', '気分', '勉強'];
+  var CANDS = [
+    ['K-POP', '気分', 'ゲーム', '天気', 'K-POP'],
+    ['学校行事', '勉強', '天気', '学校行事', 'ゲーム'],
+    ['ゲーム', '天気', '映画', '旅行', '仕事']
+  ];
+  var F = { 'K-POP': 0.8, '学校行事': 0.6, '食べ物': 0.2, '気分': 1.0, '勉強': 0.3, 'ゲーム': 0.4, '天気': 0.1, '映画': 0.5, '旅行': 0.3, '仕事': 0.2 };
+  function sim(a, b, mode) {
+    if (mode === 1) return F[a] + F[b];
+    if (a === b) return 2;
+    if ((a === '学校行事' && b === '勉強') || (a === '勉強' && b === '学校行事')) return 1;
+    return 0;
+  }
+  function softmax(v) { var m = Math.max.apply(null, v), e = v.map(function (x) { return Math.exp(x - m); }), s = e.reduce(function (p, q) { return p + q; }, 0); return e.map(function (x) { return x / s; }); }
+  function el(tag, a, parent, txt) { var e = document.createElementNS(NS, tag); for (var k in a) e.setAttribute(k, a[k]); (parent || svg).appendChild(e); if (txt !== undefined) e.textContent = txt; return e; }
+  var state = { c: 0, m: 0 };
+  var x0 = 112, y0 = 70, cw = 50, ch = 40;
+  function draw() {
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+    var cand = CANDS[state.c], S = [], rowMax = [], colMax = [];
+    for (var i = 0; i < 5; i++) { S.push([]); for (var j = 0; j < 5; j++) S[i].push(sim(U1[i], cand[j], state.m)); }
+    for (i = 0; i < 5; i++) rowMax.push(Math.max.apply(null, S[i]));
+    for (j = 0; j < 5; j++) { var mm = -1e9; for (i = 0; i < 5; i++) mm = Math.max(mm, S[i][j]); colMax.push(mm); }
+    var a1 = softmax(rowMax), a2 = softmax(colMax);
+    var smax = 2;
+    el('text', { x: x0 + 2.5 * cw, y: 18, 'font-size': 13, 'font-weight': 650, fill: '#16202E', 'text-anchor': 'middle' }, null, '候補のツイート（列）');
+    el('text', { x: 8, y: 18, 'font-size': 13, 'font-weight': 650, fill: '#16202E' }, null, 'U₁ のツイート');
+    el('text', { x: x0 + 5 * cw + 14, y: 18, 'font-size': 13, 'font-weight': 650, fill: '#16202E' }, null, '行の最大');
+    el('text', { x: x0 + 5 * cw + 80, y: 18, 'font-size': 13, 'font-weight': 650, fill: '#1D4ED8' }, null, 'U₁ の重み a⁽¹⁾');
+    for (j = 0; j < 5; j++) el('text', { x: x0 + j * cw + cw / 2 - 1, y: y0 - 12, 'font-size': cand[j].length > 3 ? 10.5 : 11.5, fill: '#16202E', 'text-anchor': 'middle' }, null, cand[j]);
+    var top = 0; for (i = 1; i < 5; i++) if (a1[i] > a1[top]) top = i;
+    for (i = 0; i < 5; i++) {
+      var y = y0 + i * ch;
+      el('text', { x: 8, y: y + ch / 2 + 4, 'font-size': 12.5, 'font-weight': i === top ? 700 : 500, fill: i === top ? '#1D4ED8' : '#16202E' }, null, U1[i]);
+      for (j = 0; j < 5; j++) {
+        var v = S[i][j] / smax; if (v > 1) v = 1;
+        el('rect', { x: x0 + j * cw, y: y + 2, width: cw - 4, height: ch - 6, rx: 4, fill: 'rgba(29,78,216,' + (0.06 + 0.8 * v).toFixed(2) + ')' });
+        el('text', { x: x0 + j * cw + cw / 2 - 2, y: y + ch / 2 + 4, 'font-size': 11.5, fill: v > 0.55 ? '#FFFFFF' : '#16202E', 'text-anchor': 'middle' }, null, S[i][j].toFixed(1));
+      }
+      el('text', { x: x0 + 5 * cw + 30, y: y + ch / 2 + 4, 'font-size': 12.5, 'font-weight': 600, fill: '#16202E', 'text-anchor': 'middle' }, null, rowMax[i].toFixed(1));
+      var bw = 150 * a1[i];
+      el('rect', { x: x0 + 5 * cw + 80, y: y + 10, width: bw, height: ch - 18, rx: 3, fill: '#1D4ED8' });
+      el('text', { x: x0 + 5 * cw + 86 + bw, y: y + ch / 2 + 4, 'font-size': 12, 'font-weight': 600, fill: '#1D4ED8' }, null, Math.round(a1[i] * 100) + '%');
+    }
+    var yb = y0 + 5 * ch + 6;
+    el('text', { x: 8, y: yb + 16, 'font-size': 12, fill: '#5B6676' }, null, '列の最大');
+    el('text', { x: 8, y: yb + 40, 'font-size': 12, fill: '#5B6676' }, null, '候補の重み');
+    for (j = 0; j < 5; j++) {
+      el('text', { x: x0 + j * cw + cw / 2 - 2, y: yb + 16, 'font-size': 12, fill: '#16202E', 'text-anchor': 'middle' }, null, colMax[j].toFixed(1));
+      el('text', { x: x0 + j * cw + cw / 2 - 2, y: yb + 40, 'font-size': 12, 'font-weight': 600, fill: '#1D4ED8', 'text-anchor': 'middle' }, null, Math.round(a2[j] * 100) + '%');
+    }
+    el('text', { x: 8, y: 358, 'font-size': 11.5, fill: '#5B6676' }, null, '色の濃さは類似度（仮の値）。重みは最大値をソフトマックスにかけたもの。');
+    document.getElementById('ca-top').textContent = U1[top];
+    document.getElementById('ca-topw').textContent = Math.round(a1[top] * 100) + '%';
+  }
+  function bind(sel, key) {
+    var btns = document.querySelectorAll(sel);
+    Array.prototype.forEach.call(btns, function (b) {
+      b.addEventListener('click', function () {
+        state[key] = +b.getAttribute(key === 'c' ? 'data-c' : 'data-m');
+        Array.prototype.forEach.call(btns, function (x) { x.setAttribute('aria-pressed', x === b ? 'true' : 'false'); });
+        draw();
+      });
+    });
+  }
+  bind('#ca-lab .choice:not(.mode) button', 'c');
+  bind('#ca-lab .choice.mode button', 'm');
+  draw();
+})();
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

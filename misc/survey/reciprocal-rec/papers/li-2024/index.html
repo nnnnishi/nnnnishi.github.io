@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Li・Cheng・Dai（2024）：種類ごとの最低人数と総定員のある市場で、企業の選好を学びながら安定なマッチングを推薦する（論文解説）</title>
+<meta name="description" content="Two-sided Competing Matching Recommendation Markets With Quota and Complementary Preferences Constraints（ICML 2024）の非公式の解説。トンプソン・サンプリングで企業の選好を推定し、二段階の受け入れ保留法（double matching）で種類ごとの最低人数と総定員を満たす安定なマッチングを決める MMTS と、その後悔の上界を紹介する。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = the trap of UCB, mis-ranked matches, rejections
+            --b (blue)   = MMTS (Thompson sampling + double matching) and its results
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+html[data-lang="en"] .lead { line-height: 1.45; letter-spacing: -0.005em; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-en); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+html[data-lang="ja"] .tb { font-family: var(--font-ja); }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.5rem/1.15 var(--font-en); letter-spacing: -0.02em; }
+html[data-lang="ja"] .points .k { font-family: var(--font-ja); font-size: 1.3rem; letter-spacing: 0; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+html[data-lang="ja"] .kicker { letter-spacing: 0.08em; }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 30ch; }
+html[data-lang="en"] h2 { line-height: 1.2; letter-spacing: -0.018em; }
+html[data-lang="ja"] h2 { max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.75rem; }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- interactive figure (optional; markup in the example page) ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: minmax(14rem, 18rem) 1fr; gap: 1.6rem; background: var(--paper); }
+.ctrl { display: flex; flex-direction: column; gap: 1.1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl .mix { height: 10px; border-radius: 999px; overflow: hidden; display: flex; background: var(--a); }
+.ctrl .mix i { display: block; background: var(--b); height: 100%; }
+.ctrl .legend { display: flex; justify-content: space-between; font-size: 0.82rem; color: var(--muted); }
+.grid { display: grid; grid-template-columns: auto 1fr 1fr; gap: 0.5rem 0.75rem; align-items: stretch; font-size: 0.92rem; }
+.grid .h { font-weight: 600; color: var(--muted); font-size: 0.82rem; align-self: end; }
+.cell { border: 1px solid var(--hair); border-radius: 10px; padding: 0.65rem 0.75rem; display: flex; flex-direction: column; gap: 0.4rem; }
+.cell .bar { height: 8px; background: var(--panel); border-radius: 999px; overflow: hidden; display: flex; }
+.cell .bar i { display: block; height: 100%; }
+.cell .bar i.fa { background: var(--a); } .cell .bar i.fb { background: var(--b); }
+.cell .nums { display: flex; justify-content: space-between; font: 500 0.85rem var(--font-mono); gap: 0.5rem; }
+.cell.bad { border-color: var(--a); background: var(--a-soft); }
+.rowlab { display: flex; flex-direction: column; justify-content: center; font-weight: 600; font-size: 0.88rem; line-height: 1.35; }
+.rowlab small { font-weight: 400; color: var(--muted); }
+.note { font-size: 0.88rem; color: var(--muted); grid-column: 1 / -1; line-height: 1.6; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+.points .k .katex { font-size: 1.1em; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  .lab { grid-template-columns: 1fr; padding: 1rem; }
+  .cell .nums { flex-direction: column; gap: 0; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.4rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { max-width: var(--prose); overflow-x: auto; }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← 双方向市場の推薦 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">ICML · 2024</div>
+  <h1>Two-sided Competing Matching Recommendation Markets With Quota and Complementary Preferences Constraints</h1>
+  <p class="subtitle">定員と補完的な選好の制約がある、双方向の競合するマッチング推薦市場</p>
+
+  <ul class="authors">
+    <li><b>Yuantong Li</b><span>UCLA 統計・データサイエンス学科</span></li>
+    <li><b>Guang Cheng</b><span>UCLA 統計・データサイエンス学科</span></li>
+    <li><b>Xiaowu Dai</b><span>UCLA 統計・データサイエンス学科、生物統計学科</span></li>
+  </ul>
+
+  <p class="lead">求人のマッチングでは、企業が「データサイエンティストを 2 人以上、ソフトウェア開発者を 2 人以上、合わせて 5 人まで」（論文の例 1）のように、働き手の種類ごとの最低人数と総定員を持つことがある。働き手から企業への選好はプラットフォームに分かっているが、企業が働き手をどう評価するかは分からず、マッチングの結果から学ぶしかない。Li らはこの問題をバンディット問題として定式化し、トンプソン・サンプリングで企業の選好を推定して、<span class="B">二段階の受け入れ保留法（double matching）</span>でマッチングを決める MMTS を提案した。各回のマッチングが安定であることと、全企業のベイズ後悔が \(\widetilde{O}(Q\sqrt{K_{\max}T})\) で抑えられることを示した。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://proceedings.mlr.press/v235/li24n.html">論文（PMLR）</a>
+    <a class="btn" href="https://arxiv.org/abs/2301.10230">arXiv</a>
+    <a class="btn" href="https://github.com/Likelyt/Double-Matching">コード</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。種類ごとの最低人数と総定員を持つ企業と働き手の市場、UCB が誤った順位から抜け出せない例、二段階の受け入れ保留法、企業 2 の順位の誤りで企業 1 の後悔が負になる例、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">二段階の DA で安定にする</span><span class="d">1 回目は種類ごとに最低人数までを受け入れ保留法（DA）で決め、2 回目は残りの定員を種類を区別しない DA で埋める。両側の選好が与えられれば、結果は企業にとって最良の安定マッチングになる（定理 5.1）。</span></li>
+    <li><span class="k">UCB の探索不足を避ける</span><span class="d">誤った順位から UCB が抜け出せない企業 3 社・働き手 3 人の例で、最適なマッチングと一致した回の割合は UCB が 0.031、MMTS が 0.741 だった（100 回の試行の平均）。</span></li>
+    <li><span class="k">後悔は \(\widetilde{O}(Q\sqrt{K_{\max}T})\)</span><span class="d">全企業のベイズ後悔は総定員 \(Q\) にほぼ比例し、働き手の総数ではなく、1 種類の人数の最大値 \(K_{\max}\) の平方根に依存する（定理 5.2）。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>種類ごとの最低人数があると企業の選好は補完的になり、選好を学びながら安定なマッチングを作るのが難しくなる</h2>
+    <p>双方向のマッチング市場では、いまの相手よりも互いを好む組（ブロッキング・ペア）がない安定なマッチングが重視される。Gale と Shapley の受け入れ保留法（DA）は、両側の選好が分かっていれば安定なマッチングを返す。ところが推薦のプラットフォームでは参加者が多く、選好は前もって分からない。</p>
+    <p>論文が扱うのは補完的な選好である。病院やハイテク企業が互いを補う技能の人を雇う場面や、大学が多様な背景の学生を受け入れる場面では、企業は人の組み合わせを気にする。論文のモデルでは、働き手はどれか1つの種類に属し、企業は種類ごとの最低人数と、すべての種類を合わせた総定員を持つ。論文はこの制約から企業の選好に補完性が生じるとし、補完的な選好はマッチングを不安定にしうる（Che ら 2019）と述べる。</p>
+    <p>選好を学びながらのマッチングでは、<a href="../competing-bandits/">Liu ら（2020）</a>が、中央のプラットフォームが探索してから確定する方法（ETC）や UCB でマッチングを決める方法を示した。ただし働き手は1種類で、各企業の定員は 1 だった。論文はこれを複数の種類の働き手と定員のある市場に広げ、CMCPR（competing matching under complementary preferences recommendation problem）と呼ぶ。</p>
+  </section>
+
+  <section id="model">
+    <div class="kicker">問題設定</div>
+    <h2>企業 N 社と M 種類の働き手がいる。働き手の選好は分かっており、企業の選好はマッチしたときの報酬から学ぶ</h2>
+    <ul class="def">
+      <li><strong>参加者</strong>：企業 \(p_1,\dots,p_N\) と、種類 \(m\in[M]\) の働き手 \(a^m_1,\dots,a^m_{K_m}\)。働き手の総数は \(K=\sum_m K_m\) である。</li>
+      <li><strong>定員</strong>：企業 \(p_i\) は種類 \(m\) の最低人数 \(q^m_i\) と総定員 \(Q_i\) を持ち、\(\sum_m q^m_i \le Q_i\) とする。市場全体の定員を \(Q=\sum_i Q_i\) とし、\(Q \ll K\) と \(T\) が大きいことを仮定する。</li>
+      <li><strong>選好</strong>：働き手から企業への選好は固定で、プラットフォームに分かっている（働き手が登録する）。企業から働き手への選好も固定だが未知で、プラットフォームが過去のマッチングから推定する。どちらにも同順位はない。</li>
+      <li><strong>報酬</strong>：\(p_i\) と \(a^m_j\) がマッチすると、\(p_i\) は報酬 \(y^m_{i,j}(t)=\mu^m_{i,j}+\epsilon^m_{i,j}(t)\) を返す。\(\mu^m_{i,j}\) は真のマッチングのスコアで、雑音は独立なサブガウスである。</li>
+      <li><strong>安定性</strong>：すべての種類の働き手と企業の間にブロッキング・ペアがないマッチングを安定とする。企業側が申し込む DA の結果は企業にとって最良の安定マッチングで、これを \(\overline{u}^m_i\) と書く。</li>
+    </ul>
+    <p>評価には企業ごと・種類ごとの後悔を合計し、問題のインスタンス \(\theta\) について期待値をとったベイズ社会厚生ギャップ（BSWG）を使う。</p>
+    <div class="eq">\[ R^m_i(T,\theta)=\sum_{t=1}^{T}\bigl[\mu_{i,\overline{u}^m_i}-\mu_{i,u^m_t(p_i)}\,\big|\,\theta\bigr],\qquad \mathfrak{R}(T)=\mathbb{E}_{\theta\in\Theta}\Bigl[\sum_{i=1}^{N}\sum_{m=1}^{M}R^m_i(T,\theta)\Bigr] \]</div>
+    <p>プラットフォームの目標は過去のマッチングから企業の選好を学び、安定なマッチングを推薦しながら \(\mathfrak{R}(T)\) を小さくすることである。</p>
+  </section>
+
+  <section id="method">
+    <div class="kicker">手法</div>
+    <h2>MMTS は毎回、企業の選好を事後分布から引き、二段階の DA でマッチングを決める</h2>
+    <p>MMTS（Multi-agent Multi-type Thompson Sampling）は、各回 \(t\) に次の5つの段階を繰り返す（Algorithm 1）。</p>
+    <ul class="def">
+      <li><strong>選好の学習</strong>：企業 \(p_i\) と働き手 \(a^m_j\) の組ごとに、事後分布 \(\mathcal{P}(\alpha^{m,t-1}_{i,j},\beta^{m,t-1}_{i,j})\) から平均の報酬 \(\widehat\mu^m_{i,j}(t)\) を引く（Algorithm 2）。</li>
+      <li><strong>順位の作成</strong>：種類ごとに \(\widehat\mu\) の大きい順に並べ、各企業の推定の順位 \(\widehat{\boldsymbol r}^m_i(t)\) を作る。</li>
+      <li><strong>double matching</strong>：次に述べる二段階の DA でマッチングを決める（Algorithm 3）。</li>
+      <li><strong>推薦と報酬の回収</strong>：結果を企業に伝え、各企業はマッチした働き手ごとの報酬を返す。</li>
+      <li><strong>事後分布の更新</strong>：返ってきた報酬で \((\alpha,\beta)\) を更新する。実験では報酬が 0 か 1 で、事前分布を \(\alpha=\beta=0.1\) とし、マッチした組の報酬が 1 なら \(\alpha\) に、0 なら \(\beta\) に 1 を足す。</li>
+    </ul>
+    <p>double matching は次の3段階である。</p>
+    <ul class="def">
+      <li><strong>1 回目のマッチ</strong>：種類ごとに、最低人数 \(q^m_i\) を定員として、企業側が申し込む DA を回す。種類ごとに並列に実行できる。</li>
+      <li><strong>定員の整理</strong>：各企業の残りの定員 \(\widetilde Q_i=Q_i-\sum_m q^m_i\) を求める。残りが 0 の企業は 1 回目の相手と一緒に 2 回目から抜ける。</li>
+      <li><strong>2 回目のマッチ</strong>：残った企業と働き手で、種類を区別しない DA を回して残りの定員を埋める。企業は 1 回目に申し込んだ働き手と 1 回目にマッチした働き手には申し込まない。最後に 2 回の結果を合わせる。</li>
+    </ul>
+    <figure>
+      <svg class="fig" viewBox="0 0 640 400" role="img" aria-label="論文の例 1 の真の選好で double matching を行う模式図。1 回目に種類ごとに 2 人ずつ決まり、2 回目は D5 と S3 だけが残り、p1 は D5 に断られて S3 とマッチする。">
+        <text x="20" y="32" font-size="16" font-weight="650" fill="#16202E">① 1 回目：種類ごとの DA（最低人数 2）</text>
+        <text x="80" y="62" font-size="13" fill="#5B6676">データサイエンティスト</text>
+        <text x="230" y="62" font-size="13" fill="#5B6676">ソフトウェア開発者</text>
+        <text x="30" y="96" font-size="16" font-weight="650" fill="#16202E">p1</text>
+        <text x="30" y="146" font-size="16" font-weight="650" fill="#16202E">p2</text>
+        <g font-size="15" text-anchor="middle">
+          <rect x="80" y="74" width="54" height="32" rx="7" fill="#E7EEFC" stroke="#1D4ED8"/><text x="107" y="96" fill="#1D4ED8">D4</text>
+          <rect x="142" y="74" width="54" height="32" rx="7" fill="#E7EEFC" stroke="#1D4ED8"/><text x="169" y="96" fill="#1D4ED8">D2</text>
+          <rect x="230" y="74" width="54" height="32" rx="7" fill="#E7EEFC" stroke="#1D4ED8"/><text x="257" y="96" fill="#1D4ED8">S1</text>
+          <rect x="292" y="74" width="54" height="32" rx="7" fill="#E7EEFC" stroke="#1D4ED8"/><text x="319" y="96" fill="#1D4ED8">S5</text>
+          <rect x="80" y="124" width="54" height="32" rx="7" fill="#E7EEFC" stroke="#1D4ED8"/><text x="107" y="146" fill="#1D4ED8">D3</text>
+          <rect x="142" y="124" width="54" height="32" rx="7" fill="#E7EEFC" stroke="#1D4ED8"/><text x="169" y="146" fill="#1D4ED8">D1</text>
+          <rect x="230" y="124" width="54" height="32" rx="7" fill="#E7EEFC" stroke="#1D4ED8"/><text x="257" y="146" fill="#1D4ED8">S4</text>
+          <rect x="292" y="124" width="54" height="32" rx="7" fill="#E7EEFC" stroke="#1D4ED8"/><text x="319" y="146" fill="#1D4ED8">S2</text>
+        </g>
+        <text x="380" y="32" font-size="16" font-weight="650" fill="#16202E">② 定員の整理</text>
+        <text x="390" y="72" font-size="14" fill="#16202E">残りの定員：p1 が 1、p2 が 1</text>
+        <text x="390" y="104" font-size="14" fill="#16202E">残った働き手：</text>
+        <g font-size="15" text-anchor="middle">
+          <rect x="492" y="84" width="54" height="32" rx="7" fill="#fff" stroke="#16202E"/><text x="519" y="106" fill="#16202E">D5</text>
+          <rect x="554" y="84" width="54" height="32" rx="7" fill="#fff" stroke="#16202E"/><text x="581" y="106" fill="#16202E">S3</text>
+        </g>
+        <text x="390" y="144" font-size="13" fill="#5B6676">ほかの働き手は 1 回目にマッチしたか、</text>
+        <text x="390" y="164" font-size="13" fill="#5B6676">両社がすでに申し込んでいる</text>
+        <line x1="20" y1="190" x2="620" y2="190" stroke="#D9DEE6"/>
+        <text x="20" y="222" font-size="16" font-weight="650" fill="#16202E">③ 2 回目：種類を区別しない DA（残りの定員 1）</text>
+        <text x="30" y="262" font-size="16" font-weight="650" fill="#16202E">p1</text>
+        <text x="70" y="262" font-size="14" fill="#16202E">順位 D5（0.695）≻ S3（0.040）</text>
+        <text x="330" y="262" font-size="14" fill="#C2410C">D5 に申し込むが、D5 は p2 を好むので断られる</text>
+        <text x="330" y="286" font-size="14" fill="#1D4ED8">→ S3 とマッチ</text>
+        <text x="30" y="322" font-size="16" font-weight="650" fill="#16202E">p2</text>
+        <text x="70" y="322" font-size="14" fill="#16202E">順位 D5（0.218）≻ S3（0.131）</text>
+        <text x="330" y="322" font-size="14" fill="#1D4ED8">D5 に申し込み、マッチ</text>
+        <text x="20" y="372" font-size="14" font-weight="600" fill="#1D4ED8">結果　p1：D2、D4、S1、S5、S3　　p2：D1、D3、S2、S4、D5</text>
+      </svg>
+      <figcaption>図1　double matching の模式図（解説者による）。論文の例 1 の真の選好（表1 の真のスコアと、6.1 節の働き手の選好）で、解説者が 2 回のマッチを計算した。括弧の値は各企業にとっての真のスコアである。結果は、論文が示す企業にとって最良の安定マッチング \(\bar u_1=\{[D_2,D_4],[S_5,S_1,S_3]\}\)、\(\bar u_2=\{[D_3,D_1,D_5],[S_4,S_2]\}\) と一致する。</figcaption>
+    </figure>
+    <div class="tblwrap">
+    <table class="tbl">
+      <thead><tr><th>企業・種類</th><th>1</th><th>2</th><th>3</th><th>4</th><th>5</th></tr></thead>
+      <tbody>
+        <tr><td>p1・データサイエンティスト（D）</td><td>0.406</td><td>0.956</td><td>0.738</td><td>0.970</td><td>0.695</td></tr>
+        <tr><td>p1・ソフトウェア開発者（S）</td><td>0.932</td><td>0.241</td><td>0.040</td><td>0.657</td><td>0.289</td></tr>
+        <tr><td>p2・データサイエンティスト（D）</td><td>0.682</td><td>0.909</td><td>0.823</td><td>0.204</td><td>0.218</td></tr>
+        <tr><td>p2・ソフトウェア開発者（S）</td><td>0.303</td><td>0.849</td><td>0.131</td><td>0.886</td><td>0.428</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="src">表1　例 1 の真のマッチングのスコア \(\mu^m_{i,j}\)（論文の Table 1。\([0,1]\) の一様分布から引いた値）。列は働き手の番号である。働き手から企業への選好は、D1、D2、D4、S1、S2、S5 が p1 を、D3、D5、S3、S4 が p2 を好む（論文の 6.1 節）。</p>
+  </section>
+
+  <section id="exploration">
+    <div class="kicker">UCB との比較</div>
+    <h2>UCB は誤った順位から抜け出せないことがあり、事後分布から引けばときどき別の順位を試せる</h2>
+    <p>論文は Liu ら（2020）の Example 6 を使い、中央集権の UCB が線形の後悔を負う例を示す（4.2 節と付録 C）。企業 3 社・働き手 3 人・種類 1・定員 1 の市場で、企業から見た真のスコアは p1 が \((0.8, 0.4, 0.2)\)、p2 が \((0.5, 0.7, 0.2)\)、p3 が \((0.6, 0.3, 0.65)\) である。企業にとって最良の安定マッチングは \((p_1,a_1)\)、\((p_2,a_2)\)、\((p_3,a_3)\) だが、p3 にとっての a1 と a3 の差は小さい（0.6 と 0.65）。</p>
+    <p>p3 が誤って \(a_1 \succ a_3 \succ a_2\) と順位づけると、DA の結果は \((p_1,a_2)\)、\((p_2,a_1)\)、\((p_3,a_3)\) になる。この結果では p3 が a1 とマッチすることがなく、a1 の上側信頼限界が縮まらないので誤った順位が続き、<span class="A">p1 と p2 が線形の後悔を負う</span>。トンプソン・サンプリングは事後分布から値を引くので、推定の順位が回ごとに変わり、<span class="B">ときどき別の順位を試せる</span>。</p>
+    <div class="tblwrap">
+    <table class="tbl">
+      <thead><tr><th>方法</th><th>最適なマッチングと一致した回の割合</th><th>p1・p2 の後悔</th></tr></thead>
+      <tbody>
+        <tr><td class="A">中央集権の UCB（Liu ら 2020）</td><td class="A">0.031</td><td class="A">線形</td></tr>
+        <tr><td class="B">MMTS</td><td class="B">0.741</td><td class="B">劣線形</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="src">表2　付録 C の結果（100 回の試行の平均）。一致した回の割合は、両側の選好を知っているときの最適なマッチングと各回のマッチングが完全に一致すれば 1 と数え、時間で平均した値である。後悔の増え方は論文の 4.2 節と付録 C の記述による。</p>
+  </section>
+
+  <section id="theory">
+    <div class="kicker">理論の結果</div>
+    <h2>各回のマッチングは安定で、全企業のベイズ後悔は総定員 Q と 1 種類の最大人数 K<sub>max</sub> で抑えられる</h2>
+    <ul class="def">
+      <li><strong>安定性（定理 5.1）</strong>：企業と \(M\) 種類の働き手の選好が与えられれば、double matching はどの回 \(t\) でも企業にとって最良の安定マッチングを返す。1 回目は種類ごとの DA なので安定である。2 回目に進む企業はより好む働き手に 1 回目ですでに申し込んでおり、その働き手とはマッチしたか、もっと好む企業を持つ働き手に断られたかのどちらかである。そのため 2 回目の結果が 1 回目の働き手との間にブロッキング・ペアを作ることはない、というのが証明の筋道である（付録 E）。</li>
+      <li><strong>後悔の上界（定理 5.2）</strong>：\(K_{\max}=\max_m K_m\) とすると、全企業が MMTS に従うとき、確率 \(1-1/(QT)\) で次が成り立つ。</li>
+    </ul>
+    <div class="eq">\[ \mathfrak{R}(T) \le 8Q\log(QT)\sqrt{K_{\max}T} + NK/Q \]</div>
+    <p>第1項はマッチした組の推定の不確かさの幅を足し合わせたもので、eluder 次元の議論で抑える（補題 F.2）。第2項は真の平均が信頼区間を外れる悪い事象による分である（補題 F.4）。論文は、上界が働き手の総数 \(\sum_m K_m\) ではなく \(K_{\max}\) の平方根にしか依存しない点を、Liu ら（2020）や Jagadeesan ら（2021）との違いとして強調する。種類ごとの最低人数がどれも 1 で \(Q_i=M\) のときは、第2項は \(K/M\)、つまり 1 種類あたりの平均人数になる。</p>
+    <ul class="def">
+      <li><strong>誘因両立性（定理 5.3）</strong>：ほかの企業が MMTS の推薦に従うとき、1 社だけが推薦と違う働き手を選んでも、企業にとって最良の安定マッチングの相手より良い働き手と組める回数の期待値は \(\log T\) の程度に抑えられる（補題 5.1。Komiyama ら（2015）のトンプソン・サンプリングの結果を使う）。そのため、その企業の後悔が負になっても大きさは \(O(\log T)\) にとどまる。安定マッチングが 1 つに決まる場合の結果である。</li>
+      <li><strong>計算量</strong>（付録 B）：2 回の DA はどちらも \(O(\sum_m NK_m)\) で、企業の数と働き手の数の多項式である。</li>
+    </ul>
+  </section>
+
+  <section id="experiments">
+    <div class="kicker">シミュレーション</div>
+    <h2>例 1 では、企業 2 が順位を誤ると、企業 1 が最良の安定マッチングより良い相手と組み、後悔が負になった</h2>
+    <p>実験はすべて合成データのシミュレーションである。報酬は真のスコアを成功確率とする 0 か 1 で、事前分布は \(\alpha=\beta=0.1\) とした。例 1 と例 2 は 100 回、例 3 と例 4 は 50 回の試行の平均である。</p>
+    <ul class="def">
+      <li><strong>例 1</strong>：企業 2 社、種類 2（データサイエンティスト D とソフトウェア開発者 S）、各種類 5 人、種類ごとの最低人数 2、総定員 5、\(T=2000\)。両社の後悔はどちらも劣線形で、<span class="A">企業 1 の合計は負</span>、企業 2 の合計は正だった。種類別に見ると、企業 1 の D の後悔が負だった。</li>
+      <li><strong>負になる理由</strong>（付録 I.1）：よく出たマッチングでは 1 回目の結果は図1 と同じで、2 回目は両社とも D5 と S3 を比べる。企業 1 にとっての真のスコアは 0.695 と 0.040 で差が大きく、正しい順に並べやすい。企業 2 にとっては 0.218 と 0.131 で近く（推定は 0.210 と 0.124）、事後分布が大きく重なるので、S3 を D5 より上に置くことがある。そうなると企業 2 が S3、企業 1 が D5 と組み、企業 1 の瞬間の後悔は \(0.040-0.695=-0.655\) になる。</li>
+      <li><strong>例 2</strong>：データサイエンティストを 20 人、ソフトウェア開発者を 6 人に増やし、最低人数をデータサイエンティスト 1、ソフトウェア開発者 3、総定員を 6 とした。ソフトウェア開発者の 6 人は 1 回目ですべて割り当てられ、2 回目の残りの定員はデータサイエンティストで埋まる。両社とも後悔は正で劣線形だった。ソフトウェア開発者の最適なマッチは 1 回目だけで決まるのですぐ見つかり、データサイエンティストのマッチは 2 回の段階を経るので時間がかかった。</li>
+      <li><strong>大きな市場</strong>（付録 I.2）：例 3 は企業 100 社、各種類 300 人で、各企業の総定員 3（種類ごとの最低人数 1）。例 4 は企業 10 社、各種類 500 人で、総定員 30（種類ごとの最低人数 10）。どちらでも後悔は劣線形で、定員の大きい例 4 のほうが後悔が大きかった。著者らはこれを、上界が \(Q\) に依存するという定理 5.2 と合う結果だとする。例 3 では \(t=1500\) 付近で急な入れ替わりがあり、著者らは働き手の間のスコアの差が小さく、探索する働き手が移ったためだと推測している。</li>
+    </ul>
+    <p>ほかの手法との比較は付録 C の UCB だけで、実データでの評価はない。</p>
+  </section>
+
+  <section id="caveats">
+    <div class="kicker">読むときの注意（解説者の注）</div>
+    <h2>補完性は種類ごとの最低人数の形に限られ、安定性は各回に入力した選好に対するものである</h2>
+    <ul class="def">
+      <li><strong>補完性の範囲</strong>：付録 A は有限の市場で選好を種類ごとに分けられる（応答的な選好）なら double matching と定理 5.1 から安定マッチングがあると述べ、分けられない「カップル」のような選好では安定マッチングがないこともあると述べる。この論文の補完性は種類ごとの最低人数から生じるもので、特定の組み合わせそのものに価値がつく一般の補完性は扱っていない。</li>
+      <li><strong>何に対して安定か</strong>：定理 5.1 は与えられた選好に対する double matching の性質である。MMTS では各回に事後分布から引いた値で作った順位を入れるので、真の選好に対して安定かどうかは推定が当たっているかによる。例 1 で企業 1 の後悔が負になる回は、推定の誤りで、真の選好に対しては安定でないマッチングになった回である。</li>
+      <li><strong>本文の数値と記述の食い違い</strong>：(1) 付録 I.1 は企業 2 の瞬間の後悔を \(0.823-0.131=0.692\)（D3 との差）とするが、企業 2 の最良の相手は D5 なので、表1 から計算すると \(0.218-0.131=0.087\) になる。(2) 例 2 の本文には、種類 I と II が入れ替わったと読める箇所がある（設定の段落の「残りの働き手はすべて種類 II」、結果の段落の「種類 II の働き手が余っている」）。人数と最低人数からは、2 回目の残りの定員は種類 I（データサイエンティスト）で埋まり、結果の段落の続きと付録 I.1 もそう書く。(3) 定理 5.3 の後で、\(M\) 種類を合わせた大きさを本文は \(O(M\log T)\)、付録 G は \(O(\log T)\) とする。</li>
+    </ul>
+  </section>
+
+  <section id="position">
+    <div class="kicker">双方向市場の推薦の研究の中での位置づけ</div>
+    <h2>学習しながらのマッチングの系統で、定員 1・1 種類の設定を、種類ごとの最低人数と総定員のある市場に広げた</h2>
+    <ul class="def">
+      <li><strong>系統</strong>：選好の分からない状態からマッチングを繰り返して学ぶ、マッチング市場のバンディット問題の研究である。この文献リストでは「学習しながらのマッチング」の系統に入る。</li>
+      <li><strong>先行研究</strong>：<a href="../competing-bandits/">Liu ら（2020）</a>の中央集権の設定を出発点にし、その Example 6 を使って中央集権の UCB と比べる。<a href="../jagadeesan-2023/">Jagadeesan ら</a>（論文は NeurIPS 2021 版を引用）とあわせて、1 種類の働き手と定員 1 だけを扱う先行研究として挙げる。分散型の市場の研究として <a href="../decentralized-bandit/">Liu ら（2021）</a>なども挙げる。</li>
+      <li><strong>周辺の研究</strong>：双方向市場の品ぞろえの最適化の研究として、<a href="../immorlica-2023/">Immorlica ら</a>（論文は 2021 年の EC の版を引用）や、デートの市場に当てはめた <a href="../rios-2023/">Rios ら</a>（論文は 2022 年の版を引用）を挙げる。</li>
+      <li><strong>推薦との関係</strong>（解説者の注）：プラットフォームが両側の選好を集めて各回のマッチングを決め、推薦された組がそのままマッチして報酬が返る中央集権の設定である。推薦を見ない、断るといった利用者の行動は、誘因両立性の議論で 1 社が推薦に従わない場合を考えるほかはモデルに入っていない。</li>
+      <li><strong>今後の課題</strong>（8 節）：より効率的な探索、同順位のある選好、予算や所在地のような実際の制約、参加者の属性などの補助情報の利用、選好や参加者が時間とともに変わる市場への拡張を挙げる。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@inproceedings{pmlr-v235-li24n,
+  title     = {Two-sided Competing Matching Recommendation Markets With Quota and Complementary Preferences Constraints},
+  author    = {Li, Yuantong and Cheng, Guang and Dai, Xiaowu},
+  booktitle = {Proceedings of the 41st International Conference on Machine Learning},
+  series    = {Proceedings of Machine Learning Research},
+  volume    = {235},
+  pages     = {27589--27614},
+  year      = {2024},
+  publisher = {PMLR},
+  url       = {https://proceedings.mlr.press/v235/li24n.html}
+}</pre>
+    </div>
+    <p class="src">ページの数式と数値は arXiv 版（2301.10230v3、2024 年 5 月 29 日）による。v3 は ICML 2024 の様式で、1 ページ目に PMLR 235 巻の表記がある。巻とページは PMLR のページで確認した。論文の図はライセンスが再利用を認めていないため使わず、図1 と表は解説者が本文と表の値から作った。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

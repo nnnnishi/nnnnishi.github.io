@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Patro ら（2020）：推薦の更新を段階に分け、提供者の露出を滑らかに変える（論文解説）</title>
+<meta name="description" content="Incremental Fairness in Two-Sided Market Platforms: On Smoothly Updating Recommendations（AAAI 2020）の非公式の解説。推薦モデルの更新を即時に適用すると提供者の露出が急変する問題に対し、更新を段階に分け、利用者が来るたびに目標の露出との差を最小にし効用の下限を満たす推薦を整数計画で選ぶ方法を紹介する。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = immediate update and the baselines (canary deployment CanD, intermediate relevance functions IRF)
+            --b (blue)   = the ILP-based incremental update (target exposure + minimum-utility constraint) and its results
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+html[data-lang="en"] .lead { line-height: 1.45; letter-spacing: -0.005em; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-en); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+html[data-lang="ja"] .tb { font-family: var(--font-ja); }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.5rem/1.15 var(--font-en); letter-spacing: -0.02em; }
+html[data-lang="ja"] .points .k { font-family: var(--font-ja); font-size: 1.3rem; letter-spacing: 0; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+html[data-lang="ja"] .kicker { letter-spacing: 0.08em; }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 30ch; }
+html[data-lang="en"] h2 { line-height: 1.2; letter-spacing: -0.018em; }
+html[data-lang="ja"] h2 { max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.75rem; }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- interactive figure (optional; markup in the example page) ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: minmax(14rem, 18rem) 1fr; gap: 1.6rem; background: var(--paper); }
+.ctrl { display: flex; flex-direction: column; gap: 1.1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl .mix { height: 10px; border-radius: 999px; overflow: hidden; display: flex; background: var(--a); }
+.ctrl .mix i { display: block; background: var(--b); height: 100%; }
+.ctrl .legend { display: flex; justify-content: space-between; font-size: 0.82rem; color: var(--muted); }
+.grid { display: grid; grid-template-columns: auto 1fr 1fr; gap: 0.5rem 0.75rem; align-items: stretch; font-size: 0.92rem; }
+.grid .h { font-weight: 600; color: var(--muted); font-size: 0.82rem; align-self: end; }
+.cell { border: 1px solid var(--hair); border-radius: 10px; padding: 0.65rem 0.75rem; display: flex; flex-direction: column; gap: 0.4rem; }
+.cell .bar { height: 8px; background: var(--panel); border-radius: 999px; overflow: hidden; display: flex; }
+.cell .bar i { display: block; height: 100%; }
+.cell .bar i.fa { background: var(--a); } .cell .bar i.fb { background: var(--b); }
+.cell .nums { display: flex; justify-content: space-between; font: 500 0.85rem var(--font-mono); gap: 0.5rem; }
+.cell.bad { border-color: var(--a); background: var(--a-soft); }
+.rowlab { display: flex; flex-direction: column; justify-content: center; font-weight: 600; font-size: 0.88rem; line-height: 1.35; }
+.rowlab small { font-weight: 400; color: var(--muted); }
+.note { font-size: 0.88rem; color: var(--muted); grid-column: 1 / -1; line-height: 1.6; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+.points .k .katex { font-size: 1.1em; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  .lab { grid-template-columns: 1fr; padding: 1rem; }
+  .cell .nums { flex-direction: column; gap: 0; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.4rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { max-width: var(--prose); overflow-x: auto; }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← 双方向市場の推薦 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">AAAI · 2020</div>
+  <h1>Incremental Fairness in Two-Sided Market Platforms: On Smoothly Updating Recommendations</h1>
+  <p class="subtitle">二面市場での漸進的な公平性：推薦を滑らかに更新する</p>
+
+  <ul class="authors">
+    <li><b>Gourab K Patro</b><span>Max Planck Inst. for Software Systems ／ IIT Kharagpur</span></li>
+    <li><b>Abhijnan Chakraborty</b><span>Max Planck Inst. for Software Systems</span></li>
+    <li><b>Niloy Ganguly</b><span>IIT Kharagpur</span></li>
+    <li><b>Krishna P. Gummadi</b><span>Max Planck Inst. for Software Systems</span></li>
+  </ul>
+
+  <p class="lead">プラットフォームは推薦のモデルを頻繁に更新する。新しいモデルを<span class="A">すぐに全員へ適用する</span>と、提供者（売り手や店）が受ける露出が一度に大きく変わる。Amazon と Google Local のデータで更新を再現すると、69.2〜98.71% の提供者で露出が 100% 以上変わった。Patro らは更新を η 段階に分け、利用者が来るたびに<span class="B">整数計画</span>で推薦を選ぶ方法を提案した。目標の露出との差を小さくしながら、どの利用者にも新しいモデルで測った最低限の効用を保証する。最もよい設定では 1 段階での露出の最大の変化を即時更新の 11〜13% に抑えた。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://doi.org/10.1609/aaai.v34i01.5349">論文（DOI）</a>
+    <a class="btn" href="https://arxiv.org/abs/1909.10005">arXiv</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。新しいモデルをすぐに適用すると提供者の露出が入れ替わる様子、即時更新で露出が大きく変わった提供者の割合、利用者ごとに整数計画を解く段階的な更新、1段階での最大の変化の比較、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">即時更新で露出が 100% 以上変わる</span><span class="d">3 種類の更新（モデルの変更、学習データの追加、特徴の追加）を即時に適用すると、露出が 100% 以上変わった提供者は 69.2〜98.71% だった（論文 Table 1）。</span></li>
+    <li><span class="k">利用者ごとに整数計画を解く</span><span class="d">利用者が来るたびに、目標の露出の分布との差が最小で、新しいスコアでの効用が下限 \(\theta_i\) 以上になる k 件を選ぶ。\(\theta_i\) は段階ごとに 1 へ上げる。</span></li>
+    <li><span class="k">最大の変化は即時更新の 11〜13%</span><span class="d">目標を推定した最終の分布へ一直線に動かし、\(\theta_i\) を線形に上げる設定（ILP-EL）は、3 つのデータで \(\Pi\) = 0.11〜0.13、経路の長さ \(\Upsilon\) = 1.03〜1.04 だった（論文 Table 2）。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>推薦のモデルをすぐに全員へ切り替えると、多くの提供者の露出が一度に 100% 以上変わる</h2>
+    <p>Amazon、Airbnb、Uber、Google Local のようなプラットフォームは、商品やサービスの提供者と、それを買う利用者を結ぶ二面市場である。プラットフォームは利用者の満足を高めるために推薦のアルゴリズムを頻繁に更新するが、更新は多くの場合すぐに全員に適用される。論文は、Facebook のニュースフィードの変更のたびにニュース媒体が流入の急減を訴えた例や、Amazon で同様の苦情が出た例を挙げる。</p>
+    <p>それまでの二面市場の公平性の研究（<a href="../suhr-2019/">Sühr ら（2019）</a>、<a href="../multisided-fairness/">Burke（2017）</a>など）は、利用者と商品の関連度のモデルが変わらないと仮定していた。この論文は更新そのものが提供者に対して不公平になりうる点を扱う。</p>
+    <p>論文はまず、後で述べる 3 種類の更新を即時に適用し、各商品の露出がどれだけ変わったかを数えた。</p>
+    <div class="tblwrap">
+    <table class="tbl">
+      <thead><tr><th>データと更新</th><th>変化が 50% 未満</th><th>50〜100%</th><th class="A">100% 以上</th></tr></thead>
+      <tbody>
+        <tr><td>Amazon-M（モデルの変更）</td><td>13.7%</td><td>2.5%</td><td class="A">83.8%</td></tr>
+        <tr><td>Amazon-D（学習データの追加）</td><td>24.1%</td><td>6.7%</td><td class="A">69.2%</td></tr>
+        <tr><td>GoogleLoc-F（特徴の追加）</td><td>0.12%</td><td>1.17%</td><td class="A">98.71%</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="src">表1　即時更新で各商品の露出がどれだけ変わったか（変化の大きさごとの商品の割合、論文 Table 1）。変化は増える方向と減る方向の両方を含む。</p>
+    <p>露出は売上や収入の機会と結びつくので、急に減れば経済的な損失や廃業につながり、急に増えても需要の圧力で品質が落ちうる、と論文は述べる。</p>
+  </section>
+
+  <section id="fairness">
+    <div class="kicker">公平性の定義</div>
+    <h2>提供者には露出の分布の変化が小さいことを、利用者には新しいモデルで測った最低限の効用を求める</h2>
+    <p>利用者の集合を \(U\)、商品の集合を \(S\) とし、利用者 \(u\) には \(k\) 件の商品の集合 \(R_u\) を推薦する。関連度 \(V(u,s)\) は、\(s\) を推薦されたときに \(u\) が得る効用とみなす。論文は商品と提供者を 1 対 1 に対応させ、以下では両者を同じものとして扱う。</p>
+    <ul class="def">
+      <li><strong>露出</strong>：推薦された \(k\) 件には同じだけ注意が向くと仮定し、期間中に来た利用者から商品 \(s\) が受けた露出を \(E_s = \frac{1}{k}\sum_{u} \mathbb{1}_{R_u}(s)\) とする。露出の分布は \(D_s = E_s / \sum_{s'} E_{s'}\) である。</li>
+      <li><strong>露出の変化</strong>：2 つの分布の L1 距離 \(EC(\text{old},\text{new}) = \sum_{s} |D^{\text{new}}_s - D^{\text{old}}_s|\) で測る。</li>
+      <li><strong>利用者の効用</strong>：推薦した \(k\) 件の関連度の和を、関連度の上位 \(k\) 件 \(R_u^*\) の和で割った \(\phi^{\text{norm}}(R_u, V) = \sum_{s\in R_u} V(u,s) \big/ \sum_{s\in R_u^*} V(u,s)\) を使う。</li>
+    </ul>
+    <p>この記号のもとで、論文は両側の公平性を次のように定める。</p>
+    <ul class="def">
+      <li><strong>提供者の自己中心的な公平性（egocentric fairness）</strong>：更新の前後の露出の分布の差 \(\sum_s |D^{\text{new}}_s - D^{\text{old}}_s|\) が小さな正の数 \(\epsilon\) 未満であること。人が新しい制度を公平と感じるかは現状（status quo）からどれだけ変わるかに左右される、という行動経済学の知見にもとづく。</li>
+      <li><strong>利用者への最低限の保証</strong>：すべての利用者について \(\phi^{\text{norm}}(R_u, V^{\text{new}}) \ge \theta\) であること。最低賃金の保証になぞらえている。</li>
+    </ul>
+    <p>表1の即時更新は提供者の公平性を明らかに満たさない。そこで更新を段階に分ける。ただし、一部の利用者から順に新しいモデルを適用する素朴な方法では、早く適用された利用者だけが高い効用を得て、利用者の側に不公平が生じる。両側を同時に守る必要がある。</p>
+  </section>
+
+  <section id="method">
+    <div class="kicker">手法</div>
+    <h2>利用者が来るたびに、目標の露出との差を最小にし効用の下限を満たす k 件を整数計画で選ぶ</h2>
+    <p>更新を \(\eta\) 段階（\(\eta\) 期間）に分ける。時刻 \(\tau_0\) に更新を始め、\(\tau_\eta\) で新しいモデルに移り終える。期間 \(i\) は \([\tau_{i-1}, \tau_i)\) で、\(D^0\) は更新の直前の 1 期間 \([\tau_{-1}, \tau_0)\) に観測した露出の分布である。段階 \(i\) ごとに目標の露出の分布 \(\overline{D^i}\) と効用の下限 \(\theta_i\) を決めておく。</p>
+    <svg class="fig" viewBox="0 0 640 230" role="img" aria-label="模式図。時間の軸に tau マイナス1、tau 0、tau 1 から tau eta までの点があり、期間 0 の観測分布 D0 から、段階ごとの目標の分布を経て新しいモデルへ移る。下限 theta は段階ごとに上がる。">
+      <line x1="40" y1="110" x2="610" y2="110" stroke="#16202E" stroke-width="1.5"/>
+      <g font-size="14" fill="#16202E" text-anchor="middle">
+        <line x1="60" y1="102" x2="60" y2="118" stroke="#16202E"/><text x="60" y="138">τ₋₁</text>
+        <line x1="160" y1="102" x2="160" y2="118" stroke="#16202E"/><text x="160" y="138">τ₀</text>
+        <line x1="260" y1="102" x2="260" y2="118" stroke="#16202E"/><text x="260" y="138">τ₁</text>
+        <line x1="360" y1="102" x2="360" y2="118" stroke="#16202E"/><text x="360" y="138">τ₂</text>
+        <text x="445" y="114">…</text>
+        <line x1="580" y1="102" x2="580" y2="118" stroke="#16202E"/><text x="580" y="138">τ<tspan baseline-shift="sub" font-size="10">η</tspan></text>
+      </g>
+      <rect x="62" y="70" width="96" height="30" rx="6" fill="#EEF0F3"/>
+      <text x="110" y="90" font-size="14" text-anchor="middle" fill="#16202E">旧モデル：D⁰</text>
+      <rect x="162" y="70" width="96" height="30" rx="6" fill="#E7EEFC"/>
+      <text x="210" y="90" font-size="14" text-anchor="middle" fill="#1D4ED8">段階 1：D¹</text>
+      <rect x="262" y="70" width="96" height="30" rx="6" fill="#E7EEFC"/>
+      <text x="310" y="90" font-size="14" text-anchor="middle" fill="#1D4ED8">段階 2：D²</text>
+      <rect x="482" y="70" width="96" height="30" rx="6" fill="#E7EEFC"/>
+      <text x="530" y="90" font-size="14" text-anchor="middle" fill="#1D4ED8">段階 η：D<tspan baseline-shift="super" font-size="10">η</tspan></text>
+      <text x="40" y="40" font-size="14" fill="#5B6676">期間ごとに観測される露出の分布</text>
+      <g font-size="14" fill="#1D4ED8" text-anchor="middle">
+        <text x="210" y="175">θ₁</text><text x="310" y="175">θ₂</text><text x="445" y="175">…</text><text x="530" y="175">θ<tspan baseline-shift="sub" font-size="10">η</tspan> = 1</text>
+      </g>
+      <text x="40" y="208" font-size="14" fill="#5B6676">各段階の効用の下限（段階が進むほど高い）</text>
+    </svg>
+    <p class="src">図1　段階的な更新の時間の流れ（模式図。論文の Figure 1 を解説者が描き直した）。</p>
+    <p>期間 \(i\) の時刻 \(t\) に利用者 \(u'\) が来たら、商品ごとの 0/1 の変数 \(X_{u',s}\)（\(s\) を推薦するなら 1）について次の整数計画を解く。\(E^t_s\) は期間の始めから \(t\) までに \(s\) が受けた露出、\(|U([\tau_{i-1},t))|+1\) はこの利用者を含めた期間中の来訪の数である。</p>
+    <div class="eq">\[ \min_{X}\ \sum_{s\in S}\Big|\,E^t_s + \frac{X_{u',s}}{k} - \big(|U([\tau_{i-1},t))|+1\big)\,\overline{D^i_s}\,\Big| \]</div>
+    <div class="eq">\[ \text{s.t.}\quad X_{u',s}\in\{0,1\},\qquad \sum_{s\in S} X_{u',s} = k,\qquad \sum_{s\in S} X_{u',s}\,V^{\text{new}}(u',s) \ \ge\ \theta_i\,\phi^{\max}_{u'}(V^{\text{new}}) \]</div>
+    <p>目的は目標の割合に来訪の数を掛けた「目標の露出」と、この推薦を足したあとの露出との差を小さくすることである。3 つ目の制約が新しいモデルで測った効用を最大の効用の \(\theta_i\) 倍以上に保つ。論文は露出の変化の上限のもとで効用を最大にする定式化もありうるとしたうえで、効用の制約のほうが解釈しやすく、露出の目的は来訪ごとの逐次の計算に落としやすいとして、こちらを選んだ。なお \(\theta_\eta = 1\) の最後の段階では、制約を満たすのは新しいスコアで効用が最大になる \(k\) 件の組だけになる（解説者の補足）。</p>
+  </section>
+
+  <section id="design">
+    <div class="kicker">段階の決め方と比較手法</div>
+    <h2>目標の分布の動かし方と効用の下限の上げ方を 2 通りずつ用意し、ソフトウェアの段階的な公開と比べる</h2>
+    <ul class="def">
+      <li><strong>推定した目標（Estimated, E）</strong>：直前の期間の来訪に新しいモデルの上位 \(k\) 件を推薦したと仮定して最終の分布 \(D^{\text{pred}}\) を見積もり、\(\overline{D^i_s} = D^0_s + \frac{i}{\eta}(D^{\text{pred}}_s - D^0_s)\) と一直線に動かす。</li>
+      <li><strong>現状を保つ目標（Preserving, P）</strong>：\(\overline{D^i_s} = D^{i-1}_s\) とし、前の段階で観測した分布をできるだけ保つ。推薦が変わるのは、主に効用の下限が上がって前の推薦では制約を満たせなくなるときである（解説者の補足）。</li>
+      <li><strong>線形の下限（Linear, L）</strong>：\(\theta_i = i/\eta\)。</li>
+      <li><strong>幾何級数の下限（Geometric, G）</strong>：\(\theta_0 = 0\)、\(\theta_i = \theta_{i-1} + 2^{-i}\)、\(\theta_\eta = 1\)。\(\eta = 10\) なら 0.5、0.75、0.875、… と最初の段階で一気に上がる。</li>
+    </ul>
+    <p>この組み合わせで ILP-EL、ILP-EG、ILP-PL、ILP-PG の 4 つの設定になる。商品が多いと整数計画が重くなるので、新しいスコアの上位 \(k^2\) 件と、目標の露出からの離れ方が大きい上位 \(k^2\) 件を合わせた候補だけで解く近似（prefiltering、PF）も試している。</p>
+    <p>比較する手法は 2 つである。</p>
+    <ul class="def">
+      <li><strong class="A">CanD（カナリアリリース）</strong>：ソフトウェアの段階的な公開と同じく、新しいモデルを利用者の一部から順に適用する。</li>
+      <li><strong class="A">IRF（中間の関連度関数）</strong>：段階 \(i\) では \(V^i = (1-\frac{i}{\eta})V^{\text{old}} + \frac{i}{\eta}V^{\text{new}}\) の上位 \(k\) 件を推薦する。</li>
+    </ul>
+  </section>
+
+  <section id="producer">
+    <div class="kicker">提供者の側の結果</div>
+    <h2>推定した目標と線形の下限の組み合わせ（ILP-EL）で、1 段階での露出の変化が最も小さく均等になった</h2>
+    <p>Amazon は食料品のレビューから、レビューの多い利用者 1,000 人と商品 1,000 件を取り出した。Google Local はニューヨーク市の利用者 45,305 人、店 3,029 件、レビュー 89,737 件である。この 2 つのデータで次の 3 種類の更新を再現した。</p>
+    <ul class="def">
+      <li><strong>Amazon-M</strong>：利用者ベースの協調フィルタリングから行列分解のモデルへ変える。</li>
+      <li><strong>Amazon-D</strong>：2013 年の評価で学習した行列分解のモデルを、2013〜2014 年の評価で学習し直す。</li>
+      <li><strong>GoogleLoc-F</strong>：店の評価だけで決める関連度 \(\mathit{rating}(s)\) から、距離を入れた \(\mathit{rating}(s)/\mathit{distance}(u,s)\) へ変える。</li>
+    </ul>
+    <p>取り分けておいた評価値で測ると、更新によって RMSE が Amazon-M で 21.78%、Amazon-D で 32.46% 改善した。来訪の時刻のデータはないので、利用者ごとに独立なポアソン過程で来訪を作った（平均の来訪間隔は範囲 [0, 2] で切った平均 1 期間・分散 0.2 の正規分布から引く）。\(\eta = 10\)、\(k = 10\) とし、整数計画は cvxpy と Gurobi で解いた。</p>
+    <p>評価の指標はどれも、即時更新の露出の変化 \(EC(0,\eta)\) との比である。</p>
+    <ul class="def">
+      <li><strong>経路の長さ \(\Upsilon\)</strong>：\(\sum_i EC(i-1,i) / EC(0,\eta)\)。効率の指標で、小さいほどよい。三角不等式から 1 以上で、即時更新は 1 になる（解説者の補足）。</li>
+      <li><strong>最大の変化 \(\Pi\)</strong>：\(\max_i EC(i-1,i) / EC(0,\eta)\)。1 段階でも大きな変化があれば提供者に不利なので、小さいほどよい。</li>
+      <li><strong>変化の均等さ \(Z\)</strong>：段階ごとの変化の割合のエントロピー（底は 10）。大きいほど変化が均等に分かれている。\(\eta = 10\) で全段階が同じ大きさなら 1 になる（解説者の補足）。</li>
+    </ul>
+    <div class="tblwrap">
+    <table class="tbl">
+      <thead>
+        <tr><th rowspan="2">方法</th><th colspan="3">Amazon-M</th><th colspan="3">Amazon-D</th><th colspan="3">GoogleLoc-F</th></tr>
+        <tr><th>Υ</th><th>Π</th><th>Z</th><th>Υ</th><th>Π</th><th>Z</th><th>Υ</th><th>Π</th><th>Z</th></tr>
+      </thead>
+      <tbody>
+        <tr><td class="A">CanD</td><td>1.63</td><td>0.17</td><td>0.99</td><td>1.34</td><td>0.21</td><td>0.99</td><td>1.38</td><td>0.16</td><td>0.99</td></tr>
+        <tr><td class="A">IRF</td><td>1.48</td><td>0.95</td><td>0.62</td><td>1.46</td><td>0.19</td><td>0.98</td><td>1.46</td><td>0.98</td><td>0.59</td></tr>
+        <tr><td class="B">ILP-EL</td><td>1.03</td><td>0.12</td><td>0.99</td><td>1.04</td><td>0.13</td><td>0.99</td><td>1.04</td><td>0.11</td><td>0.99</td></tr>
+        <tr><td class="B">ILP-EL（PF）</td><td>1.16</td><td>0.13</td><td>0.99</td><td>1.45</td><td>0.16</td><td>0.99</td><td>1.33</td><td>0.15</td><td>0.99</td></tr>
+        <tr><td class="B">ILP-EG</td><td>1.18</td><td>0.28</td><td>0.93</td><td>1.12</td><td>0.22</td><td>0.97</td><td>1.16</td><td>0.19</td><td>0.96</td></tr>
+        <tr><td class="B">ILP-PL</td><td>1.06</td><td>0.46</td><td>0.61</td><td>1.02</td><td>0.74</td><td>0.33</td><td>1.08</td><td>0.29</td><td>0.90</td></tr>
+        <tr><td class="B">ILP-PG</td><td>1.10</td><td>0.30</td><td>0.86</td><td>1.08</td><td>0.23</td><td>0.86</td><td>1.24</td><td>0.29</td><td>0.90</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="src">表2　提供者の側の指標（論文 Table 2、\(\eta = 10\)、\(k = 10\)）。即時更新の \(EC(0,\eta)\) は Amazon-M で 1.922、Amazon-D で 1.557、GoogleLoc-F で 1.967。論文は本文で \(\Pi\)、表で \(\pi\) と書いている。</p>
+    <p>ILP-EL は 3 つのデータすべてで \(\Pi\) が最小、\(Z\) が最大（CanD などと同じ 0.99）で、\(\Upsilon\) も 1.03〜1.04 とほぼ最短の経路だった。CanD は \(\Pi\) が小さく \(Z\) も高いが、各段階の変化が最終の分布に向かうとは限らないので \(\Upsilon\) が大きい。IRF は Amazon-M と GoogleLoc-F で \(\Pi\) が 0.95 と 0.98 になり、最初の段階で即時更新に近い大きさの変化が起きた。ILP-PL は \(\Upsilon\) は小さいが、終盤の段階で大きく変わるので \(\Pi\) と \(Z\) が悪く、論文は CanD よりも不公平だとする。prefiltering を入れた ILP-EL について、論文は \(\Pi\) と \(Z\) では比較手法より良いが、候補を絞るぶん \(\Upsilon\) が大きくなったとする。</p>
+    <p>付録では、ILP-EL の段階の数 \(\eta\) を増やすと Amazon-M で \(\Pi\) が下がり、\(\Upsilon\) と \(Z\) には大きな変化がなかったと報告している。また、商品 ID の先頭 4 文字をブランドとみなして 16 の提供者（1 提供者あたり 1〜191 商品）にまとめ、提供者の単位で露出を合わせる整数計画を Amazon-M で試し、\(\Upsilon = 1.33\)、\(\pi = 0.17\)、\(Z = 0.99\) を得た。論文はこれを商品の単位の結果に近いとしている。</p>
+  </section>
+
+  <section id="customer">
+    <div class="kicker">利用者の側の結果</div>
+    <h2>どの整数計画も各段階で効用の下限を守り、比較手法では利用者の間に差がついたり、最初の段階で一気に更新されたりした</h2>
+    <p>各段階で、来た利用者の \(\phi^{\text{norm}}(R_u, V^{\text{new}})\) の平均と標準偏差を比べた。平均が速く上がるほど更新が速く進み、標準偏差が大きいほど利用者の間が不公平である。結果は論文の Figure 3 と付録の図にあり、本文の記述は次のとおりである。</p>
+    <ul class="def">
+      <li><strong class="A">CanD</strong>：平均は整数計画と同じくらいの速さで上がるが、標準偏差が大きい。付録では、利用者の最小の効用が整数計画で保証している下限に届かなかったとする。CanD は新しいモデルを適用する利用者を無作為に選ぶので、更新前の効用が低いうえに長く選ばれない利用者は、低い効用のままになる。</li>
+      <li><strong class="A">IRF</strong>：Amazon-M と GoogleLoc-F では最初の段階で平均が大きく上がった。中間の関数 \(V^1\) の上位 \(k\) 件がすでに新しいモデルの上位 \(k\) 件に近くなったためで、段階的に更新できていない。Amazon-D では起きておらず、データに依存する現象だと論文は述べる。</li>
+      <li><strong class="B">整数計画</strong>：設計どおり、どの段階でも下限を守る。幾何級数の下限（EG、PG）では効用が速く上がり、線形の下限（EL、PL）ではゆっくり上がる。標準偏差はどれも小さく、線形の下限（EL、PL）のほうがやや大きい。</li>
+      <li><strong class="B">現状を保つ目標（PL、PG）</strong>：更新前の平均の効用は Amazon-D、Amazon-M、GoogleLoc-F で約 0.57、0.61、0.19 で、\(\theta_i\) がこれを超えるまでは推薦がほとんど変わらない。そのため PL では大きな変化が後半の段階に集まった。PG は下限が早く上がるので、早い段階から更新が進む。</li>
+    </ul>
+    <p>論文は、提供者の公平性は ILP-EL が最もよいが、露出の変化を前もって推定する必要がある、とまとめている。ILP-PG は提供者の公平性では ILP-EL に少し劣るものの比較手法よりはるかによく、利用者の効用も速く上がり、推定も要らないので、魅力的な選択肢だという。どれを選ぶかは設計者の要件と使える資源に任せている。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">双方向市場の推薦の研究の中での位置づけ</div>
+    <h2>推薦モデルの更新そのものが提供者に不公平になりうることを、二面市場の公平性の問題として扱った</h2>
+    <ul class="def">
+      <li><strong>目的</strong>：更新の途中も含めて、提供者の露出の急な変化を抑え、利用者には新しいモデルでの最低限の効用を保証する。論文は二面市場での更新の問題に焦点を当てた最初の論文だとしている。</li>
+      <li><strong>解き方</strong>：段階ごとに目標の露出の分布と効用の下限を決め、利用者が来るたびに整数計画を解く。商品が多いときは候補を絞って近似する。</li>
+      <li><strong>限界</strong>：新しい提供者や利用者が入らず、全体の需要も変わらない閉じた市場を仮定している。推薦の \(k\) 件には同じ注意が向くとし、順位による注意の差（位置バイアス）は扱わない。来訪はポアソン過程で作った。著者自身が閉じた市場の仮定を外すことと位置バイアスを入れることを今後の課題に挙げている。来訪ごとの計算時間は報告されていない。</li>
+      <li><strong>関連</strong>：同じ MPI-SWS のグループの <a href="../suhr-2019/">Sühr ら（2019）</a>のほか、<a href="../multisided-fairness/">Burke（2017）</a>と <a href="../linkedin-fair-ranking/">Geyik ら（2019）</a>を、モデルが変わらないと仮定した先行研究として引用する。同じ著者らの <a href="../fairrec/">FairRec（Patro ら、2020）</a>は、この論文を頻繁な更新による公平性の問題を扱った研究として引用し、こうした先行研究は提供者と利用者の公平性のトレードオフを調べていないと位置づけた。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@inproceedings{patro2020incremental,
+  title     = {Incremental Fairness in Two-Sided Market Platforms: On Smoothly Updating Recommendations},
+  author    = {Patro, Gourab K. and Chakraborty, Abhijnan and Ganguly, Niloy and Gummadi, Krishna P.},
+  booktitle = {Proceedings of the AAAI Conference on Artificial Intelligence},
+  volume    = {34},
+  number    = {01},
+  pages     = {181--188},
+  year      = {2020},
+  doi       = {10.1609/aaai.v34i01.5349}
+}</pre>
+    </div>
+    <p class="src">ページの数式と数値は arXiv 版（1909.10005v2、付録を含む 11 ページ）による。この版は AAAI 2020 の書式で書かれている。巻・号・ページと DOI は Crossref による。著者による実装の公開は論文中に見当たらなかった。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

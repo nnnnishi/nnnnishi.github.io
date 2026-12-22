@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ma ら（2021）：オンラインマッチング市場で待機側の最小のマッチ率を競合比つきで最大化する（論文解説）</title>
+<meta name="description" content="Fairness Maximization among Offline Agents in Online-Matching Markets（WINE 2021）の非公式の解説。片側が逐次到着するマッチング市場で、待機側の個人・グループの最小の期待マッチ率を最大化する問題を立て、LP の解にもとづくサンプリングにブースティングと減衰を加えて競合比 0.725 と 0.719 を示す。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = GREEDY / RANKING and non-adaptive LP sampling, and the 0 or 1 - 1/e guarantees they are stuck at
+            --b (blue)   = boosting (SAMP-B) and attenuation (SAMP-AB), and the 0.725 / 0.719 guarantees
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+html[data-lang="en"] .lead { line-height: 1.45; letter-spacing: -0.005em; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-en); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+html[data-lang="ja"] .tb { font-family: var(--font-ja); }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.5rem/1.15 var(--font-en); letter-spacing: -0.02em; }
+html[data-lang="ja"] .points .k { font-family: var(--font-ja); font-size: 1.3rem; letter-spacing: 0; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+html[data-lang="ja"] .kicker { letter-spacing: 0.08em; }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 30ch; }
+html[data-lang="en"] h2 { line-height: 1.2; letter-spacing: -0.018em; }
+html[data-lang="ja"] h2 { max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.75rem; }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- interactive figure (optional; markup in the example page) ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: minmax(14rem, 18rem) 1fr; gap: 1.6rem; background: var(--paper); }
+.ctrl { display: flex; flex-direction: column; gap: 1.1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl .mix { height: 10px; border-radius: 999px; overflow: hidden; display: flex; background: var(--a); }
+.ctrl .mix i { display: block; background: var(--b); height: 100%; }
+.ctrl .legend { display: flex; justify-content: space-between; font-size: 0.82rem; color: var(--muted); }
+.grid { display: grid; grid-template-columns: auto 1fr 1fr; gap: 0.5rem 0.75rem; align-items: stretch; font-size: 0.92rem; }
+.grid .h { font-weight: 600; color: var(--muted); font-size: 0.82rem; align-self: end; }
+.cell { border: 1px solid var(--hair); border-radius: 10px; padding: 0.65rem 0.75rem; display: flex; flex-direction: column; gap: 0.4rem; }
+.cell .bar { height: 8px; background: var(--panel); border-radius: 999px; overflow: hidden; display: flex; }
+.cell .bar i { display: block; height: 100%; }
+.cell .bar i.fa { background: var(--a); } .cell .bar i.fb { background: var(--b); }
+.cell .nums { display: flex; justify-content: space-between; font: 500 0.85rem var(--font-mono); gap: 0.5rem; }
+.cell.bad { border-color: var(--a); background: var(--a-soft); }
+.rowlab { display: flex; flex-direction: column; justify-content: center; font-weight: 600; font-size: 0.88rem; line-height: 1.35; }
+.rowlab small { font-weight: 400; color: var(--muted); }
+.note { font-size: 0.88rem; color: var(--muted); grid-column: 1 / -1; line-height: 1.6; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+.points .k .katex { font-size: 1.1em; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  .lab { grid-template-columns: 1fr; padding: 1rem; }
+  .cell .nums { flex-direction: column; gap: 0; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.4rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { max-width: var(--prose); overflow-x: auto; }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← 双方向市場の推薦 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">WINE · 2021</div>
+  <h1>Fairness Maximization among Offline Agents in Online-Matching Markets</h1>
+  <p class="subtitle">オンラインマッチング市場で待機側のエージェントの公平性を最大化する</p>
+
+  <ul class="authors">
+    <li><b>Will Ma</b><span>Columbia University</span></li>
+    <li><b>Pan Xu</b><span>New Jersey Institute of Technology</span></li>
+    <li><b>Yifan Xu</b><span>Southeast University</span></li>
+  </ul>
+
+  <p class="lead">配車やクラウドソーシングでは、片側の利用者が次々に到着し、そのたびに待っている側の誰かとすぐに組み合わせる。こうした市場では、待っている側の一部がほとんどマッチしない格差が報告されており、<span class="A">貪欲法や RANKING のような標準的な割り当てでは、最もマッチしにくい人のマッチ率を守れない</span>。Ma らは待っている側の最小の期待マッチ率を個人ごととグループごとに最大化する問題を立て、<span class="B">LP の解にもとづくサンプリングで、空いている相手だけに確率を配り直す方法</span>を示した。競合比は個人の公平性で 0.725 以上、グループの公平性で 0.719 以上である。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://arxiv.org/abs/2109.08934">arXiv</a>
+    <a class="btn" href="https://arxiv.org/pdf/2109.08934v2">PDF (v2)</a>
+    <a class="btn" href="https://doi.org/10.1145/3569705">ACM TEAC 版（DOI）</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。到着した乗客を待機中の運転手にすぐ割り当てると一部の運転手が取り残される様子、既存の割り当て方の競合比、空いている相手だけに確率を配り直すブースティング、各方法の競合比の比較、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">GREEDY と RANKING は競合比 0</span><span class="d">乱択を含む貪欲法と RANKING でも、待機側の最小の期待マッチ率は、到着をすべて知る最適解に比べていくらでも小さくなる例がある（定理 1）。</span></li>
+    <li><span class="k">個人の公平性で 0.725 以上</span><span class="d">LP の解でサンプリングし、空いている相手だけに確率を配り直す SAMP-B は、全員の最小の期待マッチ率で 0.725 以上の競合比を保証する（定理 2）。</span></li>
+    <li><span class="k">グループの公平性で 0.719 以上</span><span class="d">質量の小さい相手を確率的に候補から外す減衰を加えた SAMP-AB は、グループ単位の公平性と重みつきマッチングで 0.719 以上を保証する（定理 3）。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>到着した側をすぐに割り当てる市場では、待っている側のマッチ率に格差が生じる</h2>
+    <p>論文はオンラインマッチング市場を、片側の参加者が次々に到着し、到着のたびにその場で組み合わせを決める市場として扱う。到着する側をオンラインのエージェント、あらかじめ情報がわかっている側をオフラインのエージェントと呼ぶ。例として、検索広告のキーワード（オンライン）と広告主（オフライン）、Amazon Mechanical Turk の作業者（オンライン）とタスク（オフライン）、配車の乗客（オンライン）と短い時間帯に限った運転手（オフライン）が挙がっている。</p>
+    <p>論文が問題にするのは、オフラインの側のマッチ率の格差である。シカゴの TaskRabbit の調査では、作業者が社会経済的地位の低い地域のタスクを避けていた。配車では、黒人の運転手の時給がほかの運転手より低く、女性の運転手の時給が男性より低いという報告があり、論文は、乗客が特定の属性の運転手とのマッチを取り消すことが一因だとしている。そこで、オフラインの側で最もマッチしにくい個人やグループのマッチ率をできるだけ高くするオンラインの割り当て方を考える。</p>
+  </section>
+
+  <section id="model">
+    <div class="kicker">問題設定</div>
+    <h2>待っている側の最小の期待マッチ率を、到着をすべて知る最適解と比べて最大化する</h2>
+    <p>オフラインの型の集合を \(I\)、オンラインの型の集合を \(J\) とし、組める組を辺 \(E\) で表す二部グラフを考える。時刻 \(t = 1, \dots, T\) のそれぞれで、オンラインのエージェントが 1 人、既知の分布から独立に同じように到着する（KIID）。到着率は整数とし、型を複製して各型の到着率を 1（毎回の到着確率が \(1/T\)）にそろえる。\(T\) は十分大きいとする。到着したエージェントは空いている隣のオフラインのエージェント 1 人とその場で取り消しなしに組むか、断られるかのどちらかである。オフラインのエージェントの容量は 1 である。</p>
+    <p>オフラインのエージェント \(i\) が最後までにマッチしたかを \(Z_i\) とし、次の 2 つを目的にする。グループ \(G\) は性別や人種のような属性を共有するオフラインの型の集まりで、重なってもよい。</p>
+    <div class="eq">\[ \text{IFM}:\ \min_{i \in I}\ \mathbb{E}[Z_i], \qquad \text{GFM}:\ \min_{G \in \mathcal{G}}\ \frac{1}{|G|}\sum_{i \in G} \mathbb{E}[Z_i] \]</div>
+    <p>IFM（個人の公平性の最大化）は、各グループがオフラインの型 1 つだけからなる GFM（グループの公平性の最大化）にあたる。比較のために、オフラインのエージェントに重み \(w_i\) をつけて \(\sum_i w_i\,\mathbb{E}[Z_i]\) を最大化する、頂点に重みのあるオンラインマッチング（VOM）も扱う。</p>
+    <p>性能は競合比で測る。到着の列をすべて見てから割り当てを決められる最適解（clairvoyant optimal）の期待値に対して、オンラインのアルゴリズムがどの入力でもその何倍を達成できるかである。最適解の上界には次の LP（ベンチマーク LP）を使う。\(x_{ij}\) は最適解が組 \((i, j)\) を結ぶ期待回数である。</p>
+    <div class="eq">\[ \max\ \min_{i \in I} \sum_{j \sim i} x_{ij} \quad \text{s.t.}\ \ \sum_{i \sim j} x_{ij} \le 1\ \ \forall j,\quad \sum_{j \sim i} x_{ij} \le 1\ \ \forall i,\quad \sum_{j \in S} x_{ij} \le 1 - e^{-|S|}\ \ \forall S \subseteq \mathcal{N}_i \]</div>
+    <p>最後の制約は、\(i\) の隣の集合 \(S\) のだれも \(T\) 回のうちに一度も到着しなければ \(i\) は \(S\) と組めない、という事実から来る（論文では \(|S|\) を定数で抑え、\(O(1/T)\) の項を省いている）。GFM と VOM は目的だけを替えた同じ形の LP を使う。論文はこの制約を肝心の制約（critical constraint）と呼んでおり、あとで述べる 0.725 と 0.719 の解析でもこの制約を使う。</p>
+  </section>
+
+  <section id="baseline">
+    <div class="kicker">既存の方法の限界</div>
+    <h2>貪欲法と RANKING は競合比 0 で、LP の解を素直にサンプリングしても 1 − 1/e を超えない</h2>
+    <p>論文はまず、標準的な方法が公平性の目的では働かないことを示す（定理 1）。反例は単純である。オンラインの型 1 はすべてのオフラインのエージェントと組め、型 \(j = 2, \dots, n\) はオフラインの \(i = j\) とだけ組める。到着をすべて知っていれば、各型 \(j\) をそれぞれ自分専用の相手 \(i = j\) に回して、どのオフラインのエージェントも確率 \(1 - 1/e\) 以上でマッチさせられる。ところが、目的を最も改善する空いた隣を選び、同点なら一様に選ぶ<span class="A">貪欲法（GREEDY）</span>では、型 1 が到着したときに \(i = 1\) を選ぶ確率が小さく、\(i = 1\) のマッチ率は \(n\) とともに 0 に近づく。ランダムな順列で優先順位を決める <span class="A">RANKING</span> も \(O(1/n)\) にとどまる。どちらも乱択を含むのに、最も不利な 1 人を守れない。</p>
+    <p>LP にもとづく標準的な方法は、エージェント \(j\) が到着したら隣 \(i\) を確率 \(x_{ij}\) で選び、空いていれば組ませる<span class="A">非適応のサンプリング</span>である。これは LP の最適値の \(1 - 1/e\) を達成するが、それより上には行けない。完全二部グラフですべての \(x_{ij} = 1/T\) と置くと、どのオフラインのエージェントもマッチ率は \(1 - 1/e\) になる。選んだ相手がすでに埋まっていたら、そのまま断ってしまうからである。</p>
+  </section>
+
+  <section id="boosting">
+    <div class="kicker">提案手法 1：SAMP-B</div>
+    <h2>空いている相手だけに選ぶ確率を配り直すと、個人の公平性で 0.725 を保証できる</h2>
+    <p>SAMP-B（Sampling with Boosting）は、オフラインの段階でベンチマーク LP を解いておき、オンラインの段階では、到着したエージェント \(j\) の隣のうち時刻 \(t\) に空いているものの集合 \(\mathcal{N}_{j,t}\) だけから、次の確率で 1 人を選んで組ませる。空いている隣がいなければ断る。</p>
+    <div class="eq">\[ \Pr[\,i \text{ を選ぶ}\,] = \frac{x_{ij}}{\sum_{i' \in \mathcal{N}_{j,t}} x_{i'j}}, \qquad i \in \mathcal{N}_{j,t} \]</div>
+    <p>埋まった相手に割り当てていた確率を、<span class="B">空いている相手に比例して配り直す</span>（ブースティング）。選んだ相手は必ず空いているので、空いている隣がいる限り断ることがない。論文によれば、この考え方はクラウドソーシングの応用で使われてきたが、適応的に動くため解析が難しく、競合比はこれまで示されていなかった。</p>
+    <svg class="fig" viewBox="0 0 640 300" role="img" aria-label="模式図。到着したエージェント j の隣が 3 人いて、LP の値は 0.5、0.3、0.2。1 人目がすでに埋まっているとき、非適応のサンプリングは確率 0.5 で埋まった相手を選んで断るが、ブースティングは残る 2 人に 0.6 と 0.4 を配り直す。">
+      <text x="20" y="30" font-size="15" font-weight="600" fill="#16202E">到着した <tspan font-style="italic">j</tspan> の隣 3 人（LP の値 0.5、0.3、0.2。1 人目は埋まっている）</text>
+      <text x="20" y="70" font-size="15" font-weight="600" fill="#C2410C">非適応のサンプリング</text>
+      <rect x="20" y="84" width="250" height="34" fill="#CBD2DC"/><text x="145" y="106" font-size="14" fill="#16202E" text-anchor="middle">埋まった相手 0.5 → 断る</text>
+      <rect x="270" y="84" width="150" height="34" fill="#C2410C"/><text x="345" y="106" font-size="14" fill="#fff" text-anchor="middle">相手 2：0.3</text>
+      <rect x="420" y="84" width="100" height="34" fill="#C2410C" fill-opacity="0.6"/><text x="470" y="106" font-size="14" fill="#fff" text-anchor="middle">相手 3：0.2</text>
+      <text x="20" y="160" font-size="15" font-weight="600" fill="#1D4ED8">ブースティング（SAMP-B）</text>
+      <rect x="20" y="174" width="300" height="34" fill="#1D4ED8"/><text x="170" y="196" font-size="14" fill="#fff" text-anchor="middle">相手 2：0.3 / 0.5 = 0.6</text>
+      <rect x="320" y="174" width="200" height="34" fill="#1D4ED8" fill-opacity="0.6"/><text x="420" y="196" font-size="14" fill="#fff" text-anchor="middle">相手 3：0.2 / 0.5 = 0.4</text>
+      <line x1="20" y1="232" x2="520" y2="232" stroke="#D9DEE6"/>
+      <text x="20" y="258" font-size="14" fill="#5B6676">帯の長さは選ぶ確率。数値は解説者が置いた例。</text>
+      <text x="20" y="282" font-size="14" fill="#5B6676">埋まった相手の分を、空いている相手に比例して配り直す。</text>
+    </svg>
+    <p class="src">図1　ブースティングの模式図（解説者による）。</p>
+    <p>解析の要は、IFM の LP の最適解では、どのオフラインのエージェントにも同じ質量 \(x_i = \sum_j x_{ij} = \tau\)（LP の最適値）を置けることである。すると、ある \(i\) が空いているという条件のもとで、ほかのオフラインのエージェントが時刻 \(t\) まで空いている確率は \((1 - \tau/T)^{t-1}\) 以下になる。周りが埋まるほど分母が小さくなり、\(i\) が選ばれる確率は時間とともに上がる。Jensen の不等式で評価して \(T \to \infty\) とすると、次の下界が得られる。</p>
+    <div class="eq">\[ \mathbb{E}[Z_i] \ \ge\ 1 - \exp\!\Big(-\frac{1}{\tau}\sum_{j \sim i} \ln\big(1 + x_{ij}(e^{\tau} - 1)\big)\Big) \]</div>
+    <p>右辺を LP の制約のもとで最も小さくする \(x_{ij}\) は \(1 - e^{-1},\ e^{-1} - e^{-2}, \dots\) と大きい順に詰めた形になり（補題 3）、\(\mathbb{E}[Z_i]/\tau\) は \(\tau = 1\) で最小の 0.725 になる。これで、全員の最小の期待マッチ率が最適解の 0.725 倍以上であることがいえる（定理 2）。論文によれば、この値は VOM での Jaillet と Lu の 0.725 と同じである。</p>
+  </section>
+
+  <section id="attenuation">
+    <div class="kicker">提案手法 2：SAMP-AB</div>
+    <h2>グループの公平性では、質量の小さい相手を確率的に候補から外すことで 0.719 を保証する</h2>
+    <p>GFM では、LP の解が特定のオフラインのエージェント（たとえば多くのグループに属する人）に大きな質量を置くことがある。質量がそろっていないと SAMP-B は \(1 - 1/e\) を超えられない。論文の反例では、1 人のオフラインのエージェント \(i^*\) がすべてのオンラインの型と組め、ほかの \(n(n-1)\) 人はそれぞれ 1 つの型とだけ組めて、質量は小さい。\(i^*\) と同じ型を取り合う相手がほとんど埋まらないため、ブースティングが \(i^*\) にほとんど効かず、\(i^*\) のマッチ率は質量の \(1 - 1/e\) 倍程度にとどまる。論文はこれを VOM の例として示している（補題 4）。</p>
+    <p>SAMP-AB（Sampling with Attenuation and Boosting）は、オフラインのエージェントに「有効・無効」の状態を持たせる。マッチしたら無効にするほか、毎回、有効なエージェント \(i\) を確率 \(1 - \beta_{i,t}\) で無効にする（<span class="B">減衰</span>）。無効にしたエージェントはマッチしたものとみなし、元には戻さない。そのうえで、有効な隣だけにブースティングを行う。</p>
+    <div class="eq">\[ \beta_{i,t} = \min\!\Big(1,\ \frac{(1 - 1/T)^{t-1}}{\alpha_{i,t}}\Big) \]</div>
+    <p>\(\alpha_{i,t}\) は \(i\) が時刻 \(t\) に（減衰の前に）有効である確率で、オンラインの段階を始める前にモンテカルロ法で SAMP-AB 自身を時刻 \(t\) まで模擬して見積もる。有効である確率が目標の \((1 - 1/T)^{t-1}\) を上回るエージェント、つまり質量が小さくてなかなか埋まらないエージェントについてだけ、有効である確率を目標まで下げる。こうして質量の大きいエージェントの相手が減り、ブースティングが効くようになる。</p>
+    <p>論文は、どのオフラインのエージェントについても \(\mathbb{E}[Z_i] \ge 0.719\,x_i\) が成り立つことを示し、ここから GFM と VOM の競合比 0.719 を導く（定理 3）。下界は \(x_i = 1 - 1/e\) で最も厳しくなる（最小値の確認には Mathematica を使ったと書かれている）。</p>
+    <div class="tblwrap">
+    <table class="tbl">
+      <thead><tr><th>方法</th><th>問題</th><th>競合比</th></tr></thead>
+      <tbody>
+        <tr><td class="A">GREEDY、RANKING</td><td>IFM、GFM</td><td>0</td></tr>
+        <tr><td class="A">非適応の LP サンプリング</td><td>IFM ほか</td><td>\(1 - 1/e \approx 0.632\)（これを超えない）</td></tr>
+        <tr><td class="B">SAMP-B</td><td>IFM</td><td>0.725 以上</td></tr>
+        <tr><td class="B">SAMP-AB</td><td>GFM、VOM</td><td>0.719 以上</td></tr>
+        <tr><td>Jaillet と Lu</td><td>VOM</td><td>0.725</td></tr>
+        <tr><td>Brubach ら</td><td>VOM</td><td>0.729</td></tr>
+        <tr><td>上界（Manshadi らの結果を改変）</td><td>IFM、GFM</td><td>0.865</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="src">表1　論文の定理と本文に書かれた競合比のまとめ（解説者が表にした）。到着率は整数、\(T\) は十分大きいとする。上界は到着率が整数の重みなしの KIID についての Manshadi らの値で、IFM と GFM にも成り立つように改変できると論文は述べている。</p>
+    <p>VOM では、SAMP-AB の 0.719 は既存の 0.725 と 0.729 に届かないと論文自身が認めている。最後に論文は、最適なオンラインのアルゴリズムが達成できる競合比を \(\Phi\) と書き、LP の双対を使って \(\Phi(\text{IFM}) \ge \Phi(\text{GFM}) \ge \Phi(\text{VOM})\) を示す（定理 4）。公平性の最大化は最良の競合比で見れば VOM より難しくない。ただし、これは計算できない理論上の最適なアルゴリズムについての結果である。</p>
+  </section>
+
+  <section id="experiments">
+    <div class="kicker">実験</div>
+    <h2>シカゴの配車データでは SAMP-B が MGS と並んで最もよく、VOM でも LP にもとづく方法の中で最もよかった</h2>
+    <p>IFM と GFM の実験には、シカゴ市が公開している配車の記録を使う。2020 年 9 月 29 日の 18 時から 19 時の 11,228 件の乗車から \(T \in \{50, 75, 100, 125, 150\}\) 件を抜き出し、乗車ごとに運転手（オフライン）と乗客（オンライン）を 1 人ずつ作る。運転手のグループはシカゴの 77 のコミュニティエリアのうち出発地のエリアで決め、出発地のエリアが同じ運転手と乗客を辺で結ぶ。\(T\) ごとに 100 個のインスタンスを作り、それぞれで 100 回試行した平均を報告している。比べる相手は GREEDY、RANKING、Brubach らの方法を公平性の LP に置き換えた BSSX、そして Manshadi らにならって候補を 2 人引き、先に空いている方と組ませる MGS である。</p>
+    <ul class="def">
+      <li><strong>IFM</strong>：SAMP-B は MGS と同程度で、どちらも GREEDY、RANKING、BSSX を大きく上回った。SAMP-B の競合比は常に 0.722 を上回った。</li>
+      <li><strong>GFM</strong>：SAMP-B は RANKING、BSSX、MGS と同程度で、SAMP-AB と GREEDY が下回った。それでも SAMP-AB は \(T\) を変えても 0.7 を十分上回る安定した比を保った。</li>
+      <li><strong>VOM</strong>：Network Data Repository の 4 つのネットワーク（socfb-Caltech36、socfb-Reed98、econ-beause、econ-mbeaflw）を 200 頂点に縮め、頂点をランダムに 2 つに分けて二部グラフにし、重みを [0, 1] の一様乱数で与えた。SAMP-B は GREEDY に次ぐ 2 位で、半数のインスタンスでは GREEDY と同程度だった。SAMP-B は LP にもとづく BSSX、MGS、Jaillet と Lu の方法（JL）をすべてのインスタンスで上回った。SAMP-AB の比は常に 0.719 を上回り、socfb-Reed98 を除いて LP にもとづく 3 つの方法を上回った。</li>
+      <li><strong>合成データ</strong>：オフラインを 100 人に固定し、各オフラインのエージェントに \(\delta \in \{2, \dots, 6\}\) 人のオンラインの隣をランダムに選んだ IFM では、SAMP-B がほぼすべての条件で最もよかった。\(\delta\) や \(T\) が大きい条件では、ときに GREEDY と RANKING もよい結果を出し、論文は資源が多いほど計画の必要が減るためと説明している。\(T\) が小さいとき、SAMP-B の比は 0.722 に近かった。</li>
+    </ul>
+    <p>論文は、SAMP-B が MGS を大きく上回ったわけではないと認めたうえで、相関のある 2 つの候補を作る MGS よりずっと簡単に実装できる点を強調している。また、公平性の最大化（IFM、GFM）と重みの最大化（VOM）の両方でよい結果を出したのは SAMP-B だけで、MGS は公平性で、GREEDY は VOM でだけよかったとまとめている。</p>
+    <p class="src">実験の結果は論文の Figure 1〜6 の折れ線や棒で示されており、数値の表はない。このページでは本文に書かれた比較と値だけを載せ、図から値は読み取っていない。実験の節では SAMP-B の理論上の競合比を 0.722 と書いている箇所があり、定理 2 の 0.725 と異なるが、論文はその違いを説明していない。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">双方向市場の推薦の研究の中での位置づけ</div>
+    <h2>片側が逐次到着する市場で、待っている側の機会の公平性を競合比で保証した研究</h2>
+    <ul class="def">
+      <li><strong>目的</strong>：オフラインの側の最小の期待マッチ率を、個人またはグループの単位で最大化する。効率（総マッチ数や利益）との両立は目的に入れず、公平性だけを目的にする。</li>
+      <li><strong>解き方</strong>：ベンチマーク LP を解き、その解をもとにオンラインで確率的に割り当てる。ブースティング（SAMP-B）と、事前の模擬で決める減衰（SAMP-AB）で \(1 - 1/e\) の壁を越える。</li>
+      <li><strong>限界</strong>：到着の分布が既知で時間によらず、到着率が整数で、\(T\) が十分大きいことを仮定する。到着の順序を敵対者が決める設定は、どのオンラインのアルゴリズムもよい性能を出せないとして扱わない。SAMP-AB の減衰の係数はオフラインの段階でモンテカルロ法による模擬から見積もる。VOM では既存の最良の競合比に届かない。オンラインの側の公平性は扱わず、同じ著者らの別の論文（Group-level fairness maximization in online bipartite matching）で扱うとしている。</li>
+      <li><strong>関連</strong>：<a href="../suhr-2019/">Sühr ら（2019）</a>など配車の運転手の収入の不平等を扱った研究を挙げ、それらは運転手と乗客の情報がすべて事前にわかるオフラインの設定だと対比している。効率と公平性のトレードオフを扱う Nanda ら（2020）や Xu と Xu（2020）とは、公平性だけを目的にする点で異なるとしている。</li>
+    </ul>
+    <p>論文は推薦を直接扱ってはいないが、オンラインマッチング市場の例としてオンラインの推薦を挙げている。双方向市場の推薦で、提供者や求職者のように待っている側の機会の偏りが問題になるとき、それを到着の不確かさのもとで保証つきに扱う枠組みとして読める（この段落は解説者の見方）。</p>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@misc{ma2021fairness,
+  title         = {Fairness Maximization among Offline Agents in Online-Matching Markets},
+  author        = {Ma, Will and Xu, Pan and Xu, Yifan},
+  year          = {2021},
+  eprint        = {2109.08934},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.GT},
+  note          = {Accepted at WINE 2021},
+  url           = {https://arxiv.org/abs/2109.08934}
+}</pre>
+    </div>
+    <p class="src">ページの数式・数値は arXiv 版（2109.08934v2、2021 年 9 月 26 日）の LaTeX ソースと PDF にもとづく。arXiv のコメント欄には WINE 2021 に採録と書かれている。Crossref によれば、同じ題の論文が ACM Transactions on Economics and Computation の 10 巻 4 号（2022 年、DOI 10.1145/3569705）に掲載されているが、その本文とは照合していない。arXiv の抄録ページのライセンスは arXiv の標準のライセンス（再利用の許可なし）だったため、論文の図は転載せず、模式図と本文の数値からの表を使った。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>
