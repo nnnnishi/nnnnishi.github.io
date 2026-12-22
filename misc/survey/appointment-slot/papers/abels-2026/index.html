@@ -1,0 +1,450 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Abels ら（2026）：時間とともに確定していく区間制約つき二部マッチング（論文解説）</title>
+<meta name="description" content="Interval-Constrained Bipartite Matching over Time（Acta Informatica 2026、arXiv 2024）の非公式の解説。受診区間つきの予約を付け替えを許しながらその場で枠へ入れ、過ぎた枠は固定される医療予約の問題を定式化し、FirstFit が 2/3 競争的でタイトなこと、付け替えを制限した k-FirstFit も 2/3 を保つこと、EDF は最適だが付け替えが Θ(n²) 回になることを示す。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = what is lost: fixed past slots, rejected jobs, EDF's quadratic reassignments
+            --b (blue)   = FirstFit / k-FirstFit (shortest augmenting path to the earliest free slot) and their 2/3 guarantee
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+html[data-lang="en"] .lead { line-height: 1.45; letter-spacing: -0.005em; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-en); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+html[data-lang="ja"] .tb { font-family: var(--font-ja); }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.5rem/1.15 var(--font-en); letter-spacing: -0.02em; }
+html[data-lang="ja"] .points .k { font-family: var(--font-ja); font-size: 1.3rem; letter-spacing: 0; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+html[data-lang="ja"] .kicker { letter-spacing: 0.08em; }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 30ch; }
+html[data-lang="en"] h2 { line-height: 1.2; letter-spacing: -0.018em; }
+html[data-lang="ja"] h2 { max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.75rem; }
+figure.narrow img { max-width: 36rem; }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 48rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+.points .k .katex { font-size: 1.1em; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--wide); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.42rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl td:not(:first-child), table.tbl th:not(:first-child) { white-space: nowrap; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { max-width: var(--wide); overflow-x: auto; }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← 予約枠の断片化と予約受付 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">Acta Informatica · 2026（arXiv 2024）</div>
+  <h1>Interval-Constrained Bipartite Matching over Time</h1>
+  <p class="subtitle">時間とともに確定していく、区間制約つきの二部マッチング</p>
+
+  <ul class="authors">
+    <li><b>Andreas Abels</b><span>Heinrich-Heine-Universität Düsseldorf, Germany</span></li>
+    <li><b>Mariia Anapolska</b><span>RWTH Aachen University, Germany</span></li>
+    <li><b>Christina Büsing</b><span>RWTH Aachen University, Germany</span></li>
+  </ul>
+
+  <p class="lead">医療の予約では、患者ごとに受診できる日の範囲（区間）があり、申し込みにはその場で返事をする必要がある。急ぎの患者が来れば既存の予約を後ろへずらせるが、<span class="A">過ぎた日の予約はもう動かせず、ずらす回数も少ないほうがよい</span>。Abels らはこの状況を、時間の経過とともに割当が確定していくオンライン二部マッチング（ICBMT）として定式化した。そのうえで、<span class="B">最も早い空き枠へ最少の付け替えで入れる FirstFit</span> が最適の 2/3 以上の予約を受け付けること、付け替えを 1 件あたり定数回に制限してもこの保証が変わらないことを示した。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://doi.org/10.1007/s00236-026-00543-0">Paper (Acta Informatica)</a>
+    <a class="btn" href="https://arxiv.org/abs/2402.18469">arXiv</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。受診区間つきの申し込みをその場で枠へ入れ、過ぎた日は固定される設定、FirstFit が10件中7件しか受け付けない論文 Theorem 7 の例、締切に余裕のある予約を後ろへずらす FirstFit の付け替え、論文 Table 1 の競争比と付け替え回数の比較、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">FirstFit は 2/3（タイト）</span><span class="d">FirstFit が受け付ける件数は、どの入力でも最適の 2/3 以上である（論文 Theorem 8）。区間の長さが 2 種類以上あれば、2/3 を超える保証はできない（Theorem 7）。</span></li>
+    <li><span class="k">付け替え \(k n\) 回以下でも 2/3</span><span class="d">1 件の受付で付け替えるのを \(k\) 人までに制限した k-FirstFit も 2/3 を保つ（Corollary 11）。制限のない FirstFit は最悪で \(\Omega(n \log n)\) 回付け替える（Lemma 9）。</span></li>
+    <li><span class="k">EDF は最適、付け替えは \(\Theta(n^2)\)</span><span class="d">締切の早い順に詰め直す EDF は受付件数を最大にする（Theorem 12）。ただし最悪で \(n(n-1)/2\) 回付け替える（Lemma 13）。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>医療の予約では、受診できる区間の中の枠へその場で予約を入れ、過ぎた日の予約は動かせない</h2>
+    <p>同じ長さの診療枠を患者に割り当てる場面を考える。患者は 1 人ずつ予約を申し込み、すぐに返事を求める。受診できる範囲は病状で決まる。治療の緊急度が締切を決め、手術前の追加検査など準備に要する日数が最も早い受診日を決める。急ぎの申し込みが来たら、締切に余裕のある患者の予約を後ろへずらして枠を空けてよい。一方、日が進むと予約表の過去の部分は変えられなくなる。目標はできるだけ多くの患者を受け入れ、予約表の変更を少なく抑えることである。</p>
+    <p>この設定はオンラインのジョブスケジューリングとしては正確に書けない。断るかどうかを締切の直前ではなく、申し込みの時点で決めなければならないからである。そこで著者らは付け替え（reassignment）を許すオンライン二部マッチングに時間の概念を加えた <strong>Bipartite Matching over Time（BMT）</strong>を考え、受診できる枠が区間になる場合を <strong>Interval-Constrained Bipartite Matching over Time（ICBMT）</strong>と呼んで主に扱った。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 760 264" role="img" aria-label="ICBMT の模式図。枠1から8が横に並び、時刻1までの枠は固定されて橙色。新しい申し込み X の受診区間は枠2から3で、どちらも埋まっている。受診区間が枠2から7の予約 A を空いている枠5へ後ろにずらし、空いた枠2に X を入れる。">
+        <defs>
+          <marker id="f1-arr-b" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M 0 1 L 8 5 L 0 9 z" fill="#1D4ED8"/></marker>
+        </defs>
+        <text x="20" y="22" font-size="13" font-weight="600" fill="#5B6676">ICBMT の 1 回の受付（模式図）</text>
+        <!-- new job X and its interval -->
+        <text x="20" y="58" font-size="12" font-weight="600" fill="#1D4ED8">新しい申し込み X</text>
+        <line x1="186" y1="54" x2="320" y2="54" stroke="#1D4ED8" stroke-width="3"/>
+        <text x="328" y="58" font-size="12" fill="#1D4ED8">受診区間 [2, 3]：どちらも埋まっている</text>
+        <!-- fixed region -->
+        <rect x="110" y="128" width="70" height="56" fill="#FCEBDF"/>
+        <line x1="182" y1="76" x2="182" y2="228" stroke="#C2410C" stroke-width="2" stroke-dasharray="5 4"/>
+        <text x="145" y="224" font-size="11.5" fill="#C2410C" text-anchor="middle">固定（過去）</text>
+        <text x="188" y="224" font-size="11.5" fill="#C2410C">現在の時刻 a = 1</text>
+        <!-- slots 1..8 at x = 112 + (t-1)*72 -->
+        <g fill="none" stroke="#D9DEE6" stroke-width="1.5">
+          <rect x="112" y="130" width="66" height="52" rx="6"/><rect x="184" y="130" width="66" height="52" rx="6"/><rect x="256" y="130" width="66" height="52" rx="6"/><rect x="328" y="130" width="66" height="52" rx="6"/>
+          <rect x="400" y="130" width="66" height="52" rx="6"/><rect x="472" y="130" width="66" height="52" rx="6"/><rect x="544" y="130" width="66" height="52" rx="6"/><rect x="616" y="130" width="66" height="52" rx="6"/>
+        </g>
+        <g font-size="12" fill="#5B6676" text-anchor="middle">
+          <text x="145" y="202">枠 1</text><text x="217" y="202">枠 2</text><text x="289" y="202">枠 3</text><text x="361" y="202">枠 4</text>
+          <text x="433" y="202">枠 5</text><text x="505" y="202">枠 6</text><text x="577" y="202">枠 7</text><text x="649" y="202">枠 8</text>
+        </g>
+        <!-- occupied slots -->
+        <rect x="116" y="134" width="58" height="44" rx="5" fill="#CBD2DC"/><text x="145" y="161" font-size="13" fill="#16202E" text-anchor="middle">P</text>
+        <rect x="260" y="134" width="58" height="44" rx="5" fill="#F2F4F7" stroke="#5B6676"/><text x="289" y="161" font-size="13" fill="#16202E" text-anchor="middle">B</text>
+        <rect x="332" y="134" width="58" height="44" rx="5" fill="#F2F4F7" stroke="#5B6676"/><text x="361" y="161" font-size="13" fill="#16202E" text-anchor="middle">C</text>
+        <!-- X takes slot 2, A moves to slot 5 -->
+        <rect x="188" y="134" width="58" height="44" rx="5" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="2"/><text x="217" y="161" font-size="13" font-weight="650" fill="#1D4ED8" text-anchor="middle">X</text>
+        <rect x="404" y="134" width="58" height="44" rx="5" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="2" stroke-dasharray="4 3"/><text x="433" y="161" font-size="13" font-weight="650" fill="#1D4ED8" text-anchor="middle">A</text>
+        <path d="M 217 128 C 245 82, 405 82, 431 124" fill="none" stroke="#1D4ED8" stroke-width="2" marker-end="url(#f1-arr-b)"/>
+        <text x="458" y="104" font-size="12" font-weight="600" fill="#1D4ED8">A を後ろの空き枠 5 へ付け替え（1 回）</text>
+        <!-- A's interval -->
+        <text x="20" y="252" font-size="11.5" fill="#5B6676">予約 A の区間</text>
+        <line x1="186" y1="248" x2="608" y2="248" stroke="#5B6676" stroke-width="2"/>
+        <text x="614" y="252" font-size="11.5" fill="#5B6676">[2, 7]</text>
+      </svg>
+      <figcaption>図1　ICBMT での 1 回の受付（解説者による模式図）。各時刻に枠は 1 つ。現在の時刻までの枠（橙）は固定されていて、入っている予約も付け替えに使えない。新しい申し込み X の受診区間 [2, 3] は埋まっているので、区間の長い予約 A を空いている枠 5 へずらし、空いた枠 2 に X を入れる。</figcaption>
+    </figure>
+  </section>
+
+  <section id="problem">
+    <div class="kicker">問題設定</div>
+    <h2>ICBMT では、到着時刻と受診区間をもつジョブを 1 件ずつ、付け替えを使ってでも枠に入れるか、その場で断る</h2>
+    <p>論文は患者をジョブ、診療枠をスロットと呼ぶ。設定は次のとおりである。</p>
+    <ul class="def">
+      <li><strong>枠</strong>：各時刻 \(t \in \mathbb{N}\) に 1 枠ずつあり、枠と時刻を同一視する。</li>
+      <li><strong>ジョブ</strong>：ジョブ \(j\) は到着時刻 \(a_j\) と受診区間 \([r_j, d_j]\) を伴って 1 件ずつ現れる。到着時刻は到着順に減らない。同じ時刻に複数のジョブが来ても、1 件ずつ順に見える。準備時間 \(r_j - a_j\) は 1 以上とする（前日に翌日の予定を確定する病院の慣行による。結果はすべて 0 以上でも成り立つ）。</li>
+      <li><strong>受付</strong>：ジョブ \(j\) が来たら区間内の枠に入れる。そのために既存のジョブを別の枠へ付け替えてよいが、既存のジョブを断ることはできない。どう付け替えても入らなければ、\(j\) を断り、断ったジョブは二度と扱わない。</li>
+      <li><strong>固定</strong>：時刻 \(a_j\) 以前の枠は固定され、そこに入ったジョブは付け替えに使えない。</li>
+    </ul>
+    <p>目的は (1) 受け付けたジョブ数の最大化と (2) 付け替え回数の最小化で、2 つを別々に評価する。オフラインの最適解はジョブと受診可能な枠を辺で結んだ二部グラフの最大マッチングである。全ジョブが同じ時刻に到着する場合（Static ICBMT）は、付け替えつきのオンライン二部マッチングそのものになる。本ページでは、すべての入力 \(I\) で</p>
+    <div class="eq">\[ \mathrm{ALG}(I) \;\ge\; c \cdot \mathrm{OPT}(I) \]</div>
+    <p>が成り立つとき、受付件数について <strong>\(c\) 競争的</strong>と書く（\(\mathrm{ALG}\) と \(\mathrm{OPT}\) は受け付けた件数）。付け替えのない従来のオンライン二部マッチングでは、決定的なアルゴリズムの競争比は 1/2 が上限で、貪欲法がこれを達成する。付け替えを許せば最大マッチングは保てるが、そのための最短増加路（Shortest Augmenting Path、SAP）法の付け替え回数が研究されてきた。ICBMT では時間が進むと使える増加路が減るため、これらの結果はそのまま当てはまらない。</p>
+  </section>
+
+  <section id="firstfit">
+    <div class="kicker">FirstFit の受付件数</div>
+    <h2>最も早い空き枠へ最少の付け替えで入れる FirstFit は最適の 2/3 以上を受け付け、この 2/3 は改善できない</h2>
+    <p><strong>FirstFit</strong>（論文 Algorithm 1）は新しいジョブから空き枠までの最短の増加路、つまり付け替えの最も少ない連鎖を探し、そのうち終点の空き枠が最も早いものを使う。区間制約のもとでは、終点は \(r_j\) 以降で最も早い空き枠になる（Remark 3）。同じ階層の枠を時刻順に調べる幅優先探索で求まる。早い枠から埋める先着順の慣行をまねた方法でもある。</p>
+    <ul class="def">
+      <li><strong>最適になる場合</strong>：全ジョブが同時刻に来る Static ICBMT では最大マッチングを得る（Remark 4）。全ジョブの区間の長さが同じ場合も最大マッチングを得る（Theorem 6）。断ったジョブの区間が「閉じた区間」（空き枠がなく、そこに入ったジョブの区間がすべてその中に収まる区間、Definition 5）に含まれることを示して証明する。</li>
+      <li><strong>上界</strong>：区間の長さが 2 種類以上あると、FirstFit の競争比は 2/3 を超えない（Theorem 7）。下の図2の例による。</li>
+      <li><strong>下界</strong>：どの入力でも FirstFit は 2/3 競争的である（Theorem 8）。FirstFit が断り最適解が受け付けたジョブから、各ジョブの最適解での枠と、その枠に FirstFit が入れたジョブを交互にたどる列を作る。列は必ず 3 件以上のジョブを含むので、FirstFit が断り最適解が受け付けた件数は、両方が受け付けた件数の半分以下になる。この証明は区間の形を使わない。</li>
+    </ul>
+    <figure>
+      <svg class="fig" viewBox="0 0 760 360" role="img" aria-label="論文 Theorem 7 の例（δ=4）。10件のジョブが上から到着順に並ぶ。通常ジョブ j1〜j3 は区間[1,10]で FirstFit は枠1〜3に入れる。急ぎのジョブ u1〜u4 は区間[i,i+3]で、FirstFit は区間の最後の枠4〜7に入れる。時刻3に区間[4,7]の急ぎのジョブ v1〜v3 が来るが、枠1〜3は固定され枠4〜7は埋まっているので断られる。最適解は u を枠1〜4、v を枠5〜7、j を枠8〜10に入れて10件すべてを受け付ける。">
+        <text x="16" y="22" font-size="13" font-weight="600" fill="#5B6676">論文 Theorem 7 の例（δ = 4、ℓ = 3）。上から到着順</text>
+        <rect x="430" y="10" width="14" height="14" rx="3" fill="#1D4ED8"/><text x="450" y="22" font-size="11.5" fill="#16202E">FirstFit の割当</text>
+        <circle cx="557" cy="17" r="7" fill="none" stroke="#16202E" stroke-width="2"/><text x="570" y="22" font-size="11.5" fill="#16202E">最適解の割当</text>
+        <!-- column header: slots 1..10, x = 190 + (t-1)*52, cell width 52 -->
+        <g font-size="11.5" fill="#5B6676" text-anchor="middle">
+          <text x="216" y="50">1</text><text x="268" y="50">2</text><text x="320" y="50">3</text><text x="372" y="50">4</text><text x="424" y="50">5</text>
+          <text x="476" y="50">6</text><text x="528" y="50">7</text><text x="580" y="50">8</text><text x="632" y="50">9</text><text x="684" y="50">10</text>
+        </g>
+        <text x="190" y="50" font-size="11.5" fill="#5B6676" text-anchor="end">枠 →</text>
+        <!-- fixed region for v rows -->
+        <rect x="190" y="262" width="156" height="84" fill="#FCEBDF"/>
+        <line x1="346" y1="58" x2="346" y2="350" stroke="#C2410C" stroke-width="1.5" stroke-dasharray="5 4"/>
+        <text x="352" y="358" font-size="11" fill="#C2410C">時刻 3：枠 1〜3 は固定</text>
+        <!-- rows: y = 62 + i*28, height 22 -->
+        <g font-size="12" fill="#16202E">
+          <text x="16" y="78">j1  a=−1  [1, 10]</text>
+          <text x="16" y="106">j2  a=−1  [1, 10]</text>
+          <text x="16" y="134">j3  a=−1  [1, 10]</text>
+          <text x="16" y="162">u1  a=0  [1, 4]</text>
+          <text x="16" y="190">u2  a=1  [2, 5]</text>
+          <text x="16" y="218">u3  a=2  [3, 6]</text>
+          <text x="16" y="246">u4  a=3  [4, 7]</text>
+          <text x="16" y="274" fill="#C2410C">v1  a=3  [4, 7]</text>
+          <text x="16" y="302" fill="#C2410C">v2  a=3  [4, 7]</text>
+          <text x="16" y="330" fill="#C2410C">v3  a=3  [4, 7]</text>
+        </g>
+        <!-- interval bars -->
+        <g fill="#F2F4F7" stroke="#D9DEE6">
+          <rect x="192" y="64" width="516" height="22" rx="4"/>
+          <rect x="192" y="92" width="516" height="22" rx="4"/>
+          <rect x="192" y="120" width="516" height="22" rx="4"/>
+          <rect x="192" y="148" width="204" height="22" rx="4"/>
+          <rect x="244" y="176" width="204" height="22" rx="4"/>
+          <rect x="296" y="204" width="204" height="22" rx="4"/>
+          <rect x="348" y="232" width="204" height="22" rx="4"/>
+        </g>
+        <g fill="none" stroke="#C2410C" stroke-dasharray="5 3" stroke-width="1.5">
+          <rect x="348" y="260" width="204" height="22" rx="4"/>
+          <rect x="348" y="288" width="204" height="22" rx="4"/>
+          <rect x="348" y="316" width="204" height="22" rx="4"/>
+        </g>
+        <!-- FirstFit squares (slot t -> x center 216 + (t-1)*52) -->
+        <g fill="#1D4ED8">
+          <rect x="209" y="68" width="14" height="14" rx="3"/>
+          <rect x="261" y="96" width="14" height="14" rx="3"/>
+          <rect x="313" y="124" width="14" height="14" rx="3"/>
+          <rect x="365" y="152" width="14" height="14" rx="3"/>
+          <rect x="417" y="180" width="14" height="14" rx="3"/>
+          <rect x="469" y="208" width="14" height="14" rx="3"/>
+          <rect x="521" y="236" width="14" height="14" rx="3"/>
+        </g>
+        <g font-size="11.5" font-weight="650" fill="#C2410C">
+          <text x="560" y="275">断る</text><text x="560" y="303">断る</text><text x="560" y="331">断る</text>
+        </g>
+        <!-- OPT rings -->
+        <g fill="none" stroke="#16202E" stroke-width="2">
+          <circle cx="580" cy="75" r="8"/><circle cx="632" cy="103" r="8"/><circle cx="684" cy="131" r="8"/>
+          <circle cx="216" cy="159" r="8"/><circle cx="268" cy="187" r="8"/><circle cx="320" cy="215" r="8"/><circle cx="372" cy="243" r="8"/>
+          <circle cx="424" cy="271" r="8"/><circle cx="476" cy="299" r="8"/><circle cx="528" cy="327" r="8"/>
+        </g>
+      </svg>
+      <figcaption>図2　FirstFit が 2/3 を超えられない例（論文 Theorem 7 の構成を、\(\delta = 4\)、\(\Delta = 10\) として解説者が描き直した模式図）。灰色の帯は各ジョブの受診区間、青い四角は FirstFit の割当、黒い丸は最適解の割当である。FirstFit は 7 件、最適解は 10 件を受け付ける。</figcaption>
+    </figure>
+    <p>図2の例を一般の \(\delta\) で書くと次のとおりである。準備時間 2 で区間の長い通常ジョブ \(\ell = \delta - 1\) 件が時刻 \(-1\) に来て、区間は \([1, \Delta]\)（\(\Delta \ge 3\delta - 2\)）である。FirstFit はこれらを枠 \(1, \dots, \ell\) に入れる。次に区間 \([i, i + \ell]\) の急ぎのジョブ \(u_i\) が時刻 \(i - 1\) に来る（\(i = 1, \dots, \delta\)）。そのとき最初の \(\ell + i - 1\) 枠は埋まっているので、\(u_i\) は区間の最後の枠 \(\ell + i\) に入る。最後に区間 \([\delta, \delta + \ell]\) の急ぎのジョブ \(\ell\) 件が時刻 \(\ell\) に来る。枠 \(1, \dots, \ell\) はもう固定されて通常ジョブを動かせず、区間内の枠はすべて埋まっているので、FirstFit は \(\ell\) 件とも断る。最適解は通常ジョブを後ろへ回して全件を受け付ける。</p>
+    <div class="eq">\[ \frac{\mathrm{FF}(I)}{\mathrm{OPT}(I)} = \frac{2\delta - 1}{3\delta - 2} \;\xrightarrow{\;\delta \to \infty\;}\; \frac{2}{3} \]</div>
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead><tr><th>\(\delta\)</th><th>ジョブ数 \(3\delta - 2\)</th><th class="B">FirstFit \(2\delta - 1\)</th><th>最適</th><th>比</th></tr></thead>
+        <tbody>
+          <tr><td>2</td><td>4</td><td class="B">3</td><td>4</td><td>0.750</td></tr>
+          <tr><td>4</td><td>10</td><td class="B">7</td><td>10</td><td>0.700</td></tr>
+          <tr><td>10</td><td>28</td><td class="B">19</td><td>28</td><td>0.679</td></tr>
+          <tr><td>\(\infty\)</td><td>—</td><td>—</td><td>—</td><td>2/3</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表1　Theorem 7 の例での受付件数（論文の式 \((2\delta - 1)/(3\delta - 2)\) に \(\delta\) を代入して解説者が計算）。</p>
+  </section>
+
+  <section id="reassign">
+    <div class="kicker">付け替えの回数</div>
+    <h2>FirstFit は最悪で \(\Omega(n \log n)\) 回付け替えるが、1 件あたりの付け替えを \(k\) 人に制限しても 2/3 の保証は変わらない</h2>
+    <p>最短の増加路が複数あるとき、どれを選んでもその回の付け替え回数は同じだが、その後の回数は変わる。論文は通る枠の並びが辞書式で最小の路を選ぶ規則（lex-min）を使い、全ジョブが時刻 0 に来てジョブ \(i\) の区間が \([1, N + 1 - i]\) となる「上三角」の例（\(N = 2^n\)）を作った。ジョブを半分ずつのフェーズに分けると、フェーズ \(k\) の付け替えは \(N/2 - N/2^k\) 回で、合計は \(\Omega(N \log N)\) になる（Lemma 9、証明は付録 A）。これは Static ICBMT の例なので、付け替えつきオンライン二部マッチングでの SAP 法の下界 \(\Omega(n \log n)\)（Grove ら）と一致する。この例では辞書式で最大の路を選ぶ規則（lex-max）なら \(N/2\) 回で済むが、区間を右に寄せた別の例では逆に lex-min のほうが少なく済む。</p>
+    <ul class="def">
+      <li><strong>上界は未解決</strong>：オンライン二部マッチングの SAP 法には \(O(n \log^2 n)\) 回の上界（Bernstein・Holm・Rotenberg）があり、Static ICBMT には当てはまる。一方、時間の経過で使える増加路が減る一般の ICBMT では、FirstFit の付け替え回数の上界を示せていない（論文 Figure 4 は、オンライン二部マッチングならより短い増加路で済むのに、ICBMT では長い付け替えの連鎖が要る例）。</li>
+      <li><strong>区間の長さが同じ場合</strong>：全ジョブの区間の長さが \(\delta\) なら、FirstFit はジョブを後ろへしか動かさないので、最悪の付け替え回数は \(\Theta(\delta n)\) になる（Lemma 10）。</li>
+      <li><strong>k-FirstFit</strong>：長さ \(2k + 1\) 以下の増加路、つまり付け替える既存ジョブが \(k\) 件以下の路だけを使う（Algorithm 2）。付け替えは合計 \(k n\) 回以下で、Theorem 7・8 の議論がそのまま通るので 2/3 競争的である（Corollary 11）。</li>
+    </ul>
+    <p>ただし、最悪の保証が同じでも k-FirstFit が常に同じだけ受け付けるわけではない。どの \(k\) についても、\((k+1)\)-FirstFit は全件を受け付けるのに \(k\)-FirstFit は \(k+2\) 件中 \(k+1\) 件しか受け付けない Static ICBMT の例がある（付録 B）。著者らは、平均的には制限によって解が悪くなると見込み、\(k\) を大きくするか制限なしの FirstFit を使うほうがよい場合もあると述べている。</p>
+  </section>
+
+  <section id="edf">
+    <div class="kicker">EDF</div>
+    <h2>締切の早い順に詰め直す EDF は受付件数を最大にするが、付け替えは最悪 \(n(n-1)/2\) 回になる</h2>
+    <p><strong>EDF</strong>（論文 Algorithm 3）は空きがなくて困ったときだけでなく、来るたびに予約表を組み直す。新しいジョブ \(j'\) が来ると、固定されていない枠にあって締切が \(d_{j'}\) より遅いジョブと \(j'\) を締切順に並べ、それぞれを区間内で最も早い空き枠に入れ直す。途中で入らないジョブが出たら、\(j'\) を断って元の割当を保つ。機械スケジューリングの EDF と違い、締切の早い新しいジョブのために受付済みのジョブを追い出すことはしない。</p>
+    <ul class="def">
+      <li><strong>最適性</strong>：EDF は受け付けたジョブ数を最大にする。つまり 1 競争的である（Theorem 12）。断ったジョブの区間が閉じた区間に含まれ、その区間が最後まで閉じたままであることを示して証明する。</li>
+      <li><strong>付け替え</strong>：上三角の例では、ジョブが来るたびに受付済みの全ジョブが 1 枠ずつ後ろへずれ、合計 \(\sum_{i=1}^{n}(i-1) = n(n-1)/2\) 回付け替える（Lemma 13）。区間の長さが \(\delta\) でそろう場合は \(\Theta(\delta n)\) 回である（Lemma 14）。</li>
+      <li><strong>回数の制限</strong>：1 件あたりの付け替えを \(\kappa\) 回までに制限した \(\kappa\)-EDF は、上三角の例で最初の \(\kappa + 1\) 件しか受け付けない。\(\kappa = o(n)\) なら定数の競争比をもたない。FirstFit と違い、制限すると保証が崩れる。</li>
+    </ul>
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead><tr><th></th><th class="B">FirstFit</th><th class="B">k-FirstFit</th><th>EDF</th></tr></thead>
+        <tbody>
+          <tr><td>競争比（区間制約あり、ICBMT）</td><td class="B">2/3</td><td class="B">2/3</td><td><strong>1</strong></td></tr>
+          <tr><td>競争比（区間制約なし、BMT）</td><td class="B"><strong>2/3</strong></td><td class="B"><strong>2/3</strong></td><td>1/2</td></tr>
+          <tr><td>付け替え回数（両方の設定）</td><td>\(\Omega(n \log n)\)</td><td>\(\Theta(n)\)</td><td class="A">\(\Theta(n^2)\)</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表2　\(n\) 件のジョブでの性能の上下界（論文 Table 1 にもとづく）。競争比はすべてタイトで、太字はその設定で決定的なアルゴリズムが達成できる最良の値。FirstFit の付け替え回数に一致する上界は知られていない。</p>
+  </section>
+
+  <section id="extension">
+    <div class="kicker">拡張</div>
+    <h2>同じ時刻の申し込みをまとめて割り当てても保証は良くならず、区間制約を外すと 2/3 がどの決定的なアルゴリズムにとっても上限になる</h2>
+    <ul class="def">
+      <li><strong>まとめて割り当てる（Section 4）</strong>：同じ時刻に来たジョブをためて一度に割り当てる ICBMT-B を考える。ジョブ 1 件ずつの振る舞いが同じアルゴリズムどうしで比べると、元のアルゴリズムの競争比が \(c\) 未満なら、まとめて割り当てるアルゴリズムの競争比は \((c+1)/2\) 以下である（Lemma 16）。EDF はもともと最適で、FirstFit は図2の例で長いジョブの到着時刻をずらせば、まとめても \(3\delta - 2\) 件中 \(\delta - 1\) 件を断る（Lemma 17）。付け替え回数の漸近的な最悪値もまとめることでは改善しない（Corollary 18）。</li>
+      <li><strong>区間制約を外す（Section 5）</strong>：受診できる枠の集合 \(S_j\) が区間とは限らない BMT では、EDF は 1/2 競争的までに落ちる（Lemma 19）。全ジョブに共通の最後の枠を足して締切をそろえた例では、EDF は付け替えのない貪欲法と同じ動きになるからである。FirstFit の 2/3 の証明は区間の形を使わないので、BMT でも 2/3 競争的である（Corollary 20）。</li>
+      <li><strong>2/3 は上限</strong>：BMT では、どの決定的なアルゴリズムも 2/3 を超えられない（Theorem 21）。時刻 0 に \(S_1 = \{1, 3\}\)、\(S_2 = \{1, 2\}\) の 2 件が来る。時刻 1 に、アルゴリズムの割当を見て、すでに埋まった枠 1 つだけを受診可能とする 3 件目を出せば、3 件目は必ず断られる。各ジョブの受診可能な枠が 2 つずつの場合にも同じ上限が成り立つ（Theorem 22）。よって FirstFit と k-FirstFit は BMT で最良の決定的アルゴリズムであり、k-FirstFit は付け替えも線形回数に収まる。</li>
+    </ul>
+  </section>
+
+  <section id="position">
+    <div class="kicker">予約枠の断片化と予約受付の研究の中での位置づけ</div>
+    <h2>確定前の予約を付け替えてよい予約受付を、時間とともに確定していく二部マッチングとして理論的に評価した研究である</h2>
+    <ul class="def">
+      <li><strong>扱うもの</strong>：長さが 1 枠の予約を、受診区間内の枠へ申し込み順に割り当てるオンライン問題。受付件数の競争比と付け替え回数を、FirstFit・k-FirstFit・EDF について最悪の場合で評価する。</li>
+      <li><strong>このリストの関連研究との違い</strong>：同じ系統の <a href="../lipton-tomkins-1994/">Lipton と Tomkins（1994）</a>は、時間区間の要求を受けるか断るかをその場で決めるオンライン区間スケジューリングを扱う。本論文は区間の中のどの枠に入れるかも選び、まだ過ぎていない枠なら後から付け替えてよい点が異なる（Lipton と Tomkins は本論文の参考文献にはない）。<a href="../bruchhold-2026/">Bruchhold ら（2026）</a>は開始時刻を取り消しなしで決めてピーク負荷を抑える問題で、目的も付け替えの扱いも違う。部屋番号の確定をチェックイン日まで遅らせる <a href="../roomtetris-2020/">RoomTetris（2020）</a>とは、割当の確定を遅らせて柔軟さを残す点で考え方が近いが、引用関係はない。</li>
+      <li><strong>限界</strong>：予約はすべて 1 枠で、各時刻の容量も 1 枠である。予約の長さが違うことで起きる空き時間の断片化は扱わない。結果は最悪の場合の理論解析だけで、実データやシミュレーションでの評価はない。付け替えは総回数で数え、FirstFit の付け替え回数の上界は未解決である。最短路の選び方について、著者らはどの決定的な規則も他を常に上回ることはないと予想し、乱択で選ぶ方法に可能性があるとしている。</li>
+      <li><strong>予約枠の設計への示唆</strong>：確定前の予約を動かしてよいなら、早い枠から埋める先着順の割当（FirstFit）でも最適の 2/3 は保証され、区間の長さがそろっていれば最適になる。付け替えを 1 件あたり少数に抑えても最悪の保証は落ちない。予約変更の回数に上限を設けたい現場で、受付の方針を決める手がかりになる可能性がある。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@article{abels2026interval,
+  title   = {Interval-constrained bipartite matching over time},
+  author  = {Abels, Andreas and Anapolska, Mariia and B{\"u}sing, Christina},
+  journal = {Acta Informatica},
+  volume  = {63},
+  number  = {3},
+  year    = {2026},
+  doi     = {10.1007/s00236-026-00543-0}
+}</pre>
+    </div>
+    <p class="src">ページの数式・数値は arXiv 版（2402.18469v5、2025 年 8 月 14 日）の本文と付録 A・B による。arXiv 版は非独占ライセンスのため論文の図は転載せず、図1・図2 は解説者による模式図である。掲載誌（Acta Informatica 63 巻 3 号、論文番号 27、2026 年、CC BY 4.0）と会議版（Approximation and Online Algorithms、LNCS、2025 年）の書誌は Crossref で確認したが、掲載版の本文とは照合していない。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

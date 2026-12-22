@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wong ら（2026）：需要と広告の交互作用を入れた MMM を制約つき遺伝的アルゴリズムで推定する（論文解説）</title>
+<meta name="description" content="Estimating Media Mix Models with Demand–Marketing Interactions: A Constrained Genetic Algorithm Approach（arXiv 2608.10229, 2026）の非公式の解説。基礎需要と広告の効果を掛け合わせた MMM、アドストックと Hill 関数による識別の弱さで最尤法・最小二乗法が偏るシミュレーション、当てはまりと制約を満たす割合を目的にした遺伝的アルゴリズムによる推定、実データへの適用を紹介する。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = conventional estimation of the MMM (MLE / LSE without constraints) and its bias; --b (blue) = the paper's proposal (demand x media multiplicative model, constrained GA with composite score)
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+html[data-lang="en"] .lead { line-height: 1.45; letter-spacing: -0.005em; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-en); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+html[data-lang="ja"] .tb { font-family: var(--font-ja); }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.5rem/1.15 var(--font-en); letter-spacing: -0.02em; }
+html[data-lang="ja"] .points .k { font-family: var(--font-ja); font-size: 1.3rem; letter-spacing: 0; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+html[data-lang="ja"] .kicker { letter-spacing: 0.08em; }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 30ch; }
+html[data-lang="en"] h2 { line-height: 1.2; letter-spacing: -0.018em; }
+html[data-lang="ja"] h2 { max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.75rem; }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 52rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+.points .k .katex { font-size: 1.1em; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+  .notice a { white-space: normal; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.92rem; max-width: var(--wide); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.42rem 0.65rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; white-space: nowrap; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; white-space: normal; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl tr.grp td { text-align: left; font-weight: 600; background: var(--panel); color: var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+table.tbl tr.hl td { font-weight: 600; color: var(--b); }
+.tblwrap { max-width: var(--wide); overflow-x: auto; }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← 推定された売上反応関数のもとでの予算配分最適化 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">arXiv · 2608.10229 (2026)</div>
+  <h1>Estimating Media Mix Models with Demand–Marketing Interactions: A Constrained Genetic Algorithm Approach</h1>
+  <p class="subtitle">需要と広告の交互作用を入れたメディア・ミックス・モデルの推定：制約つき遺伝的アルゴリズムによる方法</p>
+
+  <ul class="authors">
+    <li><b>Jackie Siaw Tze Wong</b><span>University of Essex</span></li>
+    <li><b>Gabriel Hughes</b><span>Croud Inc Limited</span></li>
+    <li><b>Yanchun Bao</b><span>University of Essex</span></li>
+    <li><b>Hongsheng Dai</b><span>Newcastle University</span></li>
+    <li><b>Vasileios Giagos</b><span>University of Essex</span></li>
+    <li><b>Fernanda Daniela Hinze Medina</b><span>Croud Inc Limited</span></li>
+    <li><b>Hacer Oz Bakan</b><span>Croud Inc Limited</span></li>
+    <li><b>Katherine Passmore</b><span>Croud Inc Limited</span></li>
+  </ul>
+
+  <p class="lead">ふつうの MMM は基礎需要と広告の効果を足し合わせるが、この論文は両者を掛け合わせ、需要の高い週ほど広告の上積みが大きくなるモデルを提案する。アドストックと Hill 関数を入れると、<span class="A">最尤法や最小二乗法の推定</span>は媒体のパラメータを大きく外した。著者らは当てはまりと制約を満たす割合の加重和を目的にした<span class="B">制約つき遺伝的アルゴリズム（GA）</span>で推定し、シミュレーションで誤差を小さくした。実データ（9媒体、160週）にも当てはめている。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://arxiv.org/abs/2608.10229">論文（arXiv）</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。需要と広告の効果を足し合わせるモデルと掛け合わせるモデルの違い、非線形変換を入れたシミュレーションで最尤法の推定が大きく外れること、制約つき遺伝的アルゴリズムが候補を増やして上位を残す仕組み、パラメータの平均絶対誤差の比較、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む。数値は論文の表から）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">MAD 1.59 → 0.61</span><span class="d">非線形変換を入れたシミュレーション（M2）の1回の推定で、真値との平均絶対差は最尤法 1.59、最小二乗法 1.44、GA 0.61（論文の Table 3）。</span></li>
+    <li><span class="k">MAE 16.27 → 1.23</span><span class="d">M2 で繰り返した推定の平均絶対誤差は最尤法 16.27、最小二乗法 21.09、GA 1.23。変換のない M1 では GA（0.090）が最尤法・最小二乗法（0.084）よりわずかに大きい（論文の Table 4）。</span></li>
+    <li><span class="k">R² 0.855、DW 2.000</span><span class="d">9媒体・160週の実データで、最終モデルの決定係数は 0.854638、Durbin–Watson 統計量は 1.999975（論文の Table 6）。予測の検証や他の推定法との比較はない。</span></li>
+  </ul>
+
+  <section id="model">
+    <div class="kicker">モデル</div>
+    <h2>基礎需要と広告の効果を<span class="B">掛け合わせ</span>、需要の高い週ほど広告の上積みが大きくなるようにする</h2>
+    <p>ふつうの MMM（論文は <a href="../jin-2017/">Jin ら（2017）</a>を例に挙げる）は、KPI を一定のベースライン \(\tau\)、媒体の効果、統制変数の効果の和で表す。</p>
+    <div class="eq">\[ Y_t = \tau + \boldsymbol X_t^\top \boldsymbol\beta_X + \boldsymbol Z_t^\top \boldsymbol\beta_Z + \epsilon_t \]</div>
+    <p>媒体 \(m\) の変数 \(X_{m,t}\) は、生の出稿量 \(X^{\text{raw}}_{m,t}\) にアドストック（持ち越し）と Hill 関数（飽和）を順にかけて作る。</p>
+    <div class="eq">\[ A_{m,t} = X^{\text{raw}}_{m,t} + \alpha_m A_{m,t-1}, \qquad X_{m,t} = \frac{A_{m,t}^{\gamma_m}}{A_{m,t}^{\gamma_m} + \kappa_m^{\gamma_m}} \]</div>
+    <p>\(\alpha_m \in (0,1)\) は持ち越しの率、\(\gamma_m\) は形（1以下なら最初から逓減、1より大きいと S 字）、\(\kappa_m\) は最大の半分の効果に届く水準である。論文が提案するのは次のモデルである。</p>
+    <div class="eq">\[ Y_t = \bigl(\boldsymbol U_t^\top \boldsymbol\beta_U\bigr)\bigl(1 + \boldsymbol X_t^\top \boldsymbol\beta_X\bigr) + \boldsymbol Z_t^\top \boldsymbol\beta_Z + \epsilon_t \]</div>
+    <p>\(\boldsymbol U_t\) は基礎需要を表す変数（季節、年、販促、経済変数など）で、\(\boldsymbol U_t^\top \boldsymbol\beta_U\) が週ごとに変わるベースラインになる。媒体の上積みは \(\bigl(\boldsymbol U_t^\top \boldsymbol\beta_U\bigr)\bigl(\boldsymbol X_t^\top \boldsymbol\beta_X\bigr)\) で、同じ出稿でも需要の大きい週（論文の例ではブラックフライデー）ほど大きくなる。ふつうの MMM との違いとして、論文はベースラインが時間で変わること、ベースラインに係数があること、ベースラインと媒体が掛け算になることの3点を挙げている。論文はこの交互作用を、<a href="../chan-perry-2017/">Chan と Perry（2017）</a>が論じたファネル効果に近いものと位置づける。</p>
+
+    <figure>
+      <svg class="fig" viewBox="0 0 840 300" role="img" aria-label="足し算のモデルと掛け算のモデルの模式図。12週の基礎需要の棒の上に媒体の上積みを重ねる。左の足し算のモデルでは上積みの高さが週によらず一定で、右の掛け算のモデルでは需要の高い週ほど上積みが高い。">
+        <text x="210" y="26" font-size="15" font-weight="650" fill="#C2410C" text-anchor="middle">足し算（ふつうの MMM）</text>
+        <text x="630" y="26" font-size="15" font-weight="650" fill="#1D4ED8" text-anchor="middle">掛け算（この論文）</text>
+        <g id="fig1-bars"></g>
+        <line x1="40" y1="250" x2="380" y2="250" stroke="#16202E" stroke-width="1.5"/>
+        <line x1="460" y1="250" x2="800" y2="250" stroke="#16202E" stroke-width="1.5"/>
+        <text x="210" y="274" font-size="13" fill="#5B6676" text-anchor="middle">週（媒体の出稿量は毎週同じ）</text>
+        <text x="630" y="274" font-size="13" fill="#5B6676" text-anchor="middle">週（媒体の出稿量は毎週同じ）</text>
+        <rect x="40" y="284" width="14" height="10" fill="#CBD2DC"/><text x="60" y="293" font-size="12" fill="#5B6676">基礎需要</text>
+        <rect x="130" y="284" width="14" height="10" fill="#C2410C"/><text x="150" y="293" font-size="12" fill="#5B6676">媒体の上積み（一定）</text>
+        <rect x="460" y="284" width="14" height="10" fill="#CBD2DC"/><text x="480" y="293" font-size="12" fill="#5B6676">基礎需要</text>
+        <rect x="550" y="284" width="14" height="10" fill="#1D4ED8"/><text x="570" y="293" font-size="12" fill="#5B6676">媒体の上積み（需要に比例）</text>
+      </svg>
+      <figcaption>図1　足し算と掛け算の違い（解説者による模式図。値は架空）。掛け算のモデルでは、同じ出稿でも需要の高い週ほど上積みが大きい。</figcaption>
+    </figure>
+  </section>
+
+  <section id="identification">
+    <div class="kicker">問題</div>
+    <h2>アドストックと Hill 関数を入れると、<span class="A">最尤法と最小二乗法</span>は媒体のパラメータを大きく外す</h2>
+    <p>推定のふつうの方法は残差平方和を最小にする最小二乗法（LSE）と、正規分布を仮定した最尤法（MLE）である。<a href="../jin-2017/">Jin ら（2017）</a>は、\(\alpha, \gamma, \kappa\) の違う組み合わせが観測範囲でほとんど同じ反応曲線を作り、尤度が平らになることを指摘していた。論文はこの識別の弱さが提案モデルでどう現れるかをシミュレーションで調べる。</p>
+    <p>データは \(T = 1{,}000\) 週。基礎需要の変数 6 個と統制変数 4 個を標準正規分布から、3 媒体の生の出稿量を対数正規分布から生成し、誤差の標準偏差は \(\sigma = 5\) とする（パラメータは \(p = 22\) 個）。M1 は媒体の変換なし（\(\boldsymbol X_t = \boldsymbol X^{\text{raw}}_t\)）、M2 は変換あり（\(\alpha_m = 0.5,\ \gamma_m = 3,\ \kappa_m = 1\)）の設定である。</p>
+    <p>1回の推定で、真値との平均絶対差（MAD）は M1 で MLE 0.06474、LSE 0.06308 と小さく、M2 では MLE 1.59468、LSE 1.44261 に増えた（論文の Table 1、2）。M2 では \(\beta_{X,1}\)（真値 −0.5）が MLE で −8.83、\(\beta_{X,2}\)（真値 1）が 9.15 になり、\(\kappa_1\)（真値 1）は 0.0024 まで小さくなった。一方 \(\boldsymbol\beta_Z\) と \(\sigma\) はほぼ当たっている。1,000 回繰り返した箱ひげ図（論文の Figure 3、4）でも、M1 の推定は偏りがなく、M2 では \(\boldsymbol\beta_U\)、\(\boldsymbol\beta_X\)、\(\alpha_1\) などが偏り、外れ値も多かったと論文は述べる。</p>
+  </section>
+
+  <section id="ga">
+    <div class="kicker">提案手法</div>
+    <h2><span class="B">制約つき GA</span> は当てはまりと制約を満たす割合の加重和で候補を選び、上位を残して世代を重ねる</h2>
+    <p>論文はパラメータそのものを GA で推定する。著者らによると、MMM でのこれまでの進化計算の使い方は Robyn（<a href="../robyn-2024/">Runge ら 2024</a>）のハイパーパラメータの調整や、Dulara ら（2025）の推定したあとの予算配分で、パラメータの推定に直接使った例は知られていない。手順は次のとおりである。</p>
+    <ul class="def">
+      <li><strong>初期集団</strong>：初期値 \(\boldsymbol\theta^{(0)}\) を乱して \(n_0\) 個の候補を作る。回帰係数には \(U(0.5, 2.5)\) を掛け、\(\alpha, \gamma, \kappa, \sigma\) には \(N(0, 0.5^2)\) を足す。\(\boldsymbol\theta^{(0)}\) 自身も残す。</li>
+      <li><strong>交叉</strong>：2つの親から、成分ごとに親1の値、親2の値、ランダムな重みの加重平均、BLX-\(\alpha\)（両親の範囲を \(\delta = 0.30\) 倍ずつ広げた一様分布）のどれかを確率 0.25 ずつで選ぶ。</li>
+      <li><strong>突然変異</strong>：成分ごとに確率 0.50 で \(N(0, 1)\) の乱れを足し、0.45 でそのまま、0.05 で符号を反転する。</li>
+      <li><strong>選抜</strong>：交叉と突然変異を 5 世代くり返したあと、全候補を目的関数 \(S\) で評価し、上位 \(n_e = 1{,}000\) 個だけを残す。これを繰り返し、最後に \(S\) が最大の候補を推定値とする。</li>
+    </ul>
+    <p>目的関数は決定係数 \(R^2\) と、制約を満たしている割合 \(C\) の加重和である（既定は \(w_1 = w_2 = 1/2\)）。</p>
+    <div class="eq">\[ S(\widehat{\boldsymbol\theta}) = w_1 R^2(\widehat{\boldsymbol\theta}) + w_2\, C(\widehat{\boldsymbol\theta}) \]</div>
+    <p>シミュレーションでの制約は \(0 \le \alpha_m \le 1,\ 1 \le \gamma_m \le 5,\ 0.5 \le \kappa_m \le 5\) で、回帰係数には制約をおかない。制約は候補を捨てる条件ではなく点数の一部なので、制約を破る候補も途中で残りうる。論文はこれを、実行不可能な領域も通って探索できる利点として説明している。</p>
+  </section>
+
+  <section id="results">
+    <div class="kicker">シミュレーションの結果</div>
+    <h2>M2 では GA の MAE が最尤法・最小二乗法の10分の1以下になったが、媒体の係数はまだ真値から離れている</h2>
+    <p>M2 の1回の推定で、GA の MAD は 0.61458 で、MLE の 1.59468、LSE の 1.44261 より小さかった。基礎需要の係数はおおむね回復し、MLE で 0.0024 だった \(\kappa_1\) のような極端な値も出ない。ただし \(\beta_{X,1}\) は符号が逆（真値 −0.5 に対し 0.195）、\(\beta_{X,2}\) は 3.03（真値 1）で、\(\kappa_1\) は制約の上限 5 に近い 4.87 になった。この1回の GA の最終スコアは 0.9744480 で、論文は改善の余地があるとしている。</p>
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead><tr><th>パラメータ</th><th>真値</th><th class="A">MLE</th><th class="A">LSE</th><th class="B">GA</th></tr></thead>
+        <tbody>
+          <tr><td>\(\beta_{U,5}\)</td><td>5</td><td class="A">8.80858</td><td class="A">8.38258</td><td class="B">4.53991</td></tr>
+          <tr><td>\(\beta_{X,1}\)</td><td>−0.5</td><td class="A">−8.83319</td><td class="A">−7.70470</td><td class="B">0.19520</td></tr>
+          <tr><td>\(\beta_{X,2}\)</td><td>1</td><td class="A">9.15313</td><td class="A">8.11766</td><td class="B">3.03335</td></tr>
+          <tr><td>\(\gamma_1\)</td><td>3</td><td class="A">0.714352</td><td class="A">0.948086</td><td class="B">3.82956</td></tr>
+          <tr><td>\(\kappa_1\)</td><td>1</td><td class="A">0.002363</td><td class="A">0.011043</td><td class="B">4.869494</td></tr>
+          <tr><td>\(\kappa_2\)</td><td>1</td><td class="A">0.044866</td><td class="A">0.053470</td><td class="B">0.792407</td></tr>
+          <tr><td>\(\beta_{Z,4}\)</td><td>6</td><td class="A">5.87288</td><td class="A">5.87374</td><td class="B">5.91421</td></tr>
+          <tr><td>\(\sigma\)</td><td>5</td><td class="A">4.948082</td><td class="A">5.002961</td><td class="B">5.509203</td></tr>
+          <tr><td><strong>MAD</strong></td><td></td><td class="A"><strong>1.59468</strong></td><td class="A"><strong>1.44261</strong></td><td class="B"><strong>0.61458</strong></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表1　M2 の1回の推定（論文の Table 3 から抜粋）。論文の Table 3 では \(\beta_{X,3}\) と \(\alpha_3\) の MLE・LSE の値が Table 2 と食い違う（\(\beta_{X,3}\) の行に Table 2 の \(\alpha_3\) の値が入っている）ため、この2行は載せていない。</p>
+    <p>繰り返した推定のパラメータの平均絶対誤差（MAE）と平均絶対パーセント誤差（MAPE）では、M2 で GA が大きく下回り、M1 では GA がわずかに大きかった。論文は、M1 は単純な問題で GA の強みが出ないと説明している。</p>
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead><tr><th>設定</th><th>指標</th><th class="A">MLE</th><th class="A">LSE</th><th class="B">GA</th></tr></thead>
+        <tbody>
+          <tr><td>M1（変換なし）</td><td>MAE</td><td class="A">0.083734</td><td class="A">0.083581</td><td class="B">0.090151</td></tr>
+          <tr><td></td><td>MAPE</td><td class="A">0.062933</td><td class="A">0.062906</td><td class="B">0.078991</td></tr>
+          <tr><td>M2（変換あり）</td><td>MAE</td><td class="A">16.270440</td><td class="A">21.086771</td><td class="B">1.233041</td></tr>
+          <tr><td></td><td>MAPE</td><td class="A">6.578072</td><td class="A">7.801424</td><td class="B">0.802556</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表2　繰り返した推定の MAE と MAPE（論文の Table 4）。MAE の式は \(R\) 回の推定の平均だが、この表の \(R\)、GA の初期値 \(\boldsymbol\theta^{(0)}\)・集団の大きさ \(n_0\)・繰り返し回数、MLE と LSE を解いた最適化の方法は本文に書かれていない。</p>
+  </section>
+
+  <section id="constraints">
+    <div class="kicker">事業上の制約</div>
+    <h2>需要・媒体・外部要因の寄与の上下限も目的関数に足せるが、重みを寄せるほど推定は真値から離れる</h2>
+    <p>実務では、媒体全体の寄与が KPI の何割から何割の間に入るべきか、といった判断がある。論文はこれを各週の寄与の上下限として書く。</p>
+    <div class="eq">\[ \phi_U^{\min} \le \boldsymbol U_t^\top\boldsymbol\beta_U \le \phi_U^{\max}, \quad \phi_X^{\min} \le \boldsymbol X_t^\top\boldsymbol\beta_X \le \phi_X^{\max}, \quad \phi_Z^{\min} \le \boldsymbol Z_t^\top\boldsymbol\beta_Z \le \phi_Z^{\max} \]</div>
+    <p>たとえば媒体の寄与を KPI の 10% 以上 80% 以下にするなら \(\phi_X^{\min} = 0.1 Y_t,\ \phi_X^{\max} = 0.8 Y_t\) とする。GA ではそれぞれを満たす割合 \(C_U, C_X, C_Z\) を目的関数に足すだけでよい（\(S = w_1 R^2 + w_2 C + w_3 C_U + w_4 C_X + w_5 C_Z\)）。従来の最適化でこの制約を入れると、境界で数値が不安定になりうると論文は述べる。</p>
+    <p>重みの感度分析では、寄与の制約への重み \(w_3 = w_4 = w_5\) を 0、1/15、0.1、0.2 と増やした4通りで、MAD は 0.3875、0.9861、1.2298、1.2743 と大きくなった（論文の Table 5）。論文は事業の要件に合う解を得るためなので想定どおりとしている。なおこの分析の真値は M2 と一部違い（\(\beta_{U,5} = 6,\ \beta_{X,2} = 5,\ \sigma = 1\) など）、本文は「実務に近づけた設計」とだけ書いている。</p>
+  </section>
+
+  <section id="empirical">
+    <div class="kicker">実データ</div>
+    <h2>9媒体・160週の実データでは、R² 0.855 と Durbin–Watson 統計量 2.0 の解を選んだ</h2>
+    <p>対象は匿名化した企業で、媒体は Marketplace、Display、Email、Paid Search、Paid Social、Organic、OOH、PR、TV の9つ、期間は 2022年10月23日から 2025年11月16日までの160週、週の KPI の平均は約 28万8千ポンド（£287,931.63）である。基礎需要 \(\boldsymbol U_t\) には月次の季節、年、販促、経済変数、来客数を入れ、外部要因 \(\boldsymbol Z_t\) は使っていない。目的関数には残差の自己相関をみる Durbin–Watson 統計量 \(DW\) の項を足し、重みはすべて 1/5 とした。</p>
+    <div class="eq">\[ S = w_1 R^2 + w_2 C + w_3 C_U + w_4 C_X + w_5\bigl(1 - |DW - 2|\bigr) \]</div>
+    <p>選ばれたのは反復 16424 の解で、\(S = 0.927313\)、\(R^2 = 0.854638\)、\(DW = 1.999975\) だった。\(R^2\) が最も高いのは反復 155 の解（\(R^2 = 0.864346\)）だが、DW と制約を満たす割合が低く、\(S = 0.805994\) にとどまった。制約を満たす割合の値は事業上の情報のため公開されていない。</p>
+    <p>媒体の制約は付録で \(\alpha_m \in [0.3, 0.6]\)、\(\gamma_m \in [2.5, 3.5]\)、\(\kappa_m\) は媒体ごとのリーチとフリークエンシーの想定から決めた範囲としている。推定では \(\gamma_m\) はすべて 2.5〜3.5 に入り（Organic、OOH、PR は上限の 3.5）、\(\alpha_m\) は Paid Social（0.386）と PR（0.343）を除く7媒体で 0.300000 だった（論文の Table 7）。0.3 は付録の範囲の下限、3.5 は上限なので、これらの媒体では制約が効いているとみられる（解説者の読み）。季節の係数は1月（0.359）、4〜5月（0.252、0.387）、8月（0.402）、12月（0.346）が大きく、論文は年末年始、イースター、夏の時期に需要の山があり、掛け算のモデルではその時期の広告の上積みも大きくなると述べる。</p>
+    <p>実データでは真値が分からないので、論文が示すのは当てはまりと DW と制約の満たし具合までである。ホールドアウトでの予測、最尤法・最小二乗法との比較、推定値の不確実性（標準誤差など）、予算配分の計算は載っていない。データは事業上の理由で非公開である。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">予算配分の研究の中での位置づけ</div>
+    <h2>需要に応じて広告の効き目が変わるモデルと、事業の判断を制約として入れる推定を組み合わせた</h2>
+    <ul class="def">
+      <li>配分への含意：掛け算のモデルでは、媒体の限界効果が \(\boldsymbol U_t^\top\boldsymbol\beta_U\) に比例するので、同じ予算でも需要の高い週に出稿するほど効果が大きくなる。論文は季節の山に広告を寄せることを示唆し、モデルでその効果を数量化できると述べるが、配分の最適化そのものは行っていない。</li>
+      <li>識別の扱い：論文は識別の弱さを、勾配法の代わりに大域的に探索し、パラメータの範囲を制約で絞ることで抑える。シミュレーションで MLE が向かった \(\kappa_1 = 0.0024\) のような値は、GA の制約 \(0.5 \le \kappa_m \le 5\) の外にある。実データの \(\alpha_m\) のように推定値が制約の境界に張りつく場合は、値がデータより制約の置き方で決まっている可能性がある（解説者の補足）。範囲の制約を根拠なく置く実務の問題は、この文献リストの中心的な論点でもある。</li>
+      <li>関連する研究：識別の弱さの指摘は <a href="../jin-2017/">Jin ら（2017）</a>、需要と広告の相乗効果は <a href="../chan-perry-2017/">Chan と Perry（2017）</a>のファネル効果、進化計算の使い方は <a href="../robyn-2024/">Robyn</a> を参照している。導入では Google のほかの MMM（<a href="../sun-2017/">地域階層</a>、<a href="../chen-2018/">検索広告の偏りの補正</a>、<a href="../zhang-rf-2023/">リーチとフリークエンシー</a>、<a href="../zhang-roas-2024/">事前分布による較正</a>）も挙げている。</li>
+      <li>論文が挙げる限界：GA は計算コストが高く、解の一意性や大域最適への収束は示せていない。目的関数の重みの理論的な理解と、集団の大きさ・交叉と突然変異の率・選抜の数などの調整パラメータの決め方も今後の課題としている。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@misc{wong2026estimating,
+  title         = {Estimating Media Mix Models with Demand-Marketing Interactions: A Constrained Genetic Algorithm Approach},
+  author        = {Wong, Jackie Siaw Tze and Hughes, Gabriel and Bao, Yanchun and Dai, Hongsheng and Giagos, Vasileios and Medina, Fernanda Daniela Hinze and Bakan, Hacer Oz and Passmore, Katherine},
+  year          = {2026},
+  eprint        = {2608.10229},
+  archivePrefix = {arXiv},
+  primaryClass  = {stat.AP},
+  url           = {https://arxiv.org/abs/2608.10229}
+}</pre>
+    </div>
+    <p class="src">ページの記述と数値は arXiv の v1（2026年8月10日投稿）の LaTeX ソースと PDF の本文・表・付録による。論文は arXiv で CC BY 4.0 で公開されているが、この文献リストの方針に従い、論文の図は使わず模式図と表で説明している。著者名の姓と名の区切り（Hinze Medina、Oz Bakan）は確かめていない。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- figure 1: toy bars (schematic, invented values) ----------
+(function () {
+  var NS = 'http://www.w3.org/2000/svg', g = document.getElementById('fig1-bars');
+  var D = [52, 60, 48, 70, 95, 120, 88, 64, 58, 75, 110, 135];
+  function bar(x, y, w, h, fill) {
+    var r = document.createElementNS(NS, 'rect');
+    r.setAttribute('x', x); r.setAttribute('y', y); r.setAttribute('width', w); r.setAttribute('height', h); r.setAttribute('fill', fill);
+    g.appendChild(r);
+  }
+  D.forEach(function (d, i) {
+    var w = 22, x1 = 46 + i * 28, x2 = 466 + i * 28, lift1 = 30, lift2 = d * 0.38;
+    bar(x1, 250 - d, w, d, '#CBD2DC'); bar(x1, 250 - d - lift1, w, lift1, '#C2410C');
+    bar(x2, 250 - d, w, d, '#CBD2DC'); bar(x2, 250 - d - lift2, w, lift2, '#1D4ED8');
+  });
+})();
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

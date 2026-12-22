@@ -1,0 +1,557 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>最適決定木による多変量区分多項式と有界変動関数の適応推定（論文解説）</title>
+<meta name="description" content="Adaptive Estimation of Multivariate Piecewise Polynomials and Bounded Variation Functions by Optimal Decision Trees（Chatterjee & Goswami, Annals of Statistics 2021）の非公式の解説。固定格子上の Dyadic CART と最適回帰木（ORT）の動的計画法による厳密最適化、統一的オラクル不等式、多変量区分多項式・多変量有界変動・1次元高階有界変動での適応的ミニマックス最適性をまとめる。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE — Japanese-only unofficial explainer (optimal decision tree survey)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Section: kicker label -> one-sentence claim (h2) -> short prose -> one figure.
+   Colour : two semantic accents only, used consistently in text, maths, figures and the teaser.
+            --a  (orange) = limitations of existing methods: brute-force search over all
+                            rectangular partitions, greedy CART, multivariate TVD's N^{-3/4}
+                            barrier on piecewise constants, and trend filtering's extra
+                            regularity/minimum-length/tuning requirements
+            --b  (blue)   = proposed optimal decision tree estimators (Dyadic CART and ORT),
+                            bottom-up dynamic programming, unified oracle risk inequality,
+                            BSP refinement, and adaptive minimax optimality
+   Lang   : Japanese only (unofficial explainer of someone else's paper). data-lang="ja" is fixed;
+            it stays only because ../../../assets/teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(1.85rem, 4.3vw, 2.95rem); font-weight: 650; line-height: 1.12; letter-spacing: -0.022em; max-width: 28ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.2rem; line-height: 1.65; max-width: 40rem; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-ja); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.2rem/1.3 var(--font-ja); }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-ja); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 24em; }
+h2, .lead, .subtitle, .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.55rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+
+/* ---------- self-drawn inline SVG ---------- */
+svg.fig { display: block; width: 100%; max-width: 56rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+
+/* ---------- tables ---------- */
+.tblwrap { max-width: var(--wide); overflow-x: auto; }
+table.tbl { border-collapse: collapse; font-size: 0.9rem; width: 100%; max-width: var(--wide); }
+table.tbl th, table.tbl td { padding: 0.55rem 0.7rem; text-align: left; border-bottom: 1px solid var(--hair); vertical-align: top; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); white-space: nowrap; }
+table.tbl td.A, table.tbl th.A { color: var(--a); font-weight: 600; }
+table.tbl td.B, table.tbl th.B { color: var(--b); font-weight: 600; }
+table.tbl tr.hl td { background: #F8FAFF; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; font-family: var(--font-ja); }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← 最適決定木 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">The Annals of Statistics · 2021 · Vol. 49, No. 5</div>
+  <h1>Adaptive Estimation of Multivariate Piecewise Polynomials and Bounded Variation Functions by Optimal Decision Trees</h1>
+  <p class="subtitle">最適決定木による多変量区分多項式と有界変動関数の適応推定</p>
+
+  <ul class="authors">
+    <li><b>Sabyasachi Chatterjee</b><span>Department of Statistics, University of Illinois at Urbana–Champaign</span></li>
+    <li><b>Subhajit Goswami</b><span>Tata Institute of Fundamental Research</span></li>
+  </ul>
+
+  <p class="lead">貪欲な CART は局所最適解にとどまり理論解析が難しく、一般の矩形分割上の完全罰則最小二乗法や凸最適化による <span class="A">TVD・トレンドフィルタリング</span>にも計算量や適応性の限界がある。本論文は固定格子設計上で任意次数の区分多項式を当てはめる <span class="B">Dyadic CART と最適回帰木（ORT）</span>を定式化し、動的計画法による多項式時間の厳密解法と統一的なオラクルリスク不等式を示す。さらに計算幾何学と離散 Sobolev 型不等式を組み合わせ、多変量区分多項式・多変量有界変動関数・1 次元高階有界変動関数の 3 つの関数族でミニマックス最適性と適応性を証明する。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://doi.org/10.1214/20-AOS2045">Paper (DOI)</a>
+    <a class="btn" href="https://arxiv.org/abs/1911.11562">arXiv</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。従来の貪欲CART・全矩形探索・凸最適化の制約、固定格子上の3分割クラスと動的計画法による厳密計算、統一オラクル不等式から3関数族への展開、シミュレーションのlog MSE傾き比較、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図と論文のシミュレーション報告値を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">動的計画法で多項式時間に厳密計算</span><span class="d">固定格子 \(N = n^d\) 上で、Dyadic CART は \(r=0\) で \(O(2^d N d)\) の線形時間、ORT は \(O(N^2 n d)\)（\(r \ge 1\) は \(O(N^2(nd + d^{3r}))\)）で最適木を求める（Lemma 1.1）。</span></li>
+    <li><span class="k">2 次元 ORT でミニマックス最適</span><span class="d">非階層を含む任意の矩形分割上の区分多項式に対し、2 次元 ORT は \(O(\sigma^2 K_{r,2} k \log N / N)\) のミニマックス最適率を適応的に達成する（Theorem 3.4）。3 次元以上でも太い分割で同率（Theorem 3.8）。</span></li>
+    <li><span class="k">有界変動で線形時間・内在次元適応</span><span class="d">Dyadic CART は多変量有界変動で未知の有効座標集合 \(S\) に自動適応しつつミニマックス最適率を達成し（Theorem 4.2）、1 次元高階有界変動では最小区間長や正則性の仮定なしで高速率を得る（Theorem 5.1・5.2）。</span></li>
+  </ul>
+
+  <section id="setup">
+    <div class="kicker">背景と動的計画法による定式化</div>
+    <h2>固定格子設計上の最適回帰木は動的計画法で多項式時間に厳密計算でき、全矩形分割・階層分割・二進分割の 3 段階を統一的に扱える</h2>
+    <p>古典的な CART（Breiman ら 1984）はトップダウンの貪欲分割とコスト複雑度剪定の 2 段階で木を作るため、局所最適解にとどまるうえ、データ依存の逐次分割が理論解析を難しくしている。一般の最適二分決定木を求める問題は NP 困難であり（<a href="../hyafil-rivest/">Hyafil &amp; Rivest 1976</a>）、<a href="../oct/">Bertsimas &amp; Dunn（2017）</a>は分類木を混合整数最適化（MIO）として定式化した。一方、回帰では Donoho（1997）が 2 次元格子上で二進再帰分割をボトムアップの動的計画法で最適化する Dyadic CART を提案し、異方的に滑らかな関数での適応的ミニマックス最適性を示していた。</p>
+    <p>本論文はこの流れを受け、\(d\) 次元格子 \(L_{d,n} = \{1,\dots,n\}^d\)（標本数 \(N = n^d\)）上の固定設計回帰 \(y = \theta^* + \sigma Z\)（\(Z\) は独立標準正規、誤差指標は \(\mathrm{MSE}(\hat{\theta},\theta^*) = \frac{1}{N}\mathbb{E}_{\theta^*}\|\hat{\theta}-\theta^*\|^2\)）を扱う。各矩形 \(R = \prod_{i=1}^d [a_i, b_i] \subset L_{d,n}\) 上で次数 \(r \ge 0\) 以下の多項式を当てはめる部分空間を \(S^{(r)}(\Pi)\) とし、分割クラス \(\mathcal{P}_{a,d,n}\)（\(a \in \{\mathrm{rdp}, \mathrm{hier}, \mathrm{all}\}\)）上の罰則つき最小二乗推定量 \(\hat{\theta}^{(r)}_{a,\lambda} = O_{S^{(r)}(\hat{\Pi}_a(\lambda))} y\) を定義する。</p>
+    <div class="eq">\[ \hat{\Pi}_a(\lambda) = \argmin_{\Pi \in \mathcal{P}_{a,d,n}} \Bigl( \|y - O_{S^{(r)}(\Pi)} y\|^2 + \lambda |\Pi| \Bigr), \qquad \mathcal{P}_{\mathrm{rdp},d,n} \subset \mathcal{P}_{\mathrm{hier},d,n} \subset \mathcal{P}_{\mathrm{all},d,n} \]</div>
+    <ul class="def">
+      <li><span class="A">完全罰則 LSE（\(\mathcal{P}_{\mathrm{all},d,n}\)）</span>：すべての軸平行矩形分割を許す。\(|\mathcal{P}_{\mathrm{all},d,n}|\) は \(N\) に対して指数的に大きく、\(d \ge 2\) では計算が困難である。</li>
+      <li><span class="B">最適回帰木 ORT（\(\mathcal{P}_{\mathrm{hier},d,n}\)）</span>：各矩形を任意の座標・任意の位置で再帰的に 2 分割する階層分割（すべての軸平行決定木と一対一対応）上での厳密最適解。</li>
+      <li><span class="B">次数 \(r\) の Dyadic CART（\(\mathcal{P}_{\mathrm{rdp},d,n}\)）</span>：各矩形を任意の座標の中点で再帰的に 2 分割する二進再帰分割（RDP）上での厳密最適解。\(d=2, r=0\) が Donoho（1997）の原手法に一致する。</li>
+    </ul>
+    <p>目的関数が互いに素な 2 つの部分矩形 \(R_1, R_2\) に関して加法的であるため、固定格子上では MIO に頼らずボトムアップの動的計画法で ORT と Dyadic CART の厳密解が得られる（8.1 節）。矩形の辺長和 \(\mathrm{Size}(R) = n_1 + \dots + n_d\) の小さい順に \(OPT(R)\) と最適分割 \(\mathrm{SPLIT}(R)\) を計算する。</p>
+    <div class="eq">\[ OPT(R) = \min\Bigl\{ \min_{(R_1, R_2)} \bigl(OPT(R_1) + OPT(R_2)\bigr),\ \|y_R - O_{S^{(r)}(R)} y_R\|^2 + \lambda \Bigr\} \]</div>
+    <p>格子上の矩形総数は高々 \(n^{2d} = N^2\) 個、各矩形の分割候補は高々 \(nd\) 個であり、和や行列積 \(B_R^\top B_R\)・\(B_R^\top y_R\) を部分矩形から加算更新できるため、ORT の計算量は \(r = 0\) で \(O(N^2 n d)\)、\(r \ge 1\) で \(O(N^2(nd + d^{3r}))\) となる。二進矩形は高々 \((2n)^d = 2^d N\) 個かつ各矩形の分割候補は \(d\) 個に限られるため、Dyadic CART は \(r = 0\) で \(O(2^d N d)\)、\(r \ge 1\) で \(O(2^d N d^{3r})\) の線形時間で計算できる（Lemma 1.1）。なお \(n \ge 2\) で \(N \ge 2^d\) となる格子設計の性質上、これらの計算量と理論保証は次元 \(d\) を低〜中次元に固定し \(n \to \infty\) とする領域で意味を持つ（Remark 1.1・3.2）。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 860 282" role="img" aria-label="3種類の軸平行矩形分割クラスの違いと動的計画法による計算量を対比する模式図。左は中点のみで分割する二進再帰分割（Dyadic CART、線形時間）、中央は任意の位置で再帰分割する階層分割（ORT、多項式時間）、右は全体を通る分割線が存在しない非階層分割（完全罰則LSE、計算困難）。">
+        <text x="20" y="26" font-size="14.5" font-weight="650" fill="#16202E">3 つの矩形分割クラスと動的計画法による計算量（模式図）</text>
+
+        <!-- Panel 1: RDP -->
+        <rect x="20" y="46" width="256" height="222" rx="10" fill="#F8FAFF" stroke="#1D4ED8" stroke-width="1.8"/>
+        <text x="148" y="72" font-size="13.5" font-weight="700" fill="#1D4ED8" text-anchor="middle">二進再帰分割（Dyadic CART）</text>
+        <rect x="78" y="88" width="140" height="106" fill="#FFFFFF" stroke="#16202E" stroke-width="1.6"/>
+        <line x1="148" y1="88" x2="148" y2="194" stroke="#1D4ED8" stroke-width="2"/>
+        <line x1="78" y1="141" x2="148" y2="141" stroke="#1D4ED8" stroke-width="1.8"/>
+        <line x1="148" y1="141" x2="218" y2="141" stroke="#1D4ED8" stroke-width="1.8"/>
+        <line x1="183" y1="88" x2="183" y2="141" stroke="#1D4ED8" stroke-width="1.5"/>
+        <text x="148" y="216" font-size="12" fill="#16202E" text-anchor="middle">中点のみで再帰的に 2 分割</text>
+        <text x="148" y="236" font-size="11.5" font-weight="650" fill="#1D4ED8" text-anchor="middle">DP：O(2^d · N · d)（r = 0）</text>
+        <text x="148" y="254" font-size="11" fill="#5B6676" text-anchor="middle">標本数 N に線形な高速計算</text>
+
+        <!-- Inclusion symbol 1 -->
+        <text x="289" y="156" font-size="20" font-weight="700" fill="#5B6676" text-anchor="middle">⊂</text>
+
+        <!-- Panel 2: Hierarchical -->
+        <rect x="302" y="46" width="256" height="222" rx="10" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.8"/>
+        <text x="430" y="72" font-size="13.5" font-weight="700" fill="#1D4ED8" text-anchor="middle">階層分割（ORT）</text>
+        <rect x="360" y="88" width="140" height="106" fill="#FFFFFF" stroke="#16202E" stroke-width="1.6"/>
+        <line x1="406" y1="88" x2="406" y2="194" stroke="#1D4ED8" stroke-width="2"/>
+        <line x1="406" y1="158" x2="500" y2="158" stroke="#1D4ED8" stroke-width="1.8"/>
+        <line x1="360" y1="120" x2="406" y2="120" stroke="#1D4ED8" stroke-width="1.8"/>
+        <line x1="464" y1="88" x2="464" y2="158" stroke="#1D4ED8" stroke-width="1.5"/>
+        <text x="430" y="216" font-size="12" fill="#16202E" text-anchor="middle">任意の位置で再帰的に 2 分割</text>
+        <text x="430" y="236" font-size="11.5" font-weight="650" fill="#1D4ED8" text-anchor="middle">DP：O(N² · n · d)（r = 0）</text>
+        <text x="430" y="254" font-size="11" fill="#5B6676" text-anchor="middle">全決定木と一対一対応・多項式時間</text>
+
+        <!-- Inclusion symbol 2 -->
+        <text x="571" y="156" font-size="20" font-weight="700" fill="#5B6676" text-anchor="middle">⊂</text>
+
+        <!-- Panel 3: Nonhierarchical -->
+        <rect x="584" y="46" width="256" height="222" rx="10" fill="#FCEBDF" stroke="#C2410C" stroke-width="1.6"/>
+        <text x="712" y="72" font-size="13.5" font-weight="700" fill="#C2410C" text-anchor="middle">全矩形分割（非階層を含む）</text>
+        <rect x="642" y="88" width="140" height="106" fill="#FFFFFF" stroke="#16202E" stroke-width="1.6"/>
+        <!-- Pinwheel nonhierarchical 5-rectangle partition -->
+        <line x1="686" y1="88" x2="686" y2="162" stroke="#C2410C" stroke-width="2"/>
+        <line x1="686" y1="120" x2="782" y2="120" stroke="#C2410C" stroke-width="2"/>
+        <line x1="738" y1="120" x2="738" y2="194" stroke="#C2410C" stroke-width="2"/>
+        <line x1="642" y1="162" x2="738" y2="162" stroke="#C2410C" stroke-width="2"/>
+        <text x="712" y="216" font-size="12" fill="#16202E" text-anchor="middle">端から端を貫く分割線がない</text>
+        <text x="712" y="236" font-size="11.5" font-weight="650" fill="#C2410C" text-anchor="middle">完全罰則 LSE は計算困難</text>
+        <text x="712" y="254" font-size="11" fill="#5B6676" text-anchor="middle">2 次元では高々 2 倍の細分化で階層化</text>
+      </svg>
+      <figcaption>図1　二進再帰分割・階層分割・非階層を含む全矩形分割の厳密な包含関係と、ボトムアップ動的計画法による計算量（論文 1.2 節・1.3 節の定義および Lemma 1.1 にもとづく模式図）。</figcaption>
+    </figure>
+  </section>
+
+  <section id="oracle">
+    <div class="kicker">統一的オラクル不等式</div>
+    <h2>部分空間族の個数上界から、完全罰則 LSE・ORT・Dyadic CART の 3 推定量に共通のオラクルリスク不等式が成り立つ</h2>
+    <p>分割クラス \(a \in \{\mathrm{rdp}, \mathrm{hier}, \mathrm{all}\}\) に対応する部分空間族 \(\mathcal{S}^{(r)}_a = \{S^{(r)}(\Pi) : \Pi \in \mathcal{P}_{a,d,n}\}\) に対し、任意の配列 \(\theta \in \mathbb{R}^{L_{d,n}}\) を次数 \(r\) の区分多項式として表現するのに要する最小矩形数を \(k^{(r)}_a(\theta)\) とおく。格子 \(L_{d,n}\) 上の異なる矩形の総数は高々 \(N^2\) 個であるため、\(k\) 枚の矩形からなる分割の総数は高々 \(N^{2k}\) 個に抑えられる（8.2 節）。この個数上界とガウス集中不等式を一般の「部分空間の和集合」設定（Theorem 8.1）に適用すると、3 つの推定量すべてに共通する有限標本オラクルリスク不等式が導かれる（Theorem 2.1）。</p>
+    <div class="eq">\[ \mathbb{E}\|\hat{\theta}^{(r)}_{a,\lambda} - \theta^*\|^2 \le \inf_{\theta \in \mathbb{R}^N} \left[ \frac{1+\delta}{1-\delta}\|\theta - \theta^*\|^2 + \frac{\lambda}{1-\delta} k^{(r)}_a(\theta) \right] + C\frac{\sigma^2}{\delta(1-\delta)} \]</div>
+    <p>ここで \(0 < \delta < 1\)、罰則係数は \(\lambda \ge C K_{r,d}\sigma^2 \log N / \delta\)、\(K_{r,d}\) は次数 \(r\) 以下の \(d\) 変数多項式空間の次元である。</p>
+    <ul class="def">
+      <li><strong>リスクと計算量の順序関係</strong>：包含関係から \(k^{(r)}_{\mathrm{all}}(\theta) \le k^{(r)}_{\mathrm{hier}}(\theta) \le k^{(r)}_{\mathrm{rdp}}(\theta)\) がすべての \(\theta\) で成り立つ。リスク上界の良さは完全罰則 LSE・ORT・Dyadic CART の順だが、計算の軽さは逆順であり、統計リスクと計算量のトレードオフが明示される。</li>
+      <li><strong>近似論への帰着</strong>：特定の関数族に対するリスク上界を得る作業は、「任意の真値 \(\theta^*\) を、複雑度 \(k^{(r)}_a(\theta) = k\) の区分多項式でユークリッド距離の意味でどれだけ良く近似できるか」という近似論の問題に完全に帰着される。</li>
+      <li><strong>ノイズ・基底の一般性</strong>：ノイズは独立サブガウスでも結論は変わらず、共分散 \(\Sigma\) を持つ従属ガウス誤差 \(Z \sim N(0,\Sigma)\) ではリスク上界全体に最大固有値 \(\|\Sigma\|_{\mathrm{op}}\) が掛かるだけである（2 節・7.3 節）。また多項式に限らず、各矩形上で当てはめる任意の線形部分空間へ同じ枠組みと動的計画法を拡張できる。</li>
+    </ul>
+  </section>
+
+  <section id="poly">
+    <div class="kicker">応用 1　多変量区分多項式</div>
+    <h2>計算幾何学の二分空間分割の結果を用いると、ORT は非階層な矩形分割上でもミニマックス最適率を達成する</h2>
+    <p>真値 \(\theta^*\) の最小矩形分割を事前に知っているオラクル推定量は、各矩形内で最小二乗多項式を当てはめるだけで \(\mathrm{MSE} \le K_{r,d}\sigma^2 k^{(r)}_{\mathrm{all}}(\theta^*) / N\) を達成する。ただし、どの推定量であっても最悪ケースでは \(\log(eN/k)\) 因子を避けられず、\(3d \le k \le N\) に対してミニマックス下界 \(C\sigma^2 k \log(eN/k)\) が成り立つ（Lemma 3.1）。これに対し、凸最適化の代表である多変量全変動ノイズ除去（TVD）は、2 次元のわずか \(k = 2\) 片の区分定数真値に対してさえ、理想調整のもとでリスクが \(C N^{-3/4}\) を下回らないことが著者らの先行研究（Chatterjee &amp; Goswami 2019）で示されている。</p>
+    <p>一方、<span class="B">ORT</span> は Theorem 2.1 の直接の系として、真の分割が階層的であればただちに \(\mathrm{MSE} \le C K_{r,d}\sigma^2 k^{(r)}_{\mathrm{hier}}(\theta^*) \log N / N + C\sigma^2 / N\) を達成する（Corollary 3.2）。残る核心は「非階層な一般の矩形分割を、矩形数をあまり増やさずに階層分割へ細分化できるか」という組合せ幾何学の問題である。本論文は計算幾何学における二分空間分割（BSP）の 3 つの定理を統計推定に持ち込んだ（3.3.1 節）。</p>
+    <ul class="def">
+      <li><strong>2 次元（\(d = 2\)）の任意の分割</strong>：Berman ら（2002）により、任意の平面矩形分割は矩形数を高々 2 倍に増やすだけで階層分割へ細分化できる（\(k^{(r)}_{\mathrm{hier}}(\theta) \le 2 k^{(r)}_{\mathrm{all}}(\theta)\)、Proposition 3.3）。したがって 2 次元 ORT は非階層を含むすべての真値 \(\theta^*\) に対して、多項式時間で計算できかつ対数因子の指数まで下界と一致するミニマックス最適率 \(O(\sigma^2 K_{r,2} k^{(r)}_{\mathrm{all}}(\theta^*)\log N / N)\) を適応的に達成する（Theorem 3.4）。</li>
+      <li><strong>3 次元以上（\(d > 2\)）の一般分割</strong>：Hershberger ら（2005）により \(k^{(r)}_{\mathrm{hier}}(\theta) \le (k^{(r)}_{\mathrm{all}}(\theta))^{(d+1)/3}\) が成り立ち（\(d=3\) では \(k^{4/3}\) の一致する下界もある、Proposition 3.5）、ORT の MSE は \(\lambda (k^{(r)}_{\mathrm{all}}(\theta^*))^{(d+1)/3} / N\) で抑えられる（Theorem 3.6）。</li>
+      <li><strong>3 次元以上の \(\alpha\)-太い分割</strong>：各矩形の辺長比（アスペクト比 \(\mathcal{A}(R) = \max_{i,j} n_i / n_j\)）が \(\alpha\) 以下である \(\alpha\)-fat 分割 \(\mathcal{P}_{\mathrm{fat}(\alpha),d,n}\) では、de Berg（1995）により \(k^{(r)}_{\mathrm{hier}}(\theta) \le C(d,\alpha) k^{(r)}_{\mathrm{fat}(\alpha)}(\theta)\) となる（Proposition 3.7）。これにより ORT は任意の固定次元 \(d\) で、極端に細長い矩形を含まない任意の分割上でミニマックス最適率を達成する（Theorem 3.8）。</li>
+      <li><strong>Dyadic CART の細分化</strong>：\(d = 1\) では任意の \(k\) 区間分割を \(C k \log(en/k)\) 個の二進区間に、\(d = 2\) では任意の \(k\) 矩形分割を \(C k (\log n)^2\) 個の二進再帰分割に細分化できることを証明した（Proposition 3.9）。これにより Dyadic CART は ORT に比べ \(d=1\) で \(\log N\) 倍、\(d=2\) で \((\log N)^2\) 倍の対数因子が増えるだけで近オラクル率を得る（Corollary 3.10）。なお \(d \ge 3\) では「二進区間の直積からなる分割が RDP である」という特徴づけ（Lemma 8.2）に反例が存在するため、同じ証明は拡張できない（Remark 8.3）。</li>
+    </ul>
+
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead>
+          <tr>
+            <th>推定量</th>
+            <th>次元・分割の条件</th>
+            <th class="B">MSE の上界（\(\sigma^2, K_{r,d}\) 依存含む）</th>
+            <th>計算量（\(r = 0\) / \(r \ge 1\)）</th>
+            <th>根拠</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr class="hl">
+            <td class="B">ORT</td>
+            <td>任意の \(d\)、階層分割</td>
+            <td class="B">\(O\bigl(\sigma^2 K_{r,d} \frac{k^{(r)}_{\mathrm{hier}}(\theta^*) \log N}{N}\bigr)\)</td>
+            <td>\(O(N^2 nd)\) / \(O(N^2(nd + d^{3r}))\)</td>
+            <td>Cor. 3.2</td>
+          </tr>
+          <tr class="hl">
+            <td class="B">ORT</td>
+            <td>\(d = 2\)、非階層を含む任意分割</td>
+            <td class="B">\(O\bigl(\sigma^2 K_{r,2} \frac{k^{(r)}_{\mathrm{all}}(\theta^*) \log N}{N}\bigr)\)</td>
+            <td>\(O(N^2 n)\) / \(O(N^2(n + 2^{3r}))\)</td>
+            <td>Thm. 3.4</td>
+          </tr>
+          <tr>
+            <td class="B">ORT</td>
+            <td>\(d > 2\)、一般の非階層分割</td>
+            <td>\(O\bigl(\sigma^2 K_{r,d} \frac{(k^{(r)}_{\mathrm{all}}(\theta^*))^{(d+1)/3} \log N}{N}\bigr)\)</td>
+            <td>\(O(N^2 nd)\) / \(O(N^2(nd + d^{3r}))\)</td>
+            <td>Thm. 3.6</td>
+          </tr>
+          <tr class="hl">
+            <td class="B">ORT</td>
+            <td>任意の \(d\)、\(\alpha\)-太い分割</td>
+            <td class="B">\(O\bigl(C(d,\alpha)\sigma^2 K_{r,d} \frac{k^{(r)}_{\mathrm{fat}(\alpha)}(\theta^*) \log N}{N}\bigr)\)</td>
+            <td>\(O(N^2 nd)\) / \(O(N^2(nd + d^{3r}))\)</td>
+            <td>Thm. 3.8</td>
+          </tr>
+          <tr>
+            <td class="B">Dyadic CART</td>
+            <td>\(d = 1\)、任意分割</td>
+            <td>\(O\bigl(\sigma^2 K_{r,1} \frac{k^{(r)}_{\mathrm{all}}(\theta^*) \log n \log(n/k)}{n}\bigr)\)</td>
+            <td>\(O(n)\)</td>
+            <td>Cor. 3.10</td>
+          </tr>
+          <tr>
+            <td class="B">Dyadic CART</td>
+            <td>\(d = 2\)、任意分割</td>
+            <td>\(O\bigl(\sigma^2 K_{r,2} \frac{k^{(r)}_{\mathrm{all}}(\theta^*) (\log N)^3}{N}\bigr)\)</td>
+            <td>\(O(N)\) / \(O(N \cdot 2^{3r})\)</td>
+            <td>Cor. 3.10</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表1　多変量区分多項式に対する ORT と Dyadic CART の MSE 上界と計算量のまとめ（論文 Lemma 1.1、Corollary 3.2、Theorem 3.4・3.6・3.8、Corollary 3.10 より作成。定数項 \(C\sigma^2/N\) は省略）。</p>
+  </section>
+
+  <section id="bv-multi">
+    <div class="kicker">応用 2　多変量有界変動関数</div>
+    <h2>Dyadic CART は多変量有界変動空間で線形時間にミニマックス最適率を達成し、未知の内在次元にも自動適応する</h2>
+    <p>格子グラフ \(L_{d,n}\) の辺集合 \(E_{d,n}\) に対し、全変動を \(\mathrm{TV}(\theta) = \sum_{(u,v)\in E_{d,n}} |\theta_u - \theta_v|\) と定義する。空間的に不均一な滑らかさを持つ有界変動関数族 \(K_{d,n}(V) = \{\theta : \mathrm{TV}(\theta) \le V\}\) では、凸最適化の全変動ノイズ除去（TVD）が対数因子を除きミニマックス最適であることが知られていた（Hütter &amp; Rigollet 2016、Sadhanala ら 2016）。さらに本論文は、配列 \(\theta\) が全座標 \([d]\) のうち未知の部分集合 \(S \subset [d]\)（内在次元 \(s = |S|\)）のみに依存する空間 \(K^S_{d,n}(V)\) を導入する。</p>
+    <p>\(\theta^* \in K^S_{d,n}(V)\) の推定は、不要な \(d - s\) 座標を平均化することで実効ノイズ分散 \(\sigma_S^2 = \sigma^2 / n^{d-s}\)、実効全変動 \(V_S^* = \mathrm{TV}(\theta^*) / n^{d-s}\) の \(s\) 次元問題へ帰着できる。論文はまず \(K^S_{d,n}(V)\) 上のミニマックス下界を導き（Theorem 4.1）、次に次数 0 の <span class="B">Dyadic CART</span>（\(\lambda \ge C\sigma^2 \log N\)）が \(S\) を知らずにすべての部分集合 \(S \subset [d]\) に対して同時にこの下界へ対数因子を除き一致するリスク上界を満たすことを証明した（Theorem 4.2）。非自明領域の MSE は次のとおりである。</p>
+    <div class="eq">\[ \mathrm{MSE}\bigl(\hat{\theta}^{(0)}_{\mathrm{rdp},\lambda},\, \theta^*\bigr) = \begin{cases} \widetilde{O}\!\left(\dfrac{\sigma_S V_S^*}{n^s}\right) = \widetilde{O}\!\left(\dfrac{\sigma_S}{n}\right) & (s = |S| \ge 2,\ \text{標準スケーリング } V_S^* = O(n^{s-1})), \\[10pt] \widetilde{O}\!\left(\dfrac{(\sigma_S^2 V_S^*)^{2/3}}{n^{2/3}}\right) & (s = |S| = 1). \end{cases} \]</div>
+    <p>全座標に依存する \(S = [d]\)（\(V^* = O(n^{d-1})\)）ではミニマックス率 \(\widetilde{O}(\sigma / n) = \widetilde{O}(\sigma / N^{1/d})\) に一致し、真の信号が低次元の部分座標 \(S\) だけに依存していれば、\(S\) を知るオラクルと同等にノイズ標準偏差が \(\sigma\) から \(\sigma_S = \sigma / n^{(d-s)/2}\) へ自動縮小する。この証明は次の 2 つの命題にもとづく。</p>
+    <ul class="def">
+      <li><strong>\((\mathrm{TV}, \delta)\) 巡回二進分割（Proposition 8.5）</strong>：各矩形の局所全変動が \(\delta\) を超えるあいだ座標 \(1, 2, \dots, d\) を巡回して中点分割を繰り返す。得られた二進再帰分割は、矩形数が \(1 + \log_2 N (1 + \mathrm{TV}(\theta)/\delta)\) 以下、かつすべての矩形のアスペクト比が 2 以下に保たれる。</li>
+      <li><strong>離散 Gagliardo–Nirenberg–Sobolev 不等式（Proposition 8.7）</strong>：任意の \(d > 1\) 次元矩形配列 \(\theta\) について、平均 \(\bar{\theta}\) との二乗誤差を \(\sum |\theta - \bar{\theta}|^2 \le (1 + \max_{i,j} n_i/n_j)^2 \mathrm{TV}(\theta)^2\) で上から抑える離散不等式を初等的に証明した。アスペクト比が 2 以下なら各矩形の近似誤差が \(O(\delta^2)\) に抑えられ、\(\delta = \sigma_S\) の選択から Theorem 4.2 が従う。</li>
+    </ul>
+    <p>結果として Dyadic CART は多変量 TVD と比べて、(1) 固定次元で \(O(N)\) の線形時間で計算できる（TVD では \(O(N)\) 時間解法が知られていない）、(2) 未知の内在次元 \(S\) に自動適応する（TVD での適応性は未解明）、(3) 区分定数信号で近オラクル率を達成する（TVD は 2 次元でも達成できない）、という 3 点で優位性を持ちうる（4 節）。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 860 250" role="img" aria-label="Dyadic CARTが多変量有界変動関数でミニマックス最適率と内在次元適応を達成する証明構造の模式図。左で有効座標Sのみを巡回二進分割してアスペクト比2以下・全変動δ以下の矩形を作り、中央で離散Gagliardo-Nirenberg-Sobolev不等式により各矩形の近似誤差をδ²で抑え、右でオラクル不等式のδを最適化して未知のSに自動適応するリスク上界を得る。">
+        <text x="20" y="26" font-size="14.5" font-weight="650" fill="#16202E">多変量有界変動関数に対する Dyadic CART の近似と内在次元適応の仕組み（模式図）</text>
+
+        <!-- Step 1 -->
+        <rect x="20" y="48" width="250" height="178" rx="10" fill="#F8FAFF" stroke="#1D4ED8" stroke-width="1.6"/>
+        <text x="145" y="75" font-size="13" font-weight="700" fill="#1D4ED8" text-anchor="middle">1. (TV, δ) 巡回二進分割</text>
+        <text x="145" y="100" font-size="11.5" fill="#16202E" text-anchor="middle">有効座標 S 上で軸を巡回して分割</text>
+        <rect x="52" y="114" width="186" height="58" rx="6" fill="#FFFFFF" stroke="#93C5FD" stroke-width="1.4"/>
+        <line x1="145" y1="114" x2="145" y2="172" stroke="#1D4ED8" stroke-width="1.5"/>
+        <line x1="52" y1="143" x2="145" y2="143" stroke="#1D4ED8" stroke-width="1.4"/>
+        <line x1="145" y1="143" x2="238" y2="143" stroke="#1D4ED8" stroke-width="1.4"/>
+        <line x1="98" y1="114" x2="98" y2="143" stroke="#1D4ED8" stroke-width="1.2"/>
+        <text x="145" y="193" font-size="11.5" fill="#16202E" text-anchor="middle">各矩形：TV(θ_R) ≤ δ、縦横比 ≤ 2</text>
+        <text x="145" y="212" font-size="11" fill="#5B6676" text-anchor="middle">矩形数 ≤ 1 + (log₂ N)(1 + TV / δ)</text>
+
+        <!-- Arrow 1 -->
+        <line x1="274" y1="137" x2="300" y2="137" stroke="#1D4ED8" stroke-width="2"/>
+        <polygon points="296,131 306,137 296,143" fill="#1D4ED8"/>
+
+        <!-- Step 2 -->
+        <rect x="308" y="48" width="246" height="178" rx="10" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.6"/>
+        <text x="431" y="75" font-size="13" font-weight="700" fill="#1D4ED8" text-anchor="middle">2. 離散 GNS 不等式</text>
+        <text x="431" y="100" font-size="11.5" fill="#16202E" text-anchor="middle">縦横比 ≤ 2 の矩形内で平均近似</text>
+        <rect x="328" y="114" width="206" height="58" rx="6" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="1.2"/>
+        <text x="431" y="139" font-size="12" font-weight="650" fill="#16202E" text-anchor="middle">‖θ_R − θ̄_R‖² ≤ C · TV(θ_R)²</text>
+        <text x="431" y="160" font-size="11.5" fill="#1D4ED8" text-anchor="middle">≤ C · δ²（Prop. 8.7）</text>
+        <text x="431" y="193" font-size="11.5" fill="#16202E" text-anchor="middle">不要な d − s 軸には分割不要</text>
+        <text x="431" y="212" font-size="11" fill="#5B6676" text-anchor="middle">全体の近似誤差 ≤ C · n^(d−s) δ V_S* log N</text>
+
+        <!-- Arrow 2 -->
+        <line x1="558" y1="137" x2="584" y2="137" stroke="#1D4ED8" stroke-width="2"/>
+        <polygon points="580,131 590,137 580,143" fill="#1D4ED8"/>
+
+        <!-- Step 3 -->
+        <rect x="592" y="48" width="248" height="178" rx="10" fill="#16202E"/>
+        <text x="716" y="75" font-size="13" font-weight="700" fill="#93C5FD" text-anchor="middle">3. オラクル不等式に代入</text>
+        <text x="716" y="102" font-size="11.5" fill="#E2E8F0" text-anchor="middle">δ = σ_S = σ / n^((d−s)/2) を選択</text>
+        <text x="716" y="138" font-size="13.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">MSE = Õ(σ_S · V_S* / n^s)</text>
+        <text x="716" y="164" font-size="11.5" fill="#93C5FD" text-anchor="middle">標準スケーリングで Õ(σ_S / n)</text>
+        <text x="716" y="193" font-size="11.5" fill="#CBD5E1" text-anchor="middle">未知の有効座標集合 S に自動適応</text>
+        <text x="716" y="212" font-size="11" fill="#94A3B8" text-anchor="middle">Thm. 4.1 のミニマックス下界と一致</text>
+      </svg>
+      <figcaption>図2　\((\mathrm{TV}, \delta)\) 巡回二進分割と離散 Gagliardo–Nirenberg–Sobolev 不等式（Proposition 8.5・8.7）から、多変量有界変動関数における Dyadic CART のミニマックス最適性と内在次元適応（Theorem 4.2）が導かれる流れ（論文 8.4 節にもとづく模式図）。</figcaption>
+    </figure>
+  </section>
+
+  <section id="bv-uni">
+    <div class="kicker">応用 3　1 次元高階有界変動関数</div>
+    <h2>1 次元 Dyadic CART はトレンドフィルタリングと同等の低速率を保ちつつ、追加仮定なしで区分多項式の高速率を達成する</h2>
+    <p>1 次元ベクトル \(\theta \in \mathbb{R}^n\) の \(r\) 階差分を \(D^{(r)}(\theta) = D^{(1)}(D^{(r-1)}(\theta))\)、\(r\) 階全変動を \(V^{(r)}(\theta) = n^{r-1}|D^{(r)}(\theta)|_1\) と定義し、高階有界変動空間 \(\mathcal{BV}^{(r)}_n(V) = \{\theta \in \mathbb{R}^n : V^{(r)}(\theta) \le V\}\) を考える。この空間では \(\ell_1\) 罰則のトレンドフィルタリング（Kim ら 2009、Tibshirani 2014）が広く知られ、ミニマックス最適の「低速率」\(n^{-2r/(2r+1)}\) と、区分多項式（離散スプライン）に対する「高速率」\(\widetilde{O}(|D^{(r)}(\theta^*)|_0 / n)\) の両方を達成できる。</p>
+    <p>本論文は次数 \(r-1\) の 1 次元 <span class="B">Dyadic CART</span> が同じ罰則係数 \(\lambda \ge C\sigma^2 \log n\) のもとで、低速率と高速率の両方を同時に満たすことを証明した（Theorem 5.1・5.2）。</p>
+    <div class="eq">\[ \mathrm{MSE}\bigl(\hat{\theta}^{(r-1)}_{\mathrm{rdp},\lambda},\, \theta^*\bigr) \le C_r \left(\frac{\sigma^2 V^{1/r}\log n}{n}\right)^{\!\frac{2r}{2r+1}} + C_r\sigma^2 \frac{\log n}{n}, \qquad \mathrm{MSE}\bigl(\hat{\theta}^{(r)}_{\mathrm{rdp},\lambda},\, \theta^*\bigr) \le C_r\sigma^2 \frac{k^{(r)}_{\mathrm{all}}(\theta^*)\log n \log\bigl(\frac{en}{k^{(r)}_{\mathrm{all}}(\theta^*)}\bigr)}{n} \]</div>
+    <p>低速率の証明では任意の \(\theta \in \mathcal{BV}^{(r)}_n(V)\) を単一の \(r-1\) 次多項式で近似する離散不等式（Lemma 8.10）と、1 次元の再帰二進近似（Proposition 8.9）を用いる。高速率については任意の \(\theta\) で \(k^{(r-1)}_{\mathrm{all}}(\theta) \le |D^{(r)}(\theta)|_0 + 1\) が成り立つため、トレンドフィルタリングが高速率を達成するすべての信号で Dyadic CART も高速率を達成する。さらに 5.0.2 節では<span class="A">トレンドフィルタリング</span>に対する Dyadic CART の利点と欠点を整理している。</p>
+    <ul class="def">
+      <li>\(r = 1\) の \(\theta^* = (0,\dots,0,1)\) のように短い片を含む信号では、トレンドフィルタリングの既存理論は各片の長さ \(O(n)\) という最小区間長条件を要するため \(\widetilde{O}(1/n)\) を保証していないが、Dyadic CART は長さの仮定なしで高速率を得る。</li>
+      <li>\(r \ge 2\) のトレンドフィルタリングは節点での正則性（離散スプライン条件）を満たす関数しか当てはめられない。たとえば不連続な区分線形関数 \(f^*(x) = x\ (x \le 1/2),\ 2x\ (1/2 < x \le 1)\) では、2 次トレンドフィルタリングは高速率どころか低速率すら得られず不整合になるのに対し、次数 1 の Dyadic CART は \(k^{(1)}_{\mathrm{all}}(\theta^*) = 2\) から \(\widetilde{O}(1/n)\) を達成する。</li>
+      <li>\(k^{(r)}(\theta)\) は \(r\) に関して非増加なので、次数 2 の Dyadic CART は区分 2 次・区分線形・区分定数のすべてに高速率で適応する（トレンドフィルタリングは次数 \(r = 3, 2, 1\) を変える必要がある）。また既知の理論ではトレンドフィルタリングが低速率と高速率で異なる \(\lambda\) を要するのに対し、Dyadic CART は同一の \(\lambda\) で両方を満たす。</li>
+      <li>Dyadic CART は \(O(n)\) 時間で計算でき（トレンドフィルタリングは一般の \(r \ge 1\) で \(O(n)\) 時間保証が知られていない）、ウェーブレット収縮と異なり \(n\) が 2 のべき乗である必要もなく境界効果も生じない（Remark 5.5）。</li>
+      <li>一方、唯一の欠点はリスク上界にトレンドフィルタリングより余分な対数因子が付く点である。</li>
+    </ul>
+
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead>
+          <tr>
+            <th>比較の観点</th>
+            <th class="A">多変量 TVD ／ 1D トレンドフィルタリング</th>
+            <th class="B">Dyadic CART ／ ORT（本論文）</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr class="hl">
+            <td>2 次元以上の区分定数での高速率</td>
+            <td class="A">TVD は \(d=2, k=2\) でも \(N^{-3/4}\) が下界（不可）</td>
+            <td class="B">ORT は \(O(k\log N/N)\)、Dyadic CART は \(O(k(\log N)^3/N)\)</td>
+          </tr>
+          <tr>
+            <td>多変量有界変動の内在次元 \(S\) への適応</td>
+            <td class="A">TVD で成立するか未解明</td>
+            <td class="B">Dyadic CART が全部分集合 \(S \subset [d]\) へ自動適応（Thm. 4.2）</td>
+          </tr>
+          <tr class="hl">
+            <td>1 次元高速率の追加仮定</td>
+            <td class="A">最小区間長 \(O(n)\)・離散スプライン正則性・次数一致が必要</td>
+            <td class="B">追加仮定なし・次数 \(r\) 以下の混在も単一モデルで対応（Thm. 5.2）</td>
+          </tr>
+          <tr>
+            <td>低速率・高速率の罰則係数 \(\lambda\)</td>
+            <td class="A">低速率と高速率で異なる \(\lambda\) が必要</td>
+            <td class="B">同一の \(\lambda \ge C\sigma^2 \log n\) で両立（Thm. 5.1・5.2）</td>
+          </tr>
+          <tr class="hl">
+            <td>計算量（固定次元 \(d\)）</td>
+            <td class="A">凸最適化だが \(O(N)\) 保証の解法は未確認</td>
+            <td class="B">Dyadic CART は \(O(N)\) 線形時間、ORT は \(O(N^2 n)\)（Lemma 1.1）</td>
+          </tr>
+          <tr>
+            <td>対数因子</td>
+            <td>トレンドフィルタリングのほうが対数因子が少ない</td>
+            <td class="A">Dyadic CART は追加の対数因子を伴う</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表2　多変量 TVD・1 次元トレンドフィルタリングと最適決定木（Dyadic CART・ORT）の理論・計算面の比較（論文 3 節・4 節・5 節の記述にもとづく整理）。</p>
+  </section>
+
+  <section id="sim">
+    <div class="kicker">数値実験と拡張・限界</div>
+    <h2>シミュレーションは理論の収束率と計算速度を裏付け、形状制約や一般設計への拡張の道筋も示している</h2>
+    <p>6 節では R による独自実装を用い、モンテカルロ反復から推定した \(\log \mathrm{MSE}\) と \(\log N\) の最小二乗直線の傾きで経験的な収束率指数を検証している。比較対象には真の全変動値を制約として与える「理想調整つき制約 TVD／トレンドフィルタリング」（RMosek で求解、低ノイズ極限で任意の決定論的罰則より優れるベースライン）を用いている。</p>
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead>
+          <tr>
+            <th>実験設定（6 節）</th>
+            <th>格子サイズ・ノイズ・\(\lambda\)</th>
+            <th class="A">理想 TVD / TF の傾き</th>
+            <th class="B">ORT / Dyadic CART の傾き</th>
+            <th>主な所見と計算時間</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr class="hl">
+            <td>2 次元・非階層区分定数（6.1 節、Fig. 3）</td>
+            <td>\(n = 30, 35, 40, 45, 50\)、\(\sigma = 0.1\)、50 回反復、\(\lambda = 0.10\)〜\(0.18\)</td>
+            <td class="A">\(-0.67\)（理論 \(-0.75\)）</td>
+            <td class="B">ORT：\(-0.90\)（理論 \(-1\)）</td>
+            <td>ORT が理想 TVD を上回る。R 実装（\(O(n^5)\)）は \(n=50\) で 1 回 8 分</td>
+          </tr>
+          <tr>
+            <td>2 次元・2 片区分定数（6.2.1 節、Fig. 4 左）</td>
+            <td>\(n = 2^4\)〜\(2^9\)、\(\sigma = 1\)、\(\lambda = \ell\)（\(n=2^\ell\)）</td>
+            <td class="A">\(-0.71\)（理論 \(-0.75\)）</td>
+            <td class="B">Dyadic CART：\(-1.23\)（本文 \(-1.26\)）</td>
+            <td>Dyadic CART が理想 TVD を上回り高速。\(2^{15}\times 2^{15}\) まで実行可能</td>
+          </tr>
+          <tr class="hl">
+            <td>2 次元・滑らかな関数 \(\sin(i\pi/n)\sin(j\pi/n)\)（6.2.2 節、Fig. 4 右）</td>
+            <td>\(n = 2^4\)〜\(2^9\)、\(\sigma = 1\)、\(\lambda = \ell\)（\(n=2^\ell\)）</td>
+            <td class="A">\(-0.55\)（理論 \(-0.5\)）</td>
+            <td class="B">Dyadic CART：\(-0.56\)（本文約 \(-0.55\)）</td>
+            <td>両者とも有界変動のミニマックス率に一致。MSE は理想 TVD がやや低い</td>
+          </tr>
+          <tr>
+            <td>1 次元・非二進節点の区分線形（6.3 節、Fig. 5）</td>
+            <td>\(N = 2^7\)〜\(2^{12}\)、節点 \(0.3, 0.55, 0.8\)、\(\sigma = 1\)、\(\lambda = \ell\)</td>
+            <td class="A">TF：\(-0.65\)</td>
+            <td class="B">Dyadic CART（次数 1）：\(-0.70\)</td>
+            <td>非二進節点のため MSE は理想 TF が低いが、\(N > 2^{12}\) では RMosek が遅く Dyadic CART が高速</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表3　論文 6 節および Figure 3〜5 キャプションで報告された \(\log \mathrm{MSE}\) 対 \(\log N\) の傾きと実験設定（2 片区分定数の Dyadic CART の傾きは本文 6.2.1 節で \(-1.26\)、Figure 4 キャプションで \(-1.23\) と記載されている）。</p>
+    <p>7 節では他の関数族への帰結と残る課題を論じている。第 1 に、有界単調配列の空間 \(\mathcal{M}_{d,n}\) は全変動が \(O(n^{d-1})\) で抑えられるため、Theorem 4.2 から Dyadic CART は多変量単調回帰でも近ミニマックス最適率を達成する。また 1 次元凸回帰でも、次数 1 の Dyadic CART は有界凸関数での \(\widetilde{O}(n^{-4/5})\) と区分線形時の \(\widetilde{O}(k/n)\) を \(O(n)\) 時間で両立する（一方、凸回帰 LSE と異なり罰則係数 \(\lambda\) の調整が要る）。</p>
+    <p>第 2 に、固定格子に限らない一般の観測点 \((x_1, y_1), \dots, (x_N, y_N) \in [0,1]^d \times \mathbb{R}\) に適用するため、\([0,1]^d\) を辺長 \(1/L\) の \(L^d\) 個の小立方体に分割し、その粗視化矩形分割上でボトムアップ動的計画法を解く手法を提案している（7.2 節）。空のセルを許容しても計算量は \(O(L^{2d+1})\) に収まり低〜中次元で実行可能だが、格子の細かさを決めるパラメータ \(L\) の選び方や確率設計下での理論保証は今後の課題とされている。</p>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@article{chatterjee2021adaptive,
+  title   = {Adaptive estimation of multivariate piecewise polynomials and bounded variation functions by optimal decision trees},
+  author  = {Chatterjee, Sabyasachi and Goswami, Subhajit},
+  journal = {The Annals of Statistics},
+  volume  = {49},
+  number  = {5},
+  pages   = {2531--2551},
+  year    = {2021},
+  doi     = {10.1214/20-AOS2045}
+}</pre>
+    </div>
+    <p class="src">書誌情報（誌名・巻号・ページ・DOI）は Crossref（DOI: 10.1214/20-AOS2045）で照合し、本文の定理番号・数式・シミュレーション数値は arXiv 版（arXiv:1911.11562v3、2021 年 1 月 14 日、<code>imsart-aos</code> 原稿）にもとづいて確認した。arXiv 版のライセンスは通常の非独占配布許諾、出版誌は IMS 著作権であるため、論文の図は転載せず解説者による模式図と表で説明している。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

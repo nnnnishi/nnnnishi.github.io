@@ -1,0 +1,731 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kim &amp; Oh：打ち切り選好フィードバックのもとでの動的品揃え選択と価格設定（論文解説）</title>
+<meta name="description" content="Dynamic Assortment Selection and Pricing with Censored Preference Feedback（ICLR 2025, arXiv:2504.02324）の非公式の解説。買い手が評価額を上回る価格の商品を除外する打ち切り多項ロジット（C-MNL）モデルを定式化し、LCB 価格設定と UCB / TS 品揃え選択を組み合わせた UCBA-LCBP（Õ(d^{3/2}√(T/κ))）と TSA-LCBP（Õ(d^2√(T/κ))）を示す。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE — Japanese-only unofficial explainer
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Section: kicker label -> one-sentence claim (h2) -> short prose -> one figure.
+   Colour : two semantic accents only, used consistently in text, maths, figures and the teaser.
+            --a  (orange) = price censorship (p_{i,t} > v_{i,t} filtered out unobserved),
+                            naive revenue-maximizing pricing failure (ONM, DASP-MNL),
+                            and prior 1/kappa, 1/L^n, or O(t) estimation bottlenecks
+            --b  (blue)   = Censored MNL (C-MNL) framework, LCB pricing avoiding censorship,
+                            UCB/TS assortment selection (UCBA-LCBP, TSA-LCBP, UCBA-ELCBP),
+                            O(1) online mirror descent updates, and O~(d^{3/2} sqrt(T/kappa)) / O~(d^2 sqrt(T/kappa)) bounds
+   Lang   : Japanese only (unofficial explainer). data-lang="ja" is fixed for shared teaser-engine.js.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.1rem); font-weight: 650; line-height: 1.12; letter-spacing: -0.022em; max-width: 26ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.22rem; line-height: 1.65; max-width: 42rem; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-ja); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.22rem/1.25 var(--font-ja); }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+.points .k .katex { font-size: 0.98em; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-ja); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 24em; }
+h2, .lead, .subtitle, .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.55rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 56rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+
+/* ---------- interactive figure ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: 1fr; gap: 1.4rem; background: var(--paper); }
+@media (min-width: 761px) {
+  .lab { grid-template-columns: minmax(15rem, 19rem) 1fr; gap: 1.6rem; }
+}
+.ctrl { display: flex; flex-direction: column; gap: 1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); color: var(--ink); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl .hint { font-size: 0.82rem; font-weight: 400; color: var(--muted); line-height: 1.5; }
+.lab-right { display: flex; flex-direction: column; gap: 0.85rem; }
+.lab-cards { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0.75rem; align-content: start; }
+.lcard { border: 1px solid var(--hair); border-radius: 10px; padding: 0.75rem 0.9rem; display: flex; flex-direction: column; gap: 0.25rem; background: #fff; }
+.lcard.ok { border-color: var(--b); background: var(--b-soft); }
+.lcard.bad { border-color: var(--a); background: var(--a-soft); }
+.lcard .lt { font-size: 0.82rem; font-weight: 600; color: var(--muted); }
+.lcard .lv { font: 650 1.04rem/1.3 var(--font-mono); color: var(--ink); }
+.lcard.ok .lv { color: var(--b); }
+.lcard.bad .lv { color: var(--a); }
+.lcard .ls { font-size: 0.83rem; color: var(--muted); line-height: 1.5; }
+.lab-plot { width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 10px; background: #fff; display: block; }
+.lab-plot text { font-family: var(--font-ja); }
+.lab .note { font-size: 0.88rem; color: var(--muted); grid-column: 1 / -1; line-height: 1.6; }
+
+/* ---------- tables ---------- */
+.tblwrap { max-width: var(--wide); overflow-x: auto; }
+table.tbl { border-collapse: collapse; font-size: 0.9rem; max-width: var(--wide); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.48rem 0.65rem; text-align: left; border-bottom: 1px solid var(--hair); vertical-align: top; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); white-space: nowrap; }
+table.tbl th.num, table.tbl td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+table.tbl th.A, table.tbl td.A { color: var(--a); font-weight: 600; }
+table.tbl th.B, table.tbl td.B { color: var(--b); font-weight: 600; }
+table.tbl tr.sep td { border-top: 1.5px solid var(--ink); font-weight: 600; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; font-family: var(--font-ja); }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .lab { padding: 1rem; }
+  .lab-cards { grid-template-columns: 1fr; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではなく、論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← データ駆動の価格最適化 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">ICLR 2025 · arXiv:2504.02324</div>
+  <h1>Dynamic Assortment Selection and Pricing with Censored Preference Feedback</h1>
+  <p class="subtitle">打ち切り選好フィードバックのもとでの動的品揃え選択と価格設定</p>
+
+  <ul class="authors">
+    <li><b>Jung-hun Kim</b><span>Seoul National University</span></li>
+    <li><b>Min-hwan Oh</b><span>Seoul National University</span></li>
+  </ul>
+
+  <p class="lead">EC や宿泊・航空券の市場では、売り手はどの商品を提示するかという品揃えと各商品の価格を同時に決める必要があるが、買い手は評価額を上回る価格の商品を候補から除外し、残った選択肢から選好にもとづいて高々 1 つを購入する。売り手には<span class="A">どの商品が価格の高さで打ち切られたか</span>が観測できないため、従来の収益最大化価格戦略では需要パラメータを正しく学べない。本論文は価格閾値による除外を組み込んだ<span class="B">打ち切り多項ロジット（C-MNL）モデル</span>を定式化し、評価額の信頼下限（LCB）で価格を決めて打ち切りを避けつつ UCB またはトンプソンサンプリング（TS）で品揃えを選ぶ 2 手法により、それぞれ \(\widetilde{O}(d^{3/2}\sqrt{T/\kappa})\) と \(\widetilde{O}(d^2\sqrt{T/\kappa})\) の regret 上界を示した。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://openreview.net/forum?id=DOXnqYLCcd">OpenReview (ICLR 2025)</a>
+    <a class="btn" href="https://arxiv.org/abs/2504.02324">arXiv (2504.02324)</a>
+    <a class="btn" href="https://arxiv.org/pdf/2504.02324">PDF</a>
+    <a class="btn" href="https://github.com/junghunkim7786/DynamicAssortmentSelectionPricing">Code</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。買い手が評価額を上回る価格の商品を除外するC-MNLの購買過程、非観測な打ち切りで既存手法が学習できない構造、LCB価格設定で打ち切りを防ぎながらUCB・TSで品揃えを選ぶ仕組み、Theorem 1から3のregret上界と合成データ実験のまとめ、論文タイトルカードの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">UCBA-LCBP：\(\widetilde{O}(d^{3/2}\sqrt{T/\kappa})\)</span><span class="d">LCB 価格設定と UCB 品揃え選択を組み合わせた Algorithm 1 の regret 上界は \(\widetilde{O}(d^{3/2}\sqrt{T/\kappa} + d^3/\kappa)\)（Theorem 1）。最悪時 \(1/\kappa = O(K^2)\) でも主要項は \(\widetilde{O}(K\sqrt{T})\) に収まり、価格感度の下界定数 \(L\) に依存しない。</span></li>
+    <li><span class="k">TSA-LCBP：\(\widetilde{O}(d^2\sqrt{T/\kappa})\)</span><span class="d">MNL 型動的価格へ初めてトンプソンサンプリングを適用した Algorithm 2 は \(\widetilde{O}(d^2\sqrt{T/\kappa} + d^4/\kappa)\) を達成する（Theorem 2）。オンライン鏡像降下により各期の推定コストを \(O(1)\) に抑えた。</span></li>
+    <li><span class="k">閾値雑音拡張：\(\widetilde{O}(d^{3/2}\sqrt{T/\kappa} + cT)\)</span><span class="d">買い手の価格閾値に \([-c, c]\) の平均 0 雑音がある場合でも、価格を \(c\) だけ下げた UCBA-ELCBP（Algorithm 3、Theorem 3）が \(c = O(1/\sqrt{T})\) で無雑音時と同じオーダーを保つ。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>複数商品の品揃えと価格を同時に決める市場では、評価額を超えた商品の非観測な除外が学習を妨げる</h2>
+    <p>未知の需要関数を学習しながら価格を逐次調整する動的価格設定の研究では、環境から与えられる単一商品を扱い、買い手の評価額 \(v\) と価格 \(p\) の比較 \(\mathbf{1}(v \ge p)\) による購買の有無を二値フィードバックとして学ぶ定式化が広く扱われてきた（Javanmard &amp; Nazerzadeh, 2019; Cohen et al., 2020; Shah et al., 2019; Xu &amp; Wang, 2021; Fan et al., 2024）。また複数商品の動的価格を扱う研究（Den Boer, 2014; Ferreira et al., 2018; Javanmard et al., 2020; Goyal &amp; Perivier, 2021）でも、提示される商品の集合自体は環境から与えられる設定が多かった（1 節・2 節）。</p>
+    <p>一方、EC やホテル予約、航空券のように多数の商品から提示する品揃え（assortment）と各商品の価格を同時に決める場面では、買い手は価格が自分の評価額（支払意思額）を上回る商品を検討対象から除外し、残った商品の中から選好に応じて高々 1 つを購入する。従来の多項ロジット（MNL）型動的価格（Javanmard et al., 2020; Goyal &amp; Perivier, 2021; Erginbas et al., 2023）は価格に依存する線形効用で選好を表すが、こうした<span class="A">閾値型の活性化関数（価格による打ち切り）</span>を含まない。そのため標準の MNL 構造へ直接変換して各期の収益最大化価格で学習できた。</p>
+    <p>本論文が扱う設定では、売り手はどの商品が購入されたか（あるいは非購買か）だけを受け取り、<span class="A">どの商品が価格の高さによって除外されたか</span>のフィードバックを受け取らない。ある商品が買われなかった理由が「価格が評価額を超えたための除外」なのか「選好による確率的な非選択」なのかを区別できないため、従来の収益最大化価格戦略では真の評価額と価格感度を正しく推定できない（2 節・3 節・4.2 節）。</p>
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead>
+          <tr><th>研究・手法</th><th>意思決定</th><th>選好と価格閾値</th><th>推定更新コスト</th><th>主要 regret 上界（\(T, \kappa, d\)）</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>単一商品・閾値型動的価格（Javanmard &amp; Nazerzadeh, 2019; Cohen et al., 2020 等）</td>
+            <td>価格のみ（単一商品）</td>
+            <td>二値購買 \(\mathbf{1}(p \le v)\)（多商品選好なし）</td>
+            <td>手法依存</td>
+            <td>単一商品設定（品揃え選択なし）</td>
+          </tr>
+          <tr>
+            <td class="A">従来 MNL 動的価格（Goyal &amp; Perivier, 2021; Erginbas et al., 2023）</td>
+            <td>価格のみ（または品揃え＋価格）</td>
+            <td>価格感度つき MNL（<span class="A">閾値なし</span>）</td>
+            <td>価格最適化が必要</td>
+            <td class="A">主要項に \(1/\kappa\)（最悪時 \(\widetilde{O}(K^2\sqrt{T})\)）および \(1/L^n\) を含む</td>
+          </tr>
+          <tr>
+            <td class="A">従来 MNL バンディット TS（Oh &amp; Iyengar, 2019）</td>
+            <td>品揃えのみ（価格固定）</td>
+            <td>標準 MNL（閾値なし）</td>
+            <td class="A">各期 \(O(t)\)</td>
+            <td class="A">\(\widetilde{O}((1/\kappa)\sqrt{T})\)</td>
+          </tr>
+          <tr>
+            <td class="B">UCBA-LCBP（本論文 Algorithm 1）</td>
+            <td>品揃え＋価格（同時）</td>
+            <td>C-MNL（価格感度＋閾値打ち切り）</td>
+            <td class="B">各期 \(O(1)\)（OMD）＋価格最適化不要</td>
+            <td class="B">\(\widetilde{O}(d^{3/2}\sqrt{T/\kappa} + d^3/\kappa)\)（最悪時 \(\widetilde{O}(K\sqrt{T})\)、\(L\) 非依存）</td>
+          </tr>
+          <tr>
+            <td class="B">TSA-LCBP（本論文 Algorithm 2）</td>
+            <td>品揃え＋価格（同時）</td>
+            <td>C-MNL（価格感度＋閾値打ち切り）</td>
+            <td class="B">各期 \(O(1)\)（OMD）＋価格最適化不要</td>
+            <td class="B">\(\widetilde{O}(d^2\sqrt{T/\kappa} + d^4/\kappa)\)（TS の初適用）</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表1　関連する動的価格・MNL バンディット研究と本論文の位置づけ（論文 2 節・4.2 節・4.4 節の記述にもとづく）。\(L &gt; 0\) は先行 MNL 動的価格研究が仮定した価格感度の正の下界（\(x_{i,t}^\top \theta_\alpha \ge L\)）を指す。</p>
+  </section>
+
+  <section id="model">
+    <div class="kicker">問題設定と C-MNL モデル</div>
+    <h2>買い手が評価額を上回る商品を除外した上で残余集合から 1 つを選ぶ打ち切り多項ロジット（C-MNL）を定式化した</h2>
+    <p>市場には \(N\) 個の商品（腕）が存在する（3 節）。各期 \(t \in [T]\) に、売り手はサイズ制約 \(|S_t| \le K \le N\) を満たす品揃え \(S_t \subseteq [N]\) と各商品の価格 \(p_t = \{p_{i,t}\}_{i \in S_t}\)（\(p_{i,t} \ge 0\)）を同時に選んで提示する。各商品 \(i \in [N]\) は各期に既知の特徴量 \(x_{i,t}, w_{i,t} \in \mathbb{R}^d\)（それぞれ評価額用と価格感度用、任意の系列を許容）をもち、未知の潜在パラメータ \(\theta_v, \theta_\alpha \in \mathbb{R}^d\) により、買い手の潜在評価額 \(v_{i,t} := x_{i,t}^\top \theta_v \ge 0\) と価格感度 \(\alpha_{i,t} := w_{i,t}^\top \theta_\alpha \ge 0\) が定まる。</p>
+    <p>論文は従来の価格感度つき MNL モデルに閾値型の活性化関数 \(\mathbf{1}(p_{i,t} \le v_{i,t})\) を組み込んだ<span class="B">打ち切り多項ロジット（censored multinomial logit, C-MNL）選択モデル</span>を定義した（Definition 1、式 (1)）。パラメータを \(\theta^* := [\theta_v; \theta_\alpha] \in \mathbb{R}^{2d}\)、価格込み特徴量を \(z_{i,t}(p) := [x_{i,t}; -p w_{i,t}] \in \mathbb{R}^{2d}\) とまとめると、商品 \(i \in S_t\) が購入される確率と期待収益は次のように表される。</p>
+    <div class="eq">
+      \[
+        \begin{aligned}
+        \mathbb{P}_t(i \mid S_t, p_t)
+        &:= \frac{\exp(v_{i,t} - \alpha_{i,t} p_{i,t})\,\mathbf{1}(p_{i,t} \le v_{i,t})}{1 + \sum_{j \in S_t} \exp(v_{j,t} - \alpha_{j,t} p_{j,t})\,\mathbf{1}(p_{j,t} \le v_{j,t})} \\[6pt]
+        &= \frac{\exp(z_{i,t}(p_{i,t})^\top \theta^*)\,\mathbf{1}(p_{i,t} \le x_{i,t}^\top \theta_v)}{1 + \sum_{j \in S_t} \exp(z_{j,t}(p_{j,t})^\top \theta^*)\,\mathbf{1}(p_{j,t} \le x_{j,t}^\top \theta_v)}
+        \end{aligned}
+      \]
+    </div>
+    <p>分母の \(1\) は何も買わない外部選択肢 \(i_0\) に対応する。売り手の期待収益は \(R_t(S_t, p_t) = \sum_{i \in S_t} p_{i,t} \mathbb{P}_t(i \mid S_t, p_t)\) であり、真のパラメータ \(\theta^*\) を知るオラクル \((S_t^*, p_t^*) \in \arg\max_{|S| \le K,\, p \in \mathbb{R}_{\ge 0}^N} R_t(S, p)\) との期待収益差の和 \(R^\pi(T) = \sum_{t=1}^T \mathbb{E}[R_t(S_t^*, p_t^*) - R_t(S_t, p_t)]\) を最小化することが目的である。売り手が観測できるのは実際に選ばれた高々 1 つの商品 \(i_t\)（または \(i_0\)）を表す \(y_{i,t} \in \{0, 1\}\) のみであり、指示関数 \(\mathbf{1}(p_{i,t} \le v_{i,t})\) が \(0\) になった商品は知らされない。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 880 285" role="img" aria-label="C-MNLモデルにおける1期の購買プロセスの模式図。売り手が6商品から品揃えS_t={2,4,5}と価格を提示し、買い手が評価額を上回る商品5を非観測に除外し、残った商品2と4および非購買から選好に応じて商品2を購入する流れを示す。">
+        <!-- Step 1 -->
+        <rect x="14" y="16" width="268" height="234" rx="12" fill="#F8FAFC" stroke="#D9DEE6" stroke-width="1.4"/>
+        <text x="30" y="42" font-size="14" font-weight="700" fill="#16202E">1. 品揃えと価格の提示</text>
+        <text x="30" y="61" font-size="12" fill="#5B6676">売り手が |Sₜ| ≤ K と価格 pᵢ,ₜ を決定</text>
+
+        <rect x="34" y="80" width="96" height="36" rx="7" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.4"/>
+        <text x="82" y="103" font-size="13" font-weight="700" fill="#1D4ED8" text-anchor="middle">商品 2</text>
+        <text x="144" y="103" font-size="13" fill="#16202E">価格 p₂,ₜ</text>
+
+        <rect x="34" y="128" width="96" height="36" rx="7" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.4"/>
+        <text x="82" y="151" font-size="13" font-weight="700" fill="#1D4ED8" text-anchor="middle">商品 4</text>
+        <text x="144" y="151" font-size="13" fill="#16202E">価格 p₄,ₜ</text>
+
+        <rect x="34" y="176" width="96" height="36" rx="7" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.4"/>
+        <text x="82" y="199" font-size="13" font-weight="700" fill="#1D4ED8" text-anchor="middle">商品 5</text>
+        <text x="144" y="199" font-size="13" fill="#16202E">価格 p₅,ₜ</text>
+
+        <text x="34" y="236" font-size="12" fill="#5B6676">全 N 商品から Sₜ = {2, 4, 5} を選択</text>
+
+        <!-- Arrow 1->2 -->
+        <line x1="284" y1="133" x2="300" y2="133" stroke="#5B6676" stroke-width="2"/>
+        <polygon points="298,128 306,133 298,138" fill="#5B6676"/>
+
+        <!-- Step 2 -->
+        <rect x="308" y="16" width="272" height="234" rx="12" fill="#FCEBDF" fill-opacity="0.35" stroke="#C2410C" stroke-width="1.4"/>
+        <text x="324" y="42" font-size="14" font-weight="700" fill="#C2410C">2. 価格閾値による打ち切り</text>
+        <text x="324" y="61" font-size="12" fill="#5B6676">買い手が pᵢ,ₜ &gt; vᵢ,ₜ の商品を除外</text>
+
+        <rect x="328" y="80" width="96" height="36" rx="7" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="1.4"/>
+        <text x="376" y="103" font-size="13" font-weight="700" fill="#1D4ED8" text-anchor="middle">商品 2</text>
+        <text x="436" y="103" font-size="12.5" fill="#1D4ED8" font-weight="600">p₂,ₜ ≤ v₂,ₜ（残存）</text>
+
+        <rect x="328" y="128" width="96" height="36" rx="7" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="1.4"/>
+        <text x="376" y="151" font-size="13" font-weight="700" fill="#1D4ED8" text-anchor="middle">商品 4</text>
+        <text x="436" y="151" font-size="12.5" fill="#1D4ED8" font-weight="600">p₄,ₜ ≤ v₄,ₜ（残存）</text>
+
+        <rect x="328" y="176" width="96" height="36" rx="7" fill="#C2410C"/>
+        <text x="376" y="199" font-size="13" font-weight="700" fill="#FFFFFF" text-anchor="middle">商品 5</text>
+        <line x1="342" y1="194" x2="410" y2="194" stroke="#FFFFFF" stroke-width="2"/>
+        <text x="436" y="199" font-size="12.5" fill="#C2410C" font-weight="700">p₅,ₜ &gt; v₅,ₜ（除外）</text>
+
+        <text x="324" y="236" font-size="12" font-weight="600" fill="#C2410C">売り手には除外の事実が観測できない</text>
+
+        <!-- Arrow 2->3 -->
+        <line x1="582" y1="133" x2="598" y2="133" stroke="#5B6676" stroke-width="2"/>
+        <polygon points="596,128 604,133 596,138" fill="#5B6676"/>
+
+        <!-- Step 3 -->
+        <rect x="606" y="16" width="260" height="234" rx="12" fill="#E7EEFC" fill-opacity="0.45" stroke="#1D4ED8" stroke-width="1.4"/>
+        <text x="622" y="42" font-size="14" font-weight="700" fill="#1D4ED8">3. 残余集合から 1 つ選択</text>
+        <text x="622" y="61" font-size="12" fill="#5B6676">選好効用 vᵢ,ₜ − αᵢ,ₜ pᵢ,ₜ の MNL 確率</text>
+
+        <rect x="626" y="80" width="96" height="36" rx="7" fill="#1D4ED8"/>
+        <text x="674" y="103" font-size="13" font-weight="700" fill="#FFFFFF" text-anchor="middle">商品 2（購入）</text>
+        <text x="734" y="103" font-size="12.5" fill="#1D4ED8" font-weight="700">y₂,ₜ = 1</text>
+
+        <rect x="626" y="128" width="96" height="36" rx="7" fill="#FFFFFF" stroke="#D9DEE6" stroke-width="1.4"/>
+        <text x="674" y="151" font-size="13" fill="#5B6676" text-anchor="middle">商品 4</text>
+        <text x="734" y="151" font-size="12.5" fill="#5B6676">y₄,ₜ = 0</text>
+
+        <rect x="626" y="176" width="96" height="36" rx="7" fill="#F2F4F7" stroke="#D9DEE6" stroke-width="1.4" stroke-dasharray="4 3"/>
+        <text x="674" y="199" font-size="12.5" fill="#5B6676" text-anchor="middle">非購買 i₀</text>
+        <text x="734" y="199" font-size="12.5" fill="#5B6676">（商品 5 も 0）</text>
+
+        <text x="622" y="236" font-size="12" fill="#16202E">観測は購入結果 yₜ のみ</text>
+
+        <text x="866" y="274" font-size="12" fill="#5B6676" text-anchor="end">模式図（論文 3 節・Figure 1 の購買過程を整理）</text>
+      </svg>
+      <figcaption>図1　C-MNL モデルにおける 1 期の購買過程（模式図）。商品 4 も商品 5 も購入されなかった場合、売り手はどちらも \(y_{i,t} = 0\) としか観測できず、商品 5 が価格打ち切りで候補から外れていたことを区別できない。</figcaption>
+    </figure>
+  </section>
+
+  <section id="ucb">
+    <div class="kicker">提案手法 1：UCBA-LCBP</div>
+    <h2>評価額の信頼下限で価格を付けて打ち切りを防ぎ、信頼上限で品揃えを選ぶ UCBA-LCBP が \(\widetilde{O}(d^{3/2}\sqrt{T/\kappa})\) を達成する</h2>
+    <p>打ち切りが起きると選択フィードバックが標準 MNL から外れ、パラメータ推定が成り立たなくなる。論文の核心は<span class="B">価格に悲観的な信頼下限（LCB）を使い、品揃え選択に楽観的な信頼上限（UCB）を使う</span>非対称な設計にある（4.1 節、Algorithm 1）。まず活性化関数を除いた標準 MNL 確率 \(P_{t,\theta}(i \mid S, p) := \frac{\exp(z_{i,t}(p_i)^\top \theta)}{1 + \sum_{j \in S}\exp(z_{j,t}(p_j)^\top \theta)}\) の負の対数尤度 \(f_t(\theta)\) に対し、勾配 \(g_t(\theta)\) とヘッセ行列型のグラム行列 \(G_t(\theta), G_{v,t}(\theta)\) を用いたオンライン鏡像降下（OMD、Zhang &amp; Sugiyama, 2024; Lee &amp; Oh, 2024）で推定量 \(\widehat{\theta}_t \in \Theta\) を各期 \(O(1)\) の計算量で更新する（\(\eta = \frac{1}{2}\log(K+1) + 3\)、\(\lambda = \max\{84d\eta, 192\sqrt{2}\eta\}\)）。</p>
+    <p>価格を決める際は推定量の前半 \(d\) 次元 \(\widehat{\theta}_{v,t} := \widehat{\theta}_t^{1:d}\) を毎期そのまま使う代わりに、グラム行列の累積和 \(H_t = \lambda I_{2d} + \sum_{s=1}^{t-1} G_s(\widehat{\theta}_s)\) が行列式条件 \(\det(H_t) &gt; C \det(H_{t_\tau})\)（\(C &gt; 1\)）を満たしたときだけ更新する周期更新推定量 \(\widehat{\theta}_{v,(\tau)}\) を用いる。各商品 \(i\) の評価額の LCB \(\underline{v}_{i,t}\) を計算し、その非負部分を価格に設定する。</p>
+    <div class="eq">
+      \[
+        \underline{v}_{i,t} := x_{i,t}^\top \widehat{\theta}_{v,(\tau)} - \sqrt{C}\beta_\tau \|x_{i,t}\|_{H_{v,t}^{-1}},
+        \qquad
+        p_{i,t} := \underline{v}_{i,t}^+ = \max\{\underline{v}_{i,t}, 0\}
+      \]
+    </div>
+    <p>ここで \(\beta_\tau = C_1 \sqrt{d\tau}\log(T)\log(K)\) であり、行列式条件により更新回数 \(\tau_T\) は \(O(d\log(TK))\) 回に抑えられる（Lemma 8）。高確率事象 \(E_t = \{\|\widehat{\theta}_s - \theta^*\|_{H_s} \le \beta_{\tau_s},\ \forall s \le t\}\)（\(\mathbb{P}(E_T) \ge 1 - 2/T\)）のもとでは全商品で \(p_{i,t} = \underline{v}_{i,t}^+ \le v_{i,t}\) が成り立つため、<span class="B">すべての提示商品で活性化関数 \(\mathbf{1}(p_{i,t} \le v_{i,t}) = 1\) が保証され、打ち切りを避けながら標準 MNL として \(\theta^*\) を学習できる</span>。また先行研究のように毎期価格の最適化問題を解く必要がない点も計算上の利点である。</p>
+    <p>一方、LCB 価格設定は最適価格 \(p_{i,t}^*\) との差を生むため、品揃え選択では評価額の UCB \(\overline{v}_{i,t} := x_{i,t}^\top \widehat{\theta}_{v,t} + \beta_\tau \|x_{i,t}\|_{H_{v,t}^{-1}}\) に加え、\(\widehat{\theta}_t\) の推定誤差と \(z_{i,t}(p_{i,t})\) 内の価格誤差の両方を補う探索強化型の効用 UCB を構成し、楽観的な期待収益を最大化する品揃え \(S_t\)（線形計画で計算可能、Davis et al., 2013）を選ぶ。</p>
+    <div class="eq">
+      \[
+        \begin{aligned}
+        \overline{u}_{i,t} &:= z_{i,t}(p_{i,t})^\top \widehat{\theta}_t + \beta_\tau \|z_{i,t}(p_{i,t})\|_{H_t^{-1}} + 2\sqrt{C}\beta_\tau \|x_{i,t}\|_{H_{v,t}^{-1}}, \\[6pt]
+        S_t &\in \operatorname*{arg\,max}_{S \subseteq [N] : |S| \le K} \sum_{i \in S} \frac{\overline{v}_{i,t}\exp(\overline{u}_{i,t})}{1 + \sum_{j \in S}\exp(\overline{u}_{j,t})}
+        \end{aligned}
+      \]
+    </div>
+    <p>正則性条件（Assumption 1：\(\|\theta_v\|_2, \|\theta_\alpha\|_2, \|x_{i,t}\|_2, \|w_{i,t}\|_2 \le 1\)）と MNL の非線形性を表す最小確率積 \(\kappa := \inf_{t, \theta \in \Theta, i \in S, p \in [0, 1]^N} P_{t,\theta}(i \mid S, p) P_{t,\theta}(i_0 \mid S, p)\)（最悪時 \(1/\kappa = O(K^2)\)）のもとで、Algorithm 1（UCBA-LCBP）は次の regret 上界を満たす（Theorem 1）。</p>
+    <div class="eq">
+      \[
+        R^\pi(T) = \widetilde{O}\!\left(d^{3/2}\sqrt{T/\kappa} + \frac{d^3}{\kappa}\right)
+      \]
+    </div>
+    <p>先行の MNL 動的価格研究（Goyal &amp; Perivier, 2021; Erginbas et al., 2023）は主要項に \(1/\kappa\) を含むため最悪時 \(\widetilde{O}(K^2\sqrt{T})\) となり、さらに価格感度の正の下界 \(x_{i,t}^\top \theta_\alpha \ge L &gt; 0\) を仮定して \(1/L^n\)（\(n \ge 1\)）への依存を含んでいた。本手法は主要項の依存を \(\sqrt{1/\kappa}\)（最悪時 \(\widetilde{O}(K\sqrt{T})\)）に抑え、\(L\) への依存も取り除いている（4.2 節）。なお次元 \(d\) に対する \(d^{3/2}\) 依存は活性化関数の導入に伴う解析の複雑さに起因しており、この次元依存をさらに改善できるかは未解決問題としている。</p>
+
+    <div class="lab" id="lab" aria-label="LCB価格設定による打ち切り回避と期待収益のインタラクティブ模式図">
+      <div class="ctrl">
+        <label>
+          <span class="row"><span>信頼半径 \(r = \sqrt{C}\beta_\tau\|x\|_{H_{v,t}^{-1}}\)</span><output id="o-rad">0.28</output></span>
+          <input type="range" id="s-rad" min="0.02" max="0.65" step="0.01" value="0.28">
+          <span class="hint">学習初期ほど大きく、観測が増えるほど \(0\) に近づく。</span>
+        </label>
+        <label>
+          <span class="row"><span>評価額の推定誤差 \(\hat{v} - v\)</span><output id="o-bias">+0.10</output></span>
+          <input type="range" id="s-bias" min="-0.30" max="0.30" step="0.01" value="0.10">
+          <span class="hint">事象 \(E_t\) のもとでは \(|\hat{v} - v| \le r\) に収まる。正にずれると点推定価格が真の評価額を超える。</span>
+        </label>
+        <label>
+          <span class="row"><span>価格感度 \(\alpha = w^\top \theta_\alpha\)</span><output id="o-alpha">0.40</output></span>
+          <input type="range" id="s-alpha" min="0.00" max="1.00" step="0.05" value="0.40">
+          <span class="hint">効用 \(v - \alpha p\) における価格への敏感さ（Assumption 1 より \([0, 1]\)）。</span>
+        </label>
+      </div>
+      <div class="lab-right">
+        <div class="lab-cards">
+          <div class="lcard bad" id="c-naive">
+            <span class="lt">点推定価格 \(p = \hat{v}^+\)（打ち切り未配慮）</span>
+            <span class="lv" id="v-naive">p = 0.85 → 打ち切り</span>
+            <span class="ls" id="s-naive">p &gt; v = 0.75 のため購買確率 0・期待収益 0。除外も非観測。</span>
+          </div>
+          <div class="lcard ok" id="c-lcb">
+            <span class="lt">LCB 価格 \(p = (\hat{v} - r)^+\)（提案手法）</span>
+            <span class="lv" id="v-lcb">p = 0.57 → 活性化</span>
+            <span class="ls" id="s-lcb">p ≤ v を保ち標準 MNL として学習可能。r → 0 で評価額へ収束。</span>
+          </div>
+        </div>
+        <svg class="lab-plot" id="lab-svg" viewBox="0 0 600 220" role="img" aria-label="C-MNLの期待収益曲線と、点推定価格およびLCB価格の位置を示す模式図"></svg>
+      </div>
+      <p class="note">インタラクティブ模式図（論文 Definition 1 の式 (1) および Algorithm 1 の価格規則にもとづく単一商品例、真の評価額 \(v = 0.75\) 固定）。曲線は期待収益 \(R(p) = \frac{p \exp(v - \alpha p)}{1 + \exp(v - \alpha p)}\mathbf{1}(p \le v)\) を表し、\(p = v\) を境に不連続に \(0\) へ落ちる。\(|\hat{v} - v| \le r\) の範囲では LCB 価格（青）が常に \(v\) 以下にとどまり打ち切りを防ぐ。</p>
+    </div>
+  </section>
+
+  <section id="ts-ext">
+    <div class="kicker">提案手法 2 と拡張：TSA-LCBP・閾値雑音</div>
+    <h2>トンプソンサンプリング版の TSA-LCBP と価格閾値に雑音がある場合の拡張 UCBA-ELCBP を示した</h2>
+    <p>論文は続いて、LCB 価格設定と OMD 推定を維持したまま、品揃え選択をトンプソンサンプリング（TS）に置き換えた <span class="B">TSA-LCBP</span>（4.3 節〜4.4 節、Algorithm 2）を提案した。各期 \(t\) に、評価額用パラメータ \(\tilde{\theta}_{v,t}^{(m)} \sim \mathcal{N}(\widehat{\theta}_{v,t}, \beta_\tau^2 H_{v,t}^{-1})\) と結合パラメータ \(\tilde{\theta}_t^{(m)} \sim \mathcal{N}(\widehat{\theta}_t, 2\beta_\tau^2 H_t^{-1})\) をそれぞれ \(M = \lceil 1 - \frac{\log(2N)}{\log(1 - 1/(4\sqrt{e\pi}))} \rceil\) 個ずつ独立に標本抽出し、\(M\) 個の最大値から楽観的な評価額指標 \(\tilde{v}_{i,t}\) と価格誤差の補正項 \(\tilde{\eta}_{i,t} = \tilde{v}_{i,t} - x_{i,t}^\top \widehat{\theta}_{v,t}\) を加えた効用指標 \(\tilde{u}_{i,t}\) を構成して品揃え \(S_t\) を選ぶ。</p>
+    <div class="eq">
+      \[
+        \begin{aligned}
+        \tilde{v}_{i,t} &:= \max_{m \in [M]} x_{i,t}^\top \tilde{\theta}_{v,t}^{(m)},
+        \qquad
+        \tilde{u}_{i,t} := \max_{m \in [M]} z_{i,t}(p_{i,t})^\top \tilde{\theta}_t^{(m)} + 8C\tilde{\eta}_{i,t}, \\[6pt]
+        R^\pi(T) &= \widetilde{O}\!\left(d^2\sqrt{T/\kappa} + \frac{d^4}{\kappa}\right)
+        \end{aligned}
+      \]
+    </div>
+    <p>Theorem 2 の上界は UCBA-LCBP より \(\sqrt{d}\) だけ大きいが、線形バンディットや標準 MNL バンディットの TS 解析（Agrawal &amp; Goyal, 2013; Abeille &amp; Lazaric, 2017; Oh &amp; Iyengar, 2019）でも同様の \(\sqrt{d}\) の差が現れることが知られている。従来の MNL バンディット向け TS（Oh &amp; Iyengar, 2019）が \(\widetilde{O}((1/\kappa)\sqrt{T})\) の regret と各期 \(O(t)\) の重い推定計算を要していたのに対し、TSA-LCBP は OMD 更新によって \(\sqrt{1/\kappa}\) 依存と各期 \(O(1)\) の推定コストを両立した（4.4 節）。</p>
+    <p>さらに 6 節および付録 A.4 では買い手の価格閾値に平均 0・範囲 \([-c, c]\)（\(0 &lt; c \le 1\)）のランダム雑音 \(\zeta_{i,t}\) が加わり、活性化関数が \(\mathbf{1}(p_{i,t} \le (x_{i,t}^\top \theta_v + \zeta_{i,t})^+)\) となる拡張を検討している。価格をさらに \(c\) だけ下げた <span class="B">UCBA-ELCBP</span>（Algorithm 3、\(p_{i,t} = (\underline{v}_{i,t} - c)^+\)）は、高確率事象のもとで \(p_{i,t} \le v_{i,t} + \zeta_{i,t}\) を保ち、regret 上界 \(\widetilde{O}(d^{3/2}\sqrt{T/\kappa} + cT)\)（付録 A.4 の証明では \(+ d^3/\kappa\) 項も明記、Theorem 3）を達成する。したがって雑音幅が \(c = O(1/\sqrt{T})\) であれば、雑音がない場合と同じ \(\widetilde{O}(d^{3/2}\sqrt{T/\kappa})\) のオーダーが保たれる。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 880 250" role="img" aria-label="提案アルゴリズムUCBA-LCBP、TSA-LCBP、UCBA-ELCBPの1期の計算フローを示す模式図。OMDによるO(1)推定、行列式条件による周期更新、LCB価格設定、UCBまたはTSによる品揃え選択、非打ち切りMNLフィードバックの循環を表す。">
+        <!-- Box 1: OMD -->
+        <rect x="14" y="24" width="182" height="176" rx="11" fill="#F8FAFC" stroke="#D9DEE6" stroke-width="1.5"/>
+        <text x="105" y="50" font-size="13.5" font-weight="700" fill="#16202E" text-anchor="middle">1. OMD 推定</text>
+        <text x="105" y="72" font-size="12" fill="#1D4ED8" font-weight="700" text-anchor="middle">各期 O(1) コスト</text>
+        <text x="26" y="100" font-size="11.5" fill="#16202E">・負の対数尤度勾配 gₜ₋₁</text>
+        <text x="26" y="122" font-size="11.5" fill="#16202E">・グラム行列 Hₜ, H_{v,t}</text>
+        <text x="26" y="144" font-size="11.5" fill="#16202E">・Θ 上で θ̂ₜ を更新</text>
+        <text x="26" y="176" font-size="11.5" fill="#5B6676">（全 3 手法で共通）</text>
+
+        <line x1="196" y1="112" x2="214" y2="112" stroke="#5B6676" stroke-width="2"/>
+        <polygon points="212,107 220,112 212,117" fill="#5B6676"/>
+
+        <!-- Box 2: Determinant trigger -->
+        <rect x="222" y="24" width="184" height="176" rx="11" fill="#E7EEFC" fill-opacity="0.45" stroke="#1D4ED8" stroke-width="1.5"/>
+        <text x="314" y="50" font-size="13.5" font-weight="700" fill="#1D4ED8" text-anchor="middle">2. 周期更新と LCB 価格</text>
+        <text x="314" y="72" font-size="11.5" fill="#16202E" text-anchor="middle">det(Hₜ) &gt; C det(H_{t_τ}) で更新</text>
+        <text x="234" y="100" font-size="11.5" fill="#16202E">・更新回数 τ_T = O(d log TK)</text>
+        <text x="234" y="124" font-size="12" font-weight="700" fill="#1D4ED8">・pᵢ,ₜ = v̲ᵢ,ₜ⁺</text>
+        <text x="234" y="146" font-size="11.5" fill="#5B6676">（雑音時は (v̲ᵢ,ₜ − c)⁺）</text>
+        <text x="234" y="176" font-size="11.5" font-weight="600" fill="#1D4ED8">打ち切り回避・最適化不要</text>
+
+        <line x1="406" y1="112" x2="424" y2="112" stroke="#5B6676" stroke-width="2"/>
+        <polygon points="422,107 430,112 422,117" fill="#5B6676"/>
+
+        <!-- Box 3: Assortment selection -->
+        <rect x="432" y="24" width="218" height="176" rx="11" fill="#E7EEFC" fill-opacity="0.7" stroke="#1D4ED8" stroke-width="1.5"/>
+        <text x="541" y="50" font-size="13.5" font-weight="700" fill="#1D4ED8" text-anchor="middle">3. 楽観的な品揃え選択</text>
+        <text x="444" y="78" font-size="12" font-weight="700" fill="#16202E">UCB 版（Algorithm 1 / 3）</text>
+        <text x="444" y="98" font-size="11.5" fill="#16202E">v̄ᵢ,ₜ と探索強化効用 ūᵢ,ₜ で最大化</text>
+        <line x1="444" y1="112" x2="638" y2="112" stroke="#D9DEE6" stroke-width="1.2"/>
+        <text x="444" y="134" font-size="12" font-weight="700" fill="#16202E">TS 版（Algorithm 2）</text>
+        <text x="444" y="154" font-size="11.5" fill="#16202E">M 個の正規標本から最大値 ṽᵢ,ₜ, ũᵢ,ₜ</text>
+        <text x="444" y="178" font-size="11.5" fill="#5B6676">→ |Sₜ| ≤ K の品揃えを LP で算出</text>
+
+        <line x1="650" y1="112" x2="668" y2="112" stroke="#5B6676" stroke-width="2"/>
+        <polygon points="666,107 674,112 666,117" fill="#5B6676"/>
+
+        <!-- Box 4: Feedback -->
+        <rect x="676" y="24" width="190" height="176" rx="11" fill="#F8FAFC" stroke="#16202E" stroke-width="1.5"/>
+        <text x="771" y="50" font-size="13.5" font-weight="700" fill="#16202E" text-anchor="middle">4. 選好フィードバック</text>
+        <text x="688" y="82" font-size="11.5" fill="#16202E">Sₜ と pₜ を買い手へ提示</text>
+        <text x="688" y="106" font-size="11.5" fill="#1D4ED8" font-weight="700">事象 Eₜ 下で全品 pᵢ,ₜ ≤ vᵢ,ₜ</text>
+        <text x="688" y="130" font-size="11.5" fill="#16202E">⇒ 選択確率が標準 MNL に一致</text>
+        <text x="688" y="156" font-size="11.5" fill="#16202E">観測 yᵢ,ₜ ∈ {0, 1} を次期へ</text>
+
+        <text x="866" y="236" font-size="12" fill="#5B6676" text-anchor="end">模式図（論文 Algorithms 1〜3・4 節・付録 A.4 の流れを整理）</text>
+      </svg>
+      <figcaption>図2　提案手法 UCBA-LCBP・TSA-LCBP・UCBA-ELCBP の 1 期の流れ（模式図）。価格側を LCB で安全に抑えて打ち切りを防ぎ、品揃え側を UCB または TS で楽観的に選ぶ役割分担が共通している。</figcaption>
+    </figure>
+  </section>
+
+  <section id="experiments">
+    <div class="kicker">数値実験</div>
+    <h2>合成データ実験で既存の MNL 動的価格手法や ETC が機能しない中、提案 2 手法は劣線形の regret を示した</h2>
+    <p>論文 5 節は商品数 \(N\) を変えた合成データ実験で提案手法の有効性を検証している（実装コードは GitHub で公開）。未知パラメータ \(\theta_v, \theta_\alpha\) および特徴量ベクトル \(x_{i,t}, w_{i,t}\) の各要素を一様分布 \((0, 1)\) から生成して正規化し、品揃えの上限サイズを \(K = 5\)、特徴量次元を \(d = 4\) に設定した。論文の Figure 2 では商品数 \(N = 10, 15, 20\) の 3 設定で時点 \(t = 5 \times 10^4\) までの累積 regret をプロットしている。</p>
+    <p>C-MNL モデルに直接適用できる既存手法がないため、比較対象には閾値なしの MNL 動的価格手法である <span class="A">DASP-MNL</span>（Erginbas et al., 2023）と <span class="A">ONM</span>（Goyal &amp; Perivier, 2021；品揃え固定の手法であるため Erginbas et al. の品揃え最適化を組み合わせて調整）、および最初の \(T^{2/3}\) 期を探索し残りを活用する <span class="A">ETC</span>（Explore-then-commit、Lattimore &amp; Szepesvári, 2020）を用いた。</p>
+    <p>論文 5 節および論文の Figure 2 の報告によれば、\(N = 10, 15, 20\) のいずれでも比較手法 3 種（ONM・DASP-MNL・ETC）は打ち切り構造のもとで適切に機能せず regret が大きく増え続ける一方、提案手法の <span class="B">UCBA-LCBP と TSA-LCBP</span> はいずれも比較手法を上回り、劣線形の regret を達成した。なお論文本文には各手法の期末 regret の具体的な数値表は記載されていない。</p>
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead>
+          <tr><th>手法</th><th>価格戦略</th><th>品揃え選択</th><th>合成実験での傾向（論文 5 節・Figure 2）</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="A">ONM（Goyal &amp; Perivier, 2021 改変）</td>
+            <td>MNL 収益最大化（閾値未考慮）</td>
+            <td>Erginbas et al.（2023）の最適化を援用</td>
+            <td class="A">C-MNL 環境で機能せず regret が急増</td>
+          </tr>
+          <tr>
+            <td class="A">DASP-MNL（Erginbas et al., 2023）</td>
+            <td>MNL 収益最大化（閾値未考慮）</td>
+            <td>UCB 型品揃え最適化</td>
+            <td class="A">C-MNL 環境で機能せず regret が急増</td>
+          </tr>
+          <tr>
+            <td class="A">ETC（Lattimore &amp; Szepesvári, 2020）</td>
+            <td>先頭 \(T^{2/3}\) 期探索＋以降活用</td>
+            <td>探索後に推定値で決定</td>
+            <td class="A">C-MNL 環境で機能せず regret が急増</td>
+          </tr>
+          <tr>
+            <td class="B">UCBA-LCBP（Algorithm 1）</td>
+            <td>評価額の LCB 価格 \(p_{i,t} = \underline{v}_{i,t}^+\)</td>
+            <td>探索強化 UCB による品揃え選択</td>
+            <td class="B">\(N = 10, 15, 20\) すべてで劣線形の regret</td>
+          </tr>
+          <tr>
+            <td class="B">TSA-LCBP（Algorithm 2）</td>
+            <td>評価額の LCB 価格 \(p_{i,t} = \underline{v}_{i,t}^+\)</td>
+            <td>\(M\) 標本トンプソンサンプリング</td>
+            <td class="B">\(N = 10, 15, 20\) すべてで劣線形の regret</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表2　合成データ実験（\(d = 4, K = 5, N \in \{10, 15, 20\}, t \le 5 \times 10^4\)）の比較手法と結果の要約（論文 5 節・Figure 2 にもとづく。具体的な数値は論文本文に表形式での記載がないため定性的な傾向のみを記した）。</p>
+  </section>
+
+  <section id="summary">
+    <div class="kicker">まとめと位置づけ</div>
+    <h2>非観測な価格打ち切りを含む多商品選択モデルに LCB 価格設定を導入し、品揃えと価格の同時学習のアルゴリズムと理論保証を示した</h2>
+    <ul class="def">
+      <li><strong>系統</strong>：動的価格・バンディットの中で、複数商品の品揃え選択と価格設定を同時に学習するモデル。買い手の価格閾値による除外を組み込んだ C-MNL モデルに対し、LCB 価格設定と UCB / TS 品揃え選択、さらに OMD による \(O(1)\) 推定を組み合わせた。</li>
+      <li><strong>主な前提と限界</strong>：評価額 \(v_{i,t} = x_{i,t}^\top \theta_v \ge 0\) と価格感度 \(\alpha_{i,t} = w_{i,t}^\top \theta_\alpha \ge 0\) の線形構造、およびノルム有界性（Assumption 1）を仮定する。基本設定では買い手の価格閾値は決定論的であり、雑音あり拡張（Algorithm 3）でも雑音幅 \(c\) が既知で、無雑音時と同じオーダーを保つには \(c = O(1/\sqrt{T})\) が要る。また regret の次元依存 \(d^{3/2}\) を改善できるかは未解決問題であり、実験は合成データのみで実データ検証は行われていない。</li>
+      <li><strong>論文内の表記上の補足</strong>：Algorithm 1・3 の擬似コードでは品揃えサイズ上限が \(|S| \le L\) と書かれているが、本文（3 節・4.1 節）および Algorithm 2 に沿って本ページでは \(K\) で統一した。また Algorithm 2 の本文説明（4.3 節）では効用補正係数を \(16\tilde{\eta}_{i,t}\)（\(C = 2\) 相当）と記載しているが、Algorithm 2 擬似コードと付録 A.3 の証明の \(8C\tilde{\eta}_{i,t}\) に合わせている。</li>
+    </ul>
+    <p>（解説者の注）文献リストの中では単一商品の評価額閾値による二値購買フィードバックを扱った Javanmard &amp; Nazerzadeh（2019）や Cohen et al.（2020）（系統「特徴量つき動的価格」）と、複数商品の動的価格を扱った Ferreira et al.（2018）（系統「収益管理・在庫」）の双方を論文 1〜2 節で先行研究に挙げつつ、複数商品の品揃え選択と価格閾値による非観測打ち切りを同時に扱う点で既存研究と異なる設定を定式化している。</p>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@inproceedings{kim2025dynamic,
+  title     = {Dynamic Assortment Selection and Pricing with Censored Preference Feedback},
+  author    = {Kim, Jung-hun and Oh, Min-hwan},
+  booktitle = {The Thirteenth International Conference on Learning Representations},
+  year      = {2025},
+  url       = {https://openreview.net/forum?id=DOXnqYLCcd}
+}</pre>
+    </div>
+    <p class="src">本文の要約と数式は arXiv:2504.02324v1（2025 年 4 月 3 日公開、「Published as a conference paper at ICLR 2025」と記載）の LaTeX 原稿・PDF、および OpenReview の ICLR 2025 掲載ページ（DOXnqYLCcd）にもとづく。参照した arXiv 配布版のライセンスが非排他的配布ライセンスであるため論文中の図は転載せず、解説者による模式図と論文本文・定理の記載内容のみで構成した。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、論文を読んでまとめた非公式の解説です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+
+// ---------- interactive C-MNL LCB pricing lab ----------
+(function () {
+  var sRad = document.getElementById('s-rad');
+  var sBias = document.getElementById('s-bias');
+  var sAlpha = document.getElementById('s-alpha');
+  if (!sRad) return;
+
+  var oRad = document.getElementById('o-rad');
+  var oBias = document.getElementById('o-bias');
+  var oAlpha = document.getElementById('o-alpha');
+  var cNaive = document.getElementById('c-naive');
+  var vNaive = document.getElementById('v-naive');
+  var sNaive = document.getElementById('s-naive');
+  var cLcb = document.getElementById('c-lcb');
+  var vLcb = document.getElementById('v-lcb');
+  var sLcb = document.getElementById('s-lcb');
+  var svg = document.getElementById('lab-svg');
+  var NS = 'http://www.w3.org/2000/svg';
+  var V_TRUE = 0.75;
+
+  function el(tag, attrs, parent) {
+    var e = document.createElementNS(NS, tag);
+    for (var k in attrs) e.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(e);
+    return e;
+  }
+
+  function prob(p, alpha) {
+    if (p > V_TRUE + 1e-9) return 0;
+    var e = Math.exp(V_TRUE - alpha * p);
+    return e / (1 + e);
+  }
+
+  function rev(p, alpha) {
+    return p * prob(p, alpha);
+  }
+
+  function update() {
+    var r = parseFloat(sRad.value);
+    var bias = parseFloat(sBias.value);
+    var alpha = parseFloat(sAlpha.value);
+
+    // Keep bias within [-r, r] conceptually? Show clearly if outside E_t
+    oRad.textContent = r.toFixed(2);
+    oBias.textContent = (bias >= 0 ? '+' : '') + bias.toFixed(2);
+    oAlpha.textContent = alpha.toFixed(2);
+
+    var vHat = Math.max(0, Math.min(1.15, V_TRUE + bias));
+    var pNaive = Math.max(0, vHat);
+    var pLcb = Math.max(0, vHat - r);
+
+    var naiveCensored = pNaive > V_TRUE + 1e-9;
+    var lcbCensored = pLcb > V_TRUE + 1e-9;
+
+    var rNaive = rev(pNaive, alpha);
+    var rLcb = rev(pLcb, alpha);
+    var rOpt = rev(V_TRUE, alpha);
+
+    cNaive.className = 'lcard ' + (naiveCensored ? 'bad' : '');
+    vNaive.textContent = 'p = ' + pNaive.toFixed(2) + (naiveCensored ? ' → 打ち切り' : ' → 収益 ' + rNaive.toFixed(3));
+    sNaive.textContent = naiveCensored
+      ? 'p > v (' + V_TRUE.toFixed(2) + ') のため購買確率と期待収益は 0 になり、除外された事実も観測できない。'
+      : 'この設定では p ≤ v だが、推定誤差が正に振れると直ちに打ち切りが起きる。';
+
+    cLcb.className = 'lcard ' + (lcbCensored ? 'bad' : 'ok');
+    vLcb.textContent = 'p = ' + pLcb.toFixed(2) + (lcbCensored ? ' → 事象 Eₜ 外' : ' → 収益 ' + rLcb.toFixed(3));
+    sLcb.textContent = lcbCensored
+      ? '|v̂ − v| > r（信頼区間外）のため p > v となった。'
+      : 'p ≤ v を満たして打ち切りを回避する（購買確率 ' + (prob(pLcb, alpha) * 100).toFixed(1) + '%、最適収益 ' + rOpt.toFixed(3) + '）。';
+
+    // Redraw SVG plot
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+    var x0 = 52, x1 = 568, y0 = 178, y1 = 30;
+    var W = x1 - x0, H = y0 - y1;
+    var pMax = 1.15, rMax = 0.62;
+    function px(p) { return x0 + (Math.min(pMax, Math.max(0, p)) / pMax) * W; }
+    function py(val) { return y0 - (Math.min(rMax, Math.max(0, val)) / rMax) * H; }
+
+    // Shaded censored region (p > V_TRUE)
+    el('rect', { x: px(V_TRUE).toFixed(1), y: y1, width: (x1 - px(V_TRUE)).toFixed(1), height: H, fill: '#FCEBDF', 'fill-opacity': '0.55' }, svg);
+    el('text', { x: ((px(V_TRUE) + x1) / 2).toFixed(1), y: y1 + 22, 'font-size': 11.5, 'font-weight': 700, fill: '#C2410C', 'text-anchor': 'middle' }, svg).textContent = '打ち切り領域 (p > v)';
+
+    // Axes
+    el('line', { x1: x0, y1: y0, x2: x1, y2: y0, stroke: '#16202E', 'stroke-width': 1.5 }, svg);
+    el('line', { x1: x0, y1: y0, x2: x0, y2: y1, stroke: '#16202E', 'stroke-width': 1.5 }, svg);
+    el('text', { x: x0 - 6, y: y1 + 8, 'font-size': 11, fill: '#5B6676', 'text-anchor': 'end' }, svg).textContent = 'R(p)';
+    el('text', { x: x1, y: y0 + 28, 'font-size': 11, fill: '#5B6676', 'text-anchor': 'end' }, svg).textContent = '提示価格 p';
+
+    // Confidence interval band [pLcb, vHat + r] along x-axis
+    var ciL = px(Math.max(0, vHat - r));
+    var ciR = px(Math.min(pMax, vHat + r));
+    el('rect', { x: ciL.toFixed(1), y: y0 - 8, width: Math.max(2, ciR - ciL).toFixed(1), height: 8, rx: 3, fill: '#93B4F5', 'fill-opacity': '0.7' }, svg);
+
+    // Revenue curve for p in [0, V_TRUE]
+    var pts = [];
+    for (var i = 0; i <= 60; i++) {
+      var p = (V_TRUE * i) / 60;
+      pts.push(px(p).toFixed(1) + ',' + py(rev(p, alpha)).toFixed(1));
+    }
+    el('polyline', { points: pts.join(' '), fill: 'none', stroke: '#16202E', 'stroke-width': 2.2 }, svg);
+    // Drop-off line at p = V_TRUE
+    el('line', { x1: px(V_TRUE).toFixed(1), y1: py(rOpt).toFixed(1), x2: px(V_TRUE).toFixed(1), y2: y0, stroke: '#C2410C', 'stroke-width': 1.8, 'stroke-dasharray': '4 3' }, svg);
+    // Zero revenue line for p > V_TRUE
+    el('line', { x1: px(V_TRUE).toFixed(1), y1: y0 - 1, x2: x1, y2: y0 - 1, stroke: '#C2410C', 'stroke-width': 2.4 }, svg);
+
+    // True valuation tick
+    el('text', { x: px(V_TRUE).toFixed(1), y: y0 + 16, 'font-size': 11.5, 'font-weight': 700, fill: '#16202E', 'text-anchor': 'middle' }, svg).textContent = 'v = 0.75';
+
+    // LCB point (blue)
+    el('line', { x1: px(pLcb).toFixed(1), y1: py(rLcb).toFixed(1), x2: px(pLcb).toFixed(1), y2: y0, stroke: '#1D4ED8', 'stroke-width': 1.8, 'stroke-dasharray': '3 2' }, svg);
+    el('circle', { cx: px(pLcb).toFixed(1), cy: py(rLcb).toFixed(1), r: 6, fill: '#1D4ED8', stroke: '#FFFFFF', 'stroke-width': 1.8 }, svg);
+    el('text', { x: Math.max(x0 + 32, Math.min(x1 - 36, px(pLcb))).toFixed(1), y: Math.max(y1 + 14, py(rLcb) - 12).toFixed(1), 'font-size': 11.5, 'font-weight': 700, fill: '#1D4ED8', 'text-anchor': 'middle' }, svg).textContent = 'LCB (' + pLcb.toFixed(2) + ')';
+
+    // Naive point (orange)
+    el('circle', { cx: px(pNaive).toFixed(1), cy: py(rNaive).toFixed(1), r: 6, fill: '#C2410C', stroke: '#FFFFFF', 'stroke-width': 1.8 }, svg);
+    var naiveLabelY = naiveCensored ? (y0 - 14) : Math.max(y1 + 26, py(rNaive) - 24);
+    el('text', { x: Math.max(x0 + 40, Math.min(x1 - 44, px(pNaive))).toFixed(1), y: naiveLabelY.toFixed(1), 'font-size': 11.5, 'font-weight': 700, fill: '#C2410C', 'text-anchor': 'middle' }, svg).textContent = '点推定 (' + pNaive.toFixed(2) + ')';
+
+    // Legend
+    el('circle', { cx: x0 + 6, cy: 206, r: 4.5, fill: '#1D4ED8' }, svg);
+    el('text', { x: x0 + 16, y: 210, 'font-size': 11, fill: '#16202E' }, svg).textContent = 'LCB 価格 (v̂ − r)⁺';
+    el('circle', { cx: x0 + 146, cy: 206, r: 4.5, fill: '#C2410C' }, svg);
+    el('text', { x: x0 + 156, y: 210, 'font-size': 11, fill: '#16202E' }, svg).textContent = '点推定価格 v̂⁺';
+    el('rect', { x: x0 + 258, y: 201, width: 16, height: 8, rx: 2, fill: '#93B4F5' }, svg);
+    el('text', { x: x0 + 279, y: 210, 'font-size': 11, fill: '#5B6676' }, svg).textContent = '信頼区間 [v̂ − r, v̂ + r]';
+  }
+
+  sRad.addEventListener('input', update);
+  sBias.addEventListener('input', update);
+  sAlpha.addEventListener('input', update);
+  update();
+})();
+</script>
+</body>
+</html>

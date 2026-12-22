@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mulc ら（2025）：チャネルを埋め込みベクトルで表し、注意機構で持ち越しを学ぶニューラルなマーケティング計測 NNN（論文解説）</title>
+<meta name="description" content="NNN: Next-Generation Neural Networks for Marketing Measurement（arXiv, 2025）の非公式の解説。検索クエリや広告動画を埋め込みベクトルにして量と質をまとめて入力し、時間とチャネルに分けた注意機構と売上・検索の予測ヘッドで学習する Transformer 型の手法、L1 正則化と学習期間外の予測誤差によるモデル選択、合成データと実データでの MMM との比較を紹介する。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = current MMM (scalar inputs, fixed adstock/Hill forms, its errors); --b (blue) = NNN (embedding inputs, factored attention, its errors)
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+html[data-lang="en"] .lead { line-height: 1.45; letter-spacing: -0.005em; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-en); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+html[data-lang="ja"] .tb { font-family: var(--font-ja); }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.5rem/1.15 var(--font-en); letter-spacing: -0.02em; }
+html[data-lang="ja"] .points .k { font-family: var(--font-ja); font-size: 1.3rem; letter-spacing: 0; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+html[data-lang="ja"] .kicker { letter-spacing: 0.08em; }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 30ch; }
+html[data-lang="en"] h2 { line-height: 1.2; letter-spacing: -0.018em; }
+html[data-lang="ja"] h2 { max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.75rem; }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- interactive figure (optional; markup in the example page) ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: minmax(14rem, 18rem) 1fr; gap: 1.6rem; background: var(--paper); }
+.ctrl { display: flex; flex-direction: column; gap: 1.1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl .mix { height: 10px; border-radius: 999px; overflow: hidden; display: flex; background: var(--a); }
+.ctrl .mix i { display: block; background: var(--b); height: 100%; }
+.ctrl .legend { display: flex; justify-content: space-between; font-size: 0.82rem; color: var(--muted); }
+.grid { display: grid; grid-template-columns: auto 1fr 1fr; gap: 0.5rem 0.75rem; align-items: stretch; font-size: 0.92rem; }
+.grid .h { font-weight: 600; color: var(--muted); font-size: 0.82rem; align-self: end; }
+.cell { border: 1px solid var(--hair); border-radius: 10px; padding: 0.65rem 0.75rem; display: flex; flex-direction: column; gap: 0.4rem; }
+.cell .bar { height: 8px; background: var(--panel); border-radius: 999px; overflow: hidden; display: flex; }
+.cell .bar i { display: block; height: 100%; }
+.cell .bar i.fa { background: var(--a); } .cell .bar i.fb { background: var(--b); }
+.cell .nums { display: flex; justify-content: space-between; font: 500 0.85rem var(--font-mono); gap: 0.5rem; }
+.cell.bad { border-color: var(--a); background: var(--a-soft); }
+.rowlab { display: flex; flex-direction: column; justify-content: center; font-weight: 600; font-size: 0.88rem; line-height: 1.35; }
+.rowlab small { font-weight: 400; color: var(--muted); }
+.note { font-size: 0.88rem; color: var(--muted); grid-column: 1 / -1; line-height: 1.6; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+.points .k .katex { font-size: 1.1em; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  .lab { grid-template-columns: 1fr; padding: 1rem; }
+  .cell .nums { flex-direction: column; gap: 0; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+  .notice a { white-space: normal; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.4rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { max-width: var(--prose); overflow-x: auto; }
+</style>
+
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← 推定された売上反応関数のもとでの予算配分最適化 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">arXiv · 2025</div>
+  <h1>NNN: Next-Generation Neural Networks for Marketing Measurement</h1>
+  <p class="subtitle">NNN：マーケティング計測のための次世代ニューラルネットワーク</p>
+
+  <ul class="authors">
+    <li><b>Thomas Mulc</b><span>Google</span></li>
+    <li><b>Mike Anderson</b><span>Google</span></li>
+    <li><b>Paul Cubre</b><span>Google</span></li>
+    <li><b>Huikun Zhang</b><span>Google</span></li>
+    <li><b>Ivy Liu</b><span>Google</span></li>
+    <li><b>Saket Kumar</b><span>Google</span></li>
+  </ul>
+
+  <p class="lead">MMM はメディアを週ごとの支出や表示回数というスカラーで表し、持ち越しと飽和の関数の形を前もって決める。<span class="A">そのため、表示回数が同じなら、出来のよい広告と悪い広告を区別できない。</span>NNN は<span class="B">検索クエリや広告動画を埋め込みベクトルにして量と質をまとめて入力し、Transformer の注意機構で過去のどの週が効くかを学ぶ</span>。合成データと実データでは、学習期間より後のテスト期間の予測誤差が MMM より小さかった。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://arxiv.org/abs/2504.06212">論文（arXiv）</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。MMM が表示回数のスカラーしか見ないこと、NNN がチャネルを長さと向きをもつ埋め込みベクトルで表すこと、時間の注意で過去の週に重みを付け検索を経由する効果も予測すること、合成データでのテスト期間の R² の比較、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">テスト R² 0.21 → 0.96</span><span class="d">広告の質が週ごとに大きく変わる合成データ（ばらつき大）で、学習期間より後のテスト期間の R²。MMM は 0.21、NNN は 0.96 だった（論文の Table 2）。</span></li>
+    <li><span class="k">実データのテスト MAPE 189% → 10%</span><span class="d">米国4地域・週次の実データで、前回の推定の事前分布を使う MMM と、検索と2チャネルの表示回数だけを入れた NNN を比べた（論文の Table 4）。</span></li>
+    <li><span class="k">予算配分はまだ扱わない</span><span class="d">寄与の計算は表示回数にもとづく。費用を入れた ROAS の計算と予算の最適化は今後の課題とされ、推定値は点推定だけで不確実性を持たない。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2><span class="A">MMM はメディアを量のスカラーで表し、持ち越しを決まった関数で表す</span>ので、広告の質の変化や長期の効果を扱いにくい</h2>
+    <p>論文はいまの MMM の限界として3つを挙げる。1つめは売上を左右する要因の数に比べて標本が少ないことで、ニューラルネットのようにデータを多く必要とする手法はこれまで使いにくかった。2つめは反応曲線が時間で変わらないと仮定することが多い点である（<a href="../ng-2021/">Ng ら（2021）</a>のような例外はある）。これでは、広告の出来、ターゲティング、季節による効き目の変化を表しにくい。3つめは長期のブランド効果で、アドストックのような持ち越しの関数は、数か月より先になるとベースラインと見分けにくくなる。</p>
+    <p>もう一つの出発点は著者らの前作（Compressing Search with Language Models、2024）である。Google 検索のクエリを言語モデルで埋め込んで足し合わせた「検索埋め込み」が、インフルエンザの患者数や自動車の販売台数をよく予測した。NNN はこの考え方を広告のチャネルにも広げる。</p>
+  </section>
+
+  <section id="input">
+    <div class="kicker">入力</div>
+    <h2><span class="B">チャネルを埋め込みベクトルで表し、長さで量を、向きで質を表す</span></h2>
+    <p>NNN の入力は地域 \(G\) × 時点 \(T\) × チャネル \(C\) × 次元 \(D\) の4階のテンソル \(X\) である。論文の実験でのチャネルは、売上、検索（自然な需要の指標）、検索広告、YouTube 広告の4つ。各チャネルを \(D\) 次元のベクトルで表し、ベクトルの長さが量（表示回数など）を、向きが中身（質）を表す。売上のようなスカラーは先頭の成分に入れ、残りを0で埋める。</p>
+    <ul class="def">
+      <li><strong>検索</strong>：各クエリ \(s\) を多言語の文エンコーダ（MLSE、512次元）で埋め込み、地域・週ごとに足し合わせる：\(X_{g,t,\text{Search}} = \sum_{s \in S_{g,t}} e(s)\)。ノルムはクエリ数とほぼ比例する（相関 0.99967、論文の Figure 11）ので、ノルムをそのまま量として使う。売上に関係する約800万種類のクエリを使った。</li>
+      <li><strong>検索広告</strong>：広告の文面ではなく、広告が表示されたときに利用者が打ち込んだクエリ（文脈）を埋め込み、表示回数を重みにして集計する。</li>
+      <li><strong>YouTube 広告</strong>：広告動画そのもの（中身）を事前学習済みの動画モデルで埋め込み、視聴回数を重みにして集計する。</li>
+      <li><strong>埋め込みを作れないチャネル</strong>：表示回数しか記録がないチャネルは、MMM と同じくスカラーだけを使う。</li>
+    </ul>
+    <figure>
+      <svg class="fig" viewBox="0 0 640 260" role="img" aria-label="模式図。左は MMM の入力で、出来のよい広告と悪い広告が同じ高さの棒（表示回数100万）になり区別できない。右は NNN の入力で、同じ長さだが向きの違う2本の矢印として表され、向きの違いで質を区別できる。">
+        <text x="20" y="28" font-size="15" font-weight="600" fill="#C2410C">MMM：表示回数（スカラー）</text>
+        <line x1="40" y1="220" x2="280" y2="220" stroke="#16202E" stroke-width="1.2"/>
+        <rect x="80" y="80" width="56" height="140" fill="#C2410C" fill-opacity="0.8"/>
+        <rect x="180" y="80" width="56" height="140" fill="#C2410C" fill-opacity="0.8"/>
+        <text x="108" y="70" font-size="13" fill="#16202E" text-anchor="middle">100万回</text>
+        <text x="208" y="70" font-size="13" fill="#16202E" text-anchor="middle">100万回</text>
+        <text x="108" y="242" font-size="13" fill="#5B6676" text-anchor="middle">よい広告</text>
+        <text x="208" y="242" font-size="13" fill="#5B6676" text-anchor="middle">悪い広告</text>
+        <text x="340" y="28" font-size="15" font-weight="600" fill="#1D4ED8">NNN：埋め込みベクトル</text>
+        <line x1="380" y1="220" x2="610" y2="220" stroke="#D9DEE6" stroke-width="1.2"/>
+        <line x1="380" y1="220" x2="380" y2="50" stroke="#D9DEE6" stroke-width="1.2"/>
+        <line x1="380" y1="220" x2="512" y2="100" stroke="#1D4ED8" stroke-width="3"/>
+        <path d="M520,93 l-16,2 l8,12 z" fill="#1D4ED8"/>
+        <line x1="380" y1="220" x2="551" y2="184" stroke="#1D4ED8" stroke-width="3" stroke-dasharray="7 5"/>
+        <path d="M561,182 l-14,-7 l2,14 z" fill="#1D4ED8"/>
+        <text x="520" y="80" font-size="13" fill="#1D4ED8">よい広告</text>
+        <text x="540" y="206" font-size="13" fill="#1D4ED8">悪い広告</text>
+        <text x="400" y="250" font-size="13" fill="#5B6676">長さ ＝ 量、向き ＝ 中身（質）</text>
+      </svg>
+      <figcaption>図1　模式図：同じ100万回の表示でも、MMM の入力では区別できない2つの広告が、NNN の入力では向きの違うベクトルになる（解説者による図）。</figcaption>
+    </figure>
+  </section>
+
+  <section id="transformer">
+    <div class="kicker">提案手法</div>
+    <h2><span class="B">注意機構を時間とチャネルに分けて学び、過去52週のどこを見るかを時間差だけから決める</span></h2>
+    <p>入力は Transformer の層を通ってから予測ヘッドに渡る。標準の Transformer とは2点が違う。ベクトルの長さが量の情報なので正規化の層を外したことと、位置埋め込みの代わりに独自の注意機構を使うことである。論文によれば、標準の位置埋め込みはデータの開始日という恣意的な基準に依存し、\(T^2\) 通りの組を学ぶにはデータが足りず、学習期間の外に延ばすと予測が悪くなる。</p>
+    <p>時間の注意の重みは時点 \(t\) と過去の時点 \(t'\) の差を窓幅 \(\omega\) で割った値と、対象チャネル \(c\) の one-hot ベクトル \(E_c\) だけを入力とする小さな MLP（隠れ層 128）\(a_{\text{time}}\) で決める。入力の値 \(X\) は使わない。未来の時点と \(\omega\) 週より前の時点は隠す（既定の \(\omega\) は 52）。</p>
+    <div class="eq">\[ (W_{\text{time}})_{t,c,t'} = \operatorname{softmax}_{t'}\!\left( \frac{a_{\text{time}}\big((t-t')/\omega,\ E_c\big) + M_{t,t'}}{\tau} \right) \]</div>
+    <div class="eq">\[ M_{t,t'} = \begin{cases} 0 & (t-\omega < t' \le t) \\ -\infty & (\text{それ以外}) \end{cases} \]</div>
+    <p>チャネルの注意は単位行列で初期化した \(C \times C\) の行列 \(\psi\) の行をソフトマックスにかけたもので、時点や地域によらない。2つの重みを掛け合わせて、過去の週とほかのチャネルの値を足し合わせる。</p>
+    <div class="eq">\[ O_{g,t,c,d} = \sum_{t'} \sum_{c'} (W_{\text{time}})_{t,c,t'}\,(W_{\text{chan}})_{c,c'}\, X_{g,t',c',d}, \qquad (W_{\text{chan}})_{c,:} = \operatorname{softmax}(\psi_{c,:}/\tau) \]</div>
+    <p>時間とチャネルをまとめて注意を取ると、計算量は \((TC)^2\) に比例する。分ければ \(T^2 + C^2\) で済む。チャネルの混合を切り、時間の注意だけを使う設定もあり、合成データの実験はこの設定で学習した。学習した時間の注意は近い週ほど重く、アドストックに似た形になった（論文の Figure 14）。この形はモデルに与えたものではない。</p>
+  </section>
+
+  <section id="heads">
+    <div class="kicker">予測ヘッドと学習</div>
+    <h2>売上は「量 × 向きで決まる率」をチャネルごとに足して予測し、検索は次の週の埋め込みを予測する</h2>
+    <p>売上のヘッドは前作の CoSMo を複数のチャネルに広げたものである。チャネル \(c\) の量 \(V_{g,t,c}\) に、Transformer を通った表現の向き \(\bar{X}^{(n)}_{g,t,c}\)（長さ1に正規化したもの）から MLP で計算し、最後にシグモイドをかけた値 \(P\) を掛けて足す。検索のチャネルでは地域の one-hot も \(P\) に入れ、地域ごとの倍率も学習する。</p>
+    <div class="eq">\[ \widehat{\text{Sales}}_{g,t} = \sum_{c} V_{g,t,c} \cdot P\big(\bar{X}^{(n)}_{g,t,c};\ \theta^{c}\big) \]</div>
+    <p>論文の言葉では、\(P\) は検索1回あたりの購入率（コンバージョン率）にあたる。シグモイドは収穫逓減に似た働きをするが、MMM の Hill 関数と違い、<span class="B">飽和するのは向き（クエリや広告の中身）の関数で、量には比例する</span>。量についての飽和を Hill 関数などで入れることは、今後の課題に挙げられている。チャネルを掛け算で組み合わせるモデル（売上の対数を目的変数にする）も試したが、足し算のほうがおおむね良かった（付録 15.2）。</p>
+    <p>検索のヘッドは YouTube と検索の表現から、次の週の検索埋め込み（長さと向き）を MLP ResNet で予測する。広告が検索を増やし、検索が売上を増やすという間接の経路は、このヘッドで表す。MMM では検索はふつう外生の変数として扱われ、この経路を推定できない。</p>
+    <p>損失は売上と次の週の検索のそれぞれの二乗誤差を重み \(\alpha\) で混ぜ、全パラメータの L1 罰則を足したものである。</p>
+    <div class="eq">\[ L = \alpha\, L^{\text{sales}} + (1-\alpha)\, L^{\text{Search}} + \lambda \sum_{\theta \in \Theta} |\theta| \]</div>
+    <p>既定値は \(\lambda = 10\)、\(\alpha = 0.5\)、Transformer は2層、学習は5千ステップ（付録の Table 6）。典型的なモデルのパラメータは約300万個である（論文の Figure 13）。</p>
+    <p class="src">論文の本文の式では、どのチャネルでも \(P\) の引数が検索の表現 \(X^{(n)}_{g,t,\text{search}}\) になっている。付録の擬似コードはチャネル \(c\) ごとの表現を使っているため、上の式は擬似コードに合わせた。</p>
+  </section>
+
+  <section id="attribution">
+    <div class="kicker">寄与の計算</div>
+    <h2>チャネルの寄与は量を0にした反実仮想で測り、検索を経由する分は予測を自己回帰で先へ延ばして数える</h2>
+    <p><a href="../jin-2017/">Jin ら（2017）</a>と Meridian にならい、チャネル \(c\) の量を0にした入力 \(\tilde{X}^c\) での予測売上との差を寄与とする。予測に偏りが残りうるので、全チャネルの寄与に占める割合（mix%）で報告する。</p>
+    <div class="eq">\[ \text{Attribution}_c = \sum_{g,t} \Big( \widehat{\text{Sales}}(X)_{g,t} - \widehat{\text{Sales}}(\tilde{X}^c)_{g,t} \Big), \qquad \text{mix\%}_c = \frac{\text{Attribution}_c}{\sum_{c'} \text{Attribution}_{c'}} \]</div>
+    <p>検索も予測するモデルでは、自己回帰の展開ができる。最初の52週を手がかりの区間として固定し、予測した次の週の検索を次の入力に戻しながら先へ進める。チャネルを0にすると検索の予測も変わるので、YouTube が検索を増やして生んだ売上も YouTube の寄与に数えられる。手がかりの区間が短いと寄与が不正確になったため、30週の窓をいくつも取って結果を平均する。</p>
+  </section>
+
+  <section id="simulation">
+    <div class="kicker">実験（合成データ）</div>
+    <h2>広告の質が週ごとに変わる合成データでは、<span class="B">NNN のテスト期間の R² は 0.95 以上</span>で、<span class="A">MMM（0.21〜0.44）</span>を大きく上回った</h2>
+    <p>合成データは Meridian のシミュレータで作った 100 地域・130 週のデータである。YouTube が売上に直接効く経路と、検索を増やして売上に効く経路（検索の量を2割ほど上乗せする）があり、検索広告も売上に効く。4つの経路のすべてに週ごとに変わる倍率（広告の質や「意図」にあたる）を掛け、その倍率を表す 256 次元の埋め込みを NNN に渡す。倍率が 0.5〜1.5 で変わる「ばらつき大」と、0.8〜1.2 で変わる「ばらつき小」の2つのデータを作った。比較相手は既定の設定と事前分布のままのオープンソースのベイズ MMM である。</p>
+    <div class="tblwrap">
+    <table class="tbl">
+      <thead><tr><th>データ</th><th>手法</th><th>検証 MAPE</th><th>検証 R²</th><th>テスト MAPE</th><th>テスト R²</th></tr></thead>
+      <tbody>
+        <tr><td>ばらつき小</td><td class="A">MMM</td><td class="A">3%</td><td class="A">0.55</td><td class="A">3%</td><td class="A">0.44</td></tr>
+        <tr><td></td><td class="B">NNN</td><td class="B">1%</td><td class="B">0.94</td><td class="B">1%</td><td class="B">0.95</td></tr>
+        <tr><td>ばらつき大</td><td class="A">MMM</td><td class="A">15%</td><td class="A">0.26</td><td class="A">15%</td><td class="A">0.21</td></tr>
+        <tr><td></td><td class="B">NNN</td><td class="B">2.6%</td><td class="B">0.97</td><td class="B">3.2%</td><td class="B">0.96</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="src">表1　全国に集計した予測の誤差（論文の Table 1・2）。検証は学習期間の中から取り分けた点、テストは学習期間より後の点。学習データでの値は省いた。</p>
+    <p>ばらつき大で差が大きい理由を、論文は次のように説明する。売上の変動の多くは一部の効く検索語で説明でき、NNN は埋め込みでそれを見分けられるが、検索の量しか使わない MMM は見分けられない。ただし、MMM は予測ではなく説明や因果推論のためのモデルで、予測誤差で評価するのはふつうではない、と論文自身も断っている。</p>
+    <p>寄与の割合の真値は2通りある（表2）。「直接」は YouTube が検索を増やして生んだ売上を検索の寄与に、「全体」は YouTube の寄与に数える。検索と YouTube では、MMM も NNN も「全体」より「直接」の真値に近かった。NNN は YouTube と検索で、MMM は検索広告で真値に近く、どちらも検索広告を少なく見積もった。自己回帰で展開すると YouTube の割合が増え、「全体」の真値 46.29% に近づく（ばらつき大で 39.65%、ばらつき小で 55.10%）。一方で検索広告の割合も 30.46%・22.18% に増え、真値 10.03% から離れた。論文はこの検索広告の変化を、今後調べる点として残している。</p>
+    <div class="tblwrap">
+    <table class="tbl">
+      <thead><tr><th style="border-bottom:0"></th><th colspan="3" style="text-align:center; border-bottom:1px solid var(--hair)">ばらつき大</th><th colspan="3" style="text-align:center; border-bottom:1px solid var(--hair)">ばらつき小</th></tr>
+      <tr><th></th><th>検索</th><th>検索<br>広告</th><th>YouTube</th><th>検索</th><th>検索<br>広告</th><th>YouTube</th></tr></thead>
+      <tbody>
+        <tr><td class="A">MMM</td><td>77.62%</td><td>7.03%</td><td>15.35%</td><td>74.31%</td><td>6.19%</td><td>19.50%</td></tr>
+        <tr><td class="B">NNN</td><td>68.71%</td><td>4.19%</td><td>27.10%</td><td>71.96%</td><td>3.93%</td><td>24.10%</td></tr>
+        <tr><td class="B">NNN（検索も学習）</td><td>65.62%</td><td>3.81%</td><td>30.57%</td><td>71.78%</td><td>3.24%</td><td>24.91%</td></tr>
+        <tr><td class="B">NNN（自己回帰の展開）</td><td>29.88%</td><td>30.46%</td><td>39.65%</td><td>22.72%</td><td>22.18%</td><td>55.10%</td></tr>
+        <tr><td>真値（直接）</td><td>59.14%</td><td>10.03%</td><td>30.83%</td><td>59.14%</td><td>10.03%</td><td>30.83%</td></tr>
+        <tr><td>真値（全体）</td><td>43.68%</td><td>10.03%</td><td>46.29%</td><td>43.68%</td><td>10.03%</td><td>46.29%</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="src">表2　売上の寄与の割合（論文の Table 3）。</p>
+  </section>
+
+  <section id="selection">
+    <div class="kicker">モデルの選び方</div>
+    <h2>L1 罰則の強さを学習期間の外の予測誤差で選ぶと、合成データでは寄与の推定もよいモデルが選ばれた</h2>
+    <p>2つの合成データで \(\lambda\) を格子探索すると、\(\lambda\) を小さくしていくにつれ、予測誤差と寄与の誤差がそろって下がった。ところが過学習が始まって検証とテストの誤差が上がりはじめると、寄与の誤差は急に悪化した（論文の Figure 6・12）。\(\lambda\) が小さいほど、0でないパラメータが増える（論文の Figure 13）。</p>
+    <p>ここから論文は、学習期間より後のテスト期間を含め、学習に使わなかったデータでの誤差で \(\lambda\) を選ぶことを提案する。MMM では事前分布を選び直し、推定したパラメータがもっともらしいかを見ながら作業を繰り返す。それに比べ、1つのハイパーパラメータの格子探索なら並列に回せる。ただし、これは合成データの実験で見えた傾向である。論文は選んだモデルを寄与の分析やシミュレーションでも確かめ、事業の知見と照らし合わせるよう勧めている。</p>
+    <p>学習したモデルには個別の埋め込みを入れて得点を見ることもできる。ばらつき大のデータでは、売上を伸ばすと分かっている検索語の近くで得点が高く、伸ばさない検索語の近くで低かった。ばらつき小のデータでは差がわずかで、検索語の質を見分けられなかった（論文の Figure 7）。YouTube を20週止めるシミュレーションでは、検索への効果も含めて自己回帰で展開すると、売上の落ち込みが大きく、長く続いた（論文の Figure 10）。</p>
+  </section>
+
+  <section id="realdata">
+    <div class="kicker">実験（実データ）</div>
+    <h2>米国4地域の実データでは、表示回数だけを入れた NNN も、テスト期間の誤差が MMM より小さかった</h2>
+    <p>実データはある事業の週次の売上とマーケティングのデータを、米国の4地域（国勢調査の区分）に集計したものである。MMM は以前の推定で得た事前分布を使い、月末ごとに係数を入れて時間で変わる効果を持たせ、7本の連鎖・バーンイン1000回で推定した。テスト期間でも比べられるよう、ベースラインにテスト期間の2点を足して推定しており、論文はこれを実質的にホールドアウトを見せたことになると注記している。NNN は既定のハイパーパラメータで学習し、検索と売上だけの「ベースライン」と、寄与の大きい2チャネルを表示回数のスカラーで加えたモデルを比べた。</p>
+    <div class="tblwrap">
+    <table class="tbl">
+      <thead><tr><th>モデル</th><th>学習 MAPE</th><th>学習 R²</th><th>検証 MAPE</th><th>検証 R²</th><th>テスト MAPE</th><th>テスト R²</th></tr></thead>
+      <tbody>
+        <tr><td class="A">MMM</td><td>18.0%</td><td>0.87</td><td>20.0%</td><td>0.77</td><td class="A">189.0%</td><td>-90</td></tr>
+        <tr><td class="B">NNN（ベースライン）</td><td>5.3%</td><td>0.99</td><td>16.2%</td><td>0.92</td><td>22.5%</td><td>0.95</td></tr>
+        <tr><td class="B">NNN（2チャネル追加）</td><td>8.9%</td><td>0.99</td><td>13.0%</td><td>0.93</td><td class="B">10.0%</td><td>0.98</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="src">表3　米国4地域・週次の実データでの予測の誤差（論文の Table 4 の値）。MMM のテストの R² は表では「-90」、本文では「.90」と書かれている。本文は NNN のベースラインの値も表とずれた列で述べている（検証 5.3%・0.99、テスト 16.2%・0.92）。ここでは表の値を載せた。</p>
+    <p>210 の DMA（指定市場地域）に分けた別の期間の実データでは、検索広告と YouTube を埋め込みで入れ、\(\lambda\) を検証 MAPE で選んだ（論文の Table 5）。検証 MAPE が最も低いのは検索＋YouTube の 13.15%、テスト MAPE が最も低いのは検索＋検索広告に検索の学習を加えたモデルの 25.89% だった。検索だけのモデルに検索の学習を足すと、テスト MAPE は 33.35% から 72.35% に悪化した。実データでの寄与の割合は論文には載っていない。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">予算配分の研究の中での位置づけ</div>
+    <h2>NNN は推定側の新しい選択肢で、量に対する飽和も費用も不確実性もまだ持たず、予算配分には直接つながっていない</h2>
+    <ul class="def">
+      <li><strong>反応関数</strong>：売上のヘッドは各チャネルの量に比例し、飽和するのは向き（質）の関数である。量に対する収穫逓減（Hill 型）は明示的には入っておらず、論文は今後の課題に挙げている。持ち越しは関数の形を決めず、時間の注意で学ぶ。</li>
+      <li><strong>予算配分</strong>：寄与は表示回数にもとづいて計算しており、費用（支出）のデータはまだ入っていない。ROAS の計算と、NNN の出力にもとづく予算の最適化は、今後の課題とされている。</li>
+      <li><strong>不確実性</strong>：勾配法による点推定で、パラメータにも予測にも不確実性の評価がない。予測の不確実性は MC ドロップアウトなどで今後入れたいとしている。推定誤差を考えた配分（このリストの頑健な配分の系統など）に使うには、この部分が必要になる。</li>
+      <li><strong>検証の範囲</strong>：埋め込みで入れたチャネルは検索広告と YouTube の2つだけで、何十ものチャネルを扱う MMM の規模では試していない。TV のように埋め込みを作れないチャネルについても未検証である。論文は実地の実験による検証が必要だと述べ、NNN を MMM の置き換えではなく補完と位置づけている。</li>
+      <li><strong>関連する論文</strong>：関連研究では、MMM の発展として Hill とアドストックのベイズ MMM（<a href="../jin-2017/">Jin ら（2017）</a>）、地域階層（<a href="../sun-2017/">Sun ら（2017）</a>）、Meridian に入ったリーチとフリークエンシー（<a href="../zhang-rf-2023/">Zhang ら（2023）</a>）と ROI の事前分布による較正（<a href="../zhang-roas-2024/">Zhang ら（2024）</a>）を挙げる。寄与の計算は Jin ら（2017）と Meridian にならう。MMM の限界の整理には <a href="../chan-perry-2017/">Chan &amp; Perry（2017）</a>と <a href="../robyn-2024/">Runge ら（2024）</a>を、追跡が難しくなった背景には <a href="../ravid-2025/">Ravid（2025）</a>を引く。ニューラルネットの MMM の先行例は <a href="../gong-2024/">Gong ら（2024）</a>の CausalMMM で、入力がスカラーのままだと対比している。合成データの因果グラフが検索から検索広告への矢印を省いていることには、<a href="../chen-2018/">Chen ら（2018）</a>の検索広告の偏りの補正を挙げて断っている。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@misc{mulc2025nnn,
+  title         = {{NNN}: Next-Generation Neural Networks for Marketing Measurement},
+  author        = {Mulc, Thomas and Anderson, Mike and Cubre, Paul and Zhang, Huikun and Liu, Ivy and Kumar, Saket},
+  year          = {2025},
+  eprint        = {2504.06212},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.LG}
+}</pre>
+    </div>
+    <p class="src">ページの記述と数値は、arXiv の v3（2025年6月3日）の PDF と LaTeX ソースを付録まで読んだものによる（v1 は 2025年4月8日）。論文は arXiv で CC BY 4.0 で公開されているが、本文献リストの方針に従い、論文の図は使わず、表と模式図で説明している。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

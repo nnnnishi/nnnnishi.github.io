@@ -1,0 +1,528 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>複数チャネルへの予算配分のためのアップリフト方策学習 ReAlloc（論文解説）</title>
+<meta name="description" content="Multi-channel Uplift Policy Learning（arXiv 2026）の非公式の解説。固定予算を複数チャネルへ配る問題を単体上のアップリフト方策学習として定式化し、直交化した教師、ポテンシャル関数の生徒、データの支持の中での局所的な再配分からなる ReAlloc を提案する。タオバオの A/B テストで検証する。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE — template v0
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Section: kicker label -> one-sentence claim (h2) -> short prose -> one figure.
+   Colour : two semantic accents only, used consistently in text, maths, figures and the teaser.
+            --a  (orange) = predict-then-optimize (PTO) with global search, extrapolation outside the
+                            logged support, and recommendations that leave the support
+            --b  (blue)   = the proposed ReAlloc: local reallocation inside the support, the causal
+                            reallocation field; other baselines are drawn in grey
+   Lang   : Japanese only (unofficial explainer of someone else's paper). data-lang="ja" is fixed;
+            it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+html[data-lang="en"] .lead { line-height: 1.45; letter-spacing: -0.005em; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-en); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+html[data-lang="ja"] .tb { font-family: var(--font-ja); }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.5rem/1.15 var(--font-en); letter-spacing: -0.02em; }
+html[data-lang="ja"] .points .k { font-family: var(--font-ja); font-size: 1.3rem; letter-spacing: 0; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+html[data-lang="ja"] .kicker { letter-spacing: 0.08em; }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 30ch; }
+html[data-lang="en"] h2 { line-height: 1.2; letter-spacing: -0.018em; }
+html[data-lang="ja"] h2 { max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.75rem; }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 46rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+.points .k .katex { font-size: 1.1em; }
+
+/* ---------- result tables ---------- */
+.tblwrap { max-width: var(--wide); overflow-x: auto; }
+table.res { border-collapse: collapse; font-size: 0.88rem; line-height: 1.45; min-width: 38rem; }
+table.res th, table.res td { padding: 0.42rem 0.65rem; border-bottom: 1px solid var(--hair); text-align: right; white-space: nowrap; }
+table.res th:first-child, table.res td:first-child { text-align: left; }
+table.res thead th { font-weight: 600; color: var(--muted); font-size: 0.82rem; }
+table.res thead tr:first-child th { border-bottom: 0; padding-bottom: 0; }
+table.res td { font-family: var(--font-en); font-variant-numeric: tabular-nums; }
+table.res td:first-child { font-family: var(--font-ja); }
+table.res tr.ours td { color: var(--b); font-weight: 650; background: var(--b-soft); }
+table.res tr.sep td { border-top: 1.5px solid var(--hair); }
+table.res .gap { border-left: 1px solid var(--hair); }
+table.res .best { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 0.2em; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← 予算制約つきアップリフトモデリング 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">arXiv · 2026</div>
+  <h1>Multi-channel Uplift Policy Learning</h1>
+  <p class="subtitle">複数チャネルへの予算配分を単体上のアップリフト方策として学習する</p>
+
+  <ul class="authors">
+    <li><b>Changjian Liu</b><span>Peking University ＊</span></li>
+    <li><b>Tianyu Wang</b><span>Alibaba Group</span></li>
+    <li><b>Xiaoxuan Deng</b><span>Alibaba Group</span></li>
+    <li><b>Wentao Zhu</b><span>Beihang University ＊</span></li>
+    <li><b>Yuwei Xu</b><span>CUHK-Shenzhen ＊</span></li>
+    <li><b>Junqi Jin</b><span>Alibaba Group</span></li>
+    <li><b>Yong Gao</b><span>Peking University</span></li>
+    <li><b>Chuan Yu</b><span>Alibaba Group</span></li>
+    <li><b>Jian Xu</b><span>Alibaba Group</span></li>
+    <li><b>Bo Zheng</b><span>Alibaba Group</span></li>
+  </ul>
+  <p class="src">＊ Alibaba Group の Taobao でのインターン中の研究（論文の脚注）。著者名と所属は論文 PDF の表記による。</p>
+
+  <p class="lead">EC プラットフォームでは、商品ごとに決まった総額の販促予算を、広告のように集客する経路と、クーポンやリベートのように購入を促す特典とに分けて使う。総額が固定なので、あるチャネルを増やせば別のチャネルが同じだけ減る。この論文は配分の比率を単体上の点とみなし、チャネルの間で予算を少し移したときの因果的な限界効果を学ぶ枠組み <span class="B">ReAlloc</span> を提案する。直交化した教師が直近のログから局所の勾配を推定し、ポテンシャル関数の生徒がそれを蓄え、過去のデータがある範囲の中でだけ配分を少しずつ動かす。タオバオの 14 日間の A/B テストでは支払い注文が 3.5% 増え、GMV は 2.6% 減った。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://arxiv.org/abs/2607.28182">Paper</a>
+    <a class="btn" href="https://arxiv.org/pdf/2607.28182">arXiv PDF</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。3 チャネルの配分の単体で、大域の PTO がデータのない角へ配分を寄せる模式図、タオバオの通常トラフィックで比較手法の推薦の 57.5〜69.6% が支持の外に出たという論文 Table 4 の数値、ReAlloc が支持の中で 2 チャネル間の移動を繰り返す模式図、合成実験の論文 Table 1 の展開可能な利得の比較、タイトルの 5 場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">支払い注文 +3.5%</span><span class="d">タオバオの 30 万商品で 14 日間行った A/B テスト（処置群 10%、対照は AdditiveROI）。95% 信頼区間は [+2.8%, +5.1%]。総費用は −2.5%、GMV は −2.6% だった（論文 Table 5）。</span></li>
+    <li><span class="k">支持の外の推薦 0.000</span><span class="d">通常のトラフィックで、履歴の支持の外に出た推薦の割合。比較手法は 0.575〜0.696 で、ReAlloc は更新率 0.31 を保ったまま 0 にした（論文 Table 4）。</span></li>
+    <li><span class="k">\(\mathrm{Reg}\le 2L_{\max}\epsilon_g+\epsilon_{\mathrm{search}}\)</span><span class="d">配分を動かす経路の長さの上限 \(L_{\max}\) と、限界効果の場の誤差 \(\epsilon_g\)、探索の誤差 \(\epsilon_{\mathrm{search}}\) で後悔を抑える（定理 5.3）。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景と問題</div>
+    <h2>総額が決まった予算を複数のチャネルに分けるとき、意思決定に要るのはチャネルの間で予算を移したときの相対的な限界価値である</h2>
+    <p>既存のアップリフトモデルや文脈つきの意思決定の手法の多くは、二値・離散・単一チャネルの処置を扱う。論文が想定するのは、販促の運用を任されたシステム（marketing hosting）が、商品ごとに決まった総額を広告のような集客のチャネルと、クーポンやリベートのような購入を促す特典とに分ける場面である。チャネルは補い合うこともあるが、互いを置き換えたり食い合ったりすることも多い。たとえば広告に予算を移せば露出は増えるが、購入を促す特典は薄くなる。</p>
+    <p>このため処置は独立したスカラーの行動から、予算の単体の上に制約された配分のベクトルに変わる。意思決定に要るのは各チャネルの絶対的な個別処置効果ではなく、チャネルの間で予算を移したときの相対的な限界価値だ、と論文は述べる。結果は複数のチャネルの配分が一緒に決める反応曲面に従う。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 640 480" role="img" aria-label="3 チャネルの配分の単体を三角形で示した模式図。頂点は広告、クーポン、リベート。過去のログの配分は内部の楕円の範囲に集まっている。現在の配分から、大域の PTO はデータのないリベートの角へ大きく移る。ReAlloc は楕円の中で、2 つのチャネルの間で予算を移す短い一歩を 2 回だけ進める。">
+        <defs>
+          <marker id="arrA" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#C2410C"/></marker>
+          <marker id="arrB" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#1D4ED8"/></marker>
+        </defs>
+        <text x="20" y="28" font-size="15" font-weight="600" fill="#16202E">3 チャネルの配分の単体と 2 つの決め方（模式図）</text>
+        <polygon points="250,70 40,430 460,430" fill="#F2F4F7" stroke="#16202E" stroke-width="1.5"/>
+        <text x="250" y="60" font-size="14" font-weight="600" fill="#16202E" text-anchor="middle">広告 100%</text>
+        <text x="52" y="452" font-size="14" font-weight="600" fill="#16202E" text-anchor="middle">クーポン 100%</text>
+        <text x="448" y="452" font-size="14" font-weight="600" fill="#16202E" text-anchor="middle">リベート 100%</text>
+        <ellipse cx="232" cy="276" rx="62" ry="42" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.2" stroke-dasharray="5 4"/>
+        <g fill="#5B6676"><circle cx="204.2" cy="262.6" r="3.2"/><circle cx="220.1" cy="254.2" r="3.2"/><circle cx="237.6" cy="265.9" r="3.2"/><circle cx="253.5" cy="274.3" r="3.2"/><circle cx="224.8" cy="282.7" r="3.2"/><circle cx="242.3" cy="291.1" r="3.2"/><circle cx="208.2" cy="279.4" r="3.2"/><circle cx="261.4" cy="262.6" r="3.2"/><circle cx="232.0" cy="249.1" r="3.2"/><circle cx="270.9" cy="284.4" r="3.2"/><circle cx="216.1" cy="296.2" r="3.2"/><circle cx="248.7" cy="302.9" r="3.2"/><circle cx="196.2" cy="272.6" r="3.2"/><circle cx="228.0" cy="271.0" r="3.2"/><circle cx="186.7" cy="286.1" r="3.2"/></g>
+        <text x="232" y="344" font-size="13" fill="#1D4ED8" text-anchor="middle">過去のログの配分が集まる範囲（支持）</text>
+        <path d="M218,264 L432,410" stroke="#C2410C" stroke-width="2.2" stroke-dasharray="7 5" fill="none" marker-end="url(#arrA)"/>
+        <g stroke="#C2410C" stroke-width="2.6"><line x1="430" y1="404" x2="446" y2="420"/><line x1="446" y1="404" x2="430" y2="420"/></g>
+        <text x="472" y="356" font-size="13" font-weight="600" fill="#C2410C">大域の PTO が選ぶ配分</text>
+        <text x="472" y="374" font-size="13" fill="#C2410C">（データのない角への外挿）</text>
+        <path d="M218,264 L248,264" stroke="#1D4ED8" stroke-width="2.6" fill="none" marker-end="url(#arrB)"/>
+        <path d="M252,265 L266,289" stroke="#1D4ED8" stroke-width="2.6" fill="none" marker-end="url(#arrB)"/>
+        <circle cx="218" cy="264" r="5.5" fill="#16202E"/>
+        <line x1="214" y1="212" x2="217" y2="256" stroke="#16202E" stroke-width="1"/>
+        <text x="214" y="204" font-size="13" font-weight="600" fill="#16202E" text-anchor="middle">いまの配分 <tspan class="mi">p</tspan><tspan font-size="9" dy="3">0</tspan></text>
+        <line x1="352" y1="214" x2="272" y2="288" stroke="#1D4ED8" stroke-width="1"/>
+        <text x="356" y="204" font-size="13" font-weight="600" fill="#1D4ED8">ReAlloc：支持の中で</text>
+        <text x="356" y="222" font-size="13" fill="#1D4ED8">2 チャネル間の短い移動を重ねる</text>
+        <text x="628" y="472" font-size="12" fill="#5B6676" text-anchor="end">模式図（論文の Figure 1 の考え方をもとに解説者が作成）</text>
+      </svg>
+      <figcaption>図1　3 チャネルの配分の単体（解説者による模式図）。三角形の各点が配分の比率を表す。チャネルの名前は論文が例に挙げたもので、合成実験では名前のない 3 チャネルを使う。<span class="A">大域の PTO</span> は学習した反応曲面の最大点を単体全体から探すので、データのない領域の外挿の誤差を利用してしまう。<span class="B">ReAlloc</span> は 2 つのチャネルの間で予算を移す一歩を、支持の中で利得が見込めるあいだだけ重ねる。</figcaption>
+    </figure>
+  </section>
+
+  <section id="setup">
+    <div class="kicker">問題設定</div>
+    <h2>配分の比率を単体上の点とし、2 つのチャネルの間で予算を少し移したときの効果を、接空間へ射影した勾配で表す</h2>
+    <p>各決定では \(K\) 個のチャネルに固定の予算を配る。決定前の状態 \(H\) と使える予算 \(B&gt;0\) をまとめて \(X=(H,B)\) とし、過去の決定のログ \(\mathcal D=\{(X_i,P_i,Y_i)\}_{i=1}^n\) を観測する。\(P_i\) は配分の比率で、単体 \(\Delta^{K-1}=\{p\in\mathbb R_+^K:\mathbf 1^\top p=1\}\) に属し、\(Y_i\) は実現した結果である。配分 \(p\) のもとでの潜在的な結果を \(Y(p)\equiv Y(Bp)\) と書き、\(\mu(X,p)=\mathbb E[Y(p)\mid X]\)、方策の価値を \(V(\pi)=\mathbb E_X[\mu(X,\pi(X))]\) とおく。目的は方策の集合 \(\Pi\) の中で価値を最大にすることである。</p>
+    <div class="eq">\[ \pi^\star\in\arg\max_{\pi\in\Pi}V(\pi),\qquad \pi:X\mapsto\Delta^{K-1} \]</div>
+    <p>総額が固定なので、実行できる 1 次の摂動はどれも和がゼロになる。単体の接空間 \(\mathcal T=\{v:\mathbf 1^\top v=0\}\) への射影を \(\Pi_{\mathcal T}=I_K-\tfrac1K\mathbf 1\mathbf 1^\top\) とすると、チャネル \(k\) から \(\ell\) へ予算を微小に移したときの局所の効果は次のように書ける。</p>
+    <div class="eq">\[ D_{k\to\ell}\,\mu(X,p)=(e_\ell-e_k)^\top\nabla_p\mu(X,p)=(e_\ell-e_k)^\top \color{#1D4ED8}{g^\star(X,p)},\qquad g^\star=\Pi_{\mathcal T}\nabla_p\mu \]</div>
+    <p>論文はこの \(g^\star\) を因果的な再配分の場（causal reallocation field）と呼ぶ。方策の判断に使う信号は各チャネルの絶対的な効果ではなく、チャネルの間で予算を移したときの相対的な限界の利得である。</p>
+  </section>
+
+  <section id="pto">
+    <div class="kicker">PTO が失敗する理由</div>
+    <h2>反応曲面を当ててから最適化する方法（PTO）は、過去の方策による交絡、予測と決定のずれ、データのない領域への外挿の 3 点で失敗する</h2>
+    <p>産業でよく使われる <span class="A">predict-then-optimize（PTO）</span>は、ログで結果の予測モデル \(\widehat\mu\) を当ててから、単体全体で \(\widehat\mu\) を最大にする配分を探す。事実の予測は正確でも、論文はこの手順に次の 3 つの失敗を挙げる。</p>
+    <ul class="def">
+      <li><b>観察データの割当て</b>　過去の配分は以前の業務方策が商品の状態に応じて選んだものなので、因果として解釈するには調整が要る。</li>
+      <li><b>目的のずれ</b>　事実の予測の損失は、最適化が使う限界の傾きや候補の順位を抑えない。</li>
+      <li><b>支持のずれ</b>　大域の最適化はログにある行動の範囲の外で反応の推定値を利用しうる。</li>
+    </ul>
+    <p>命題 1 はこれを例で示す。2 チャネルの単体を区間 \([0,1]\) とみなし、ログでは常に \(P=0\)、真の反応を \(\mu(p)=-cp\)、予測を \(\widehat\mu(p)=Mp\)（\(c,M&gt;0\)）とする。ログの分布での予測誤差は 0 だが、PTO は \(p=1\) を選び、後悔は \(c\) のまま減らない。また \(\widehat\mu_n(p)=n^{-1/2}\sin(np)\) は \(L_2\) では真の \(\mu\equiv0\) に近づくが、傾きの誤差は \(\sqrt n\) で発散する。</p>
+    <p>観察データで事実の結果を当てたモデルが近似するのは、観察上の場 \(g_{\mathrm{obs}}=\Pi_{\mathcal T}\nabla_p m\)（\(m(X,p)=\mathbb E[Y\mid X,P=p]\)）である。これは因果の場 \(g^\star\) に近道のバイアス \(b_{\mathrm{sc}}\) を足したものになる。\(b_{\mathrm{sc}}\) は条件つきの無視可能性のもとで消える。論文は、直交化は識別できたあとで局外関数の推定誤差への感度を下げるだけで、観測していない交絡因子は取り戻せない、と明記している。</p>
+  </section>
+
+  <section id="method">
+    <div class="kicker">提案手法</div>
+    <h2>直交化した教師が直近のログから局所の勾配を取り出し、ポテンシャル関数の生徒がそれを蓄え、支持の中で少しずつ予算を移す</h2>
+    <p><span class="B">ReAlloc</span> は速い教師と遅い生徒からなる 2 重の仕組みで、更新のたびに 3 段階を回す（図2）。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 640 300" role="img" aria-label="ReAlloc の 3 段階を示す模式図。直近のログから、第 1 段階の直交化した教師が局所の勾配を推定する。教師の有限差分とヤコビアンをリプレイバッファに貯め、第 2 段階のポテンシャル関数の生徒が学習し、指数移動平均で更新する。第 3 段階では、生徒のポテンシャル差から不確実性と支持の罰則を引いた保守的な利得で、2 チャネル間の一歩を選び、しきい値を超えなければ動かさない。">
+        <defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#5B6676"/></marker></defs>
+        <rect x="10" y="40" width="100" height="96" rx="10" fill="#F2F4F7" stroke="#D9DEE6" stroke-width="1.2"/>
+        <text x="60" y="78" font-size="13" font-weight="650" fill="#16202E" text-anchor="middle">直近のログ</text>
+        <text x="60" y="100" font-size="12" fill="#5B6676" text-anchor="middle"><tspan class="mi">D</tspan><tspan font-size="9" dy="3">short</tspan><tspan dy="-3"></tspan></text>
+        <text x="60" y="120" font-size="12" fill="#5B6676" text-anchor="middle">（更新のたび）</text>
+        <path d="M110,88 L128,88" stroke="#5B6676" stroke-width="1.5" fill="none" marker-end="url(#arr)"/>
+        <rect x="130" y="24" width="150" height="128" rx="10" fill="#FFFFFF" stroke="#16202E" stroke-width="1.3"/>
+        <text x="205" y="46" font-size="13" font-weight="650" fill="#16202E" text-anchor="middle">I. 直交化した教師</text>
+        <text x="205" y="70" font-size="12" fill="#16202E" text-anchor="middle">交差適合で <tspan class="mi">m̂</tspan>、<tspan class="mi">ê</tspan> を推定</text>
+        <text x="205" y="92" font-size="12" fill="#16202E" text-anchor="middle">残差 <tspan class="mi">Ỹ</tspan>、<tspan class="mi">p̃</tspan> を作る</text>
+        <text x="205" y="114" font-size="12" fill="#16202E" text-anchor="middle">局所の場 <tspan class="mi">g</tspan><tspan font-size="9" dy="3">ψ</tspan><tspan dy="-3"></tspan> を</text>
+        <text x="205" y="134" font-size="12" fill="#16202E" text-anchor="middle">3 項の損失で学習</text>
+        <path d="M280,88 L298,88" stroke="#5B6676" stroke-width="1.5" fill="none" marker-end="url(#arr)"/>
+        <rect x="300" y="24" width="150" height="128" rx="10" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.3"/>
+        <text x="375" y="46" font-size="13" font-weight="650" fill="#1D4ED8" text-anchor="middle">II. 生徒（遅い）</text>
+        <text x="375" y="70" font-size="12" fill="#16202E" text-anchor="middle">ポテンシャル関数 <tspan class="mi">s</tspan><tspan font-size="9" dy="3">θ</tspan><tspan dy="-3"></tspan></text>
+        <text x="375" y="92" font-size="12" fill="#16202E" text-anchor="middle">教師の有限差分と</text>
+        <text x="375" y="114" font-size="12" fill="#16202E" text-anchor="middle">ヤコビアンに合わせる</text>
+        <text x="375" y="134" font-size="12" fill="#16202E" text-anchor="middle">指数移動平均で更新</text>
+        <path d="M450,88 L468,88" stroke="#5B6676" stroke-width="1.5" fill="none" marker-end="url(#arr)"/>
+        <rect x="470" y="24" width="160" height="128" rx="10" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.6"/>
+        <text x="550" y="46" font-size="13" font-weight="650" fill="#1D4ED8" text-anchor="middle">III. 支持を考えた決定</text>
+        <text x="550" y="70" font-size="12" fill="#16202E" text-anchor="middle">候補 (<tspan class="mi">k</tspan>, <tspan class="mi">ℓ</tspan>, <tspan class="mi">δ</tspan>) を列挙</text>
+        <text x="550" y="92" font-size="12" fill="#16202E" text-anchor="middle">ポテンシャル差 − 不確実性</text>
+        <text x="550" y="114" font-size="12" fill="#C2410C" text-anchor="middle">− 支持の薄さの罰則</text>
+        <text x="550" y="134" font-size="12" fill="#16202E" text-anchor="middle"><tspan class="mi">τ</tspan><tspan font-size="9" dy="3">min</tspan><tspan dy="-3"></tspan> 以下なら動かさない</text>
+        <rect x="290" y="196" width="170" height="58" rx="10" fill="#F2F4F7" stroke="#D9DEE6" stroke-width="1.2"/>
+        <text x="375" y="220" font-size="13" font-weight="600" fill="#16202E" text-anchor="middle">リプレイバッファ <tspan class="mi">R</tspan></text>
+        <text x="375" y="242" font-size="11.5" fill="#5B6676" text-anchor="middle">窓をまたいで目標を貯める</text>
+        <path d="M205,152 L205,225 L288,225" stroke="#5B6676" stroke-width="1.3" stroke-dasharray="4 3" fill="none" marker-end="url(#arr)"/>
+        <path d="M375,196 L375,154" stroke="#1D4ED8" stroke-width="1.4" fill="none" marker-end="url(#arr)"/>
+        <path d="M460,225 L550,225 L550,154" stroke="#5B6676" stroke-width="1.3" stroke-dasharray="4 3" fill="none" marker-end="url(#arr)"/>
+        <text x="505" y="246" font-size="11.5" fill="#5B6676" text-anchor="middle">支持 <tspan class="mi">ω</tspan><tspan font-size="9" dy="3">c</tspan><tspan dy="-3"></tspan></text>
+        <text x="628" y="290" font-size="12" fill="#5B6676" text-anchor="end">模式図（論文の Section 4 と Algorithm 1 から解説者が作成）</text>
+      </svg>
+      <figcaption>図2　ReAlloc の 3 段階（論文の Section 4 と Algorithm 1 をもとに解説者が描いた模式図）。教師は更新のたびに直近のログだけで学習し直し、生徒は教師が作った目標をリプレイバッファに貯めて、窓をまたいで学ぶ。</figcaption>
+    </figure>
+    <ul class="def">
+      <li><b>第 1 段階：直交化した教師</b>　観察データの交絡に対処するため、二重機械学習の Robinson 変換と同じ考え方で直交化する。直近の窓 \(\mathcal D_{\mathrm{short}}\) で、基準の需要 \(\hat m(H,B)\approx\mathbb E[Y\mid H,B]\) と過去の方策の平均的な配分 \(\hat e(H,B)\approx\mathbb E[p\mid H,B]\) を交差適合で推定し、残差 \(\tilde Y=Y-\hat m\)、\(\tilde p=p-\hat e\) を作る。反応は \(\hat\mu_\psi=\hat m+r_\psi(H,B,p-\hat e)\) と表し、\(r_\psi(H,B,0)=0\) に固定する。局所の場は \(g_\psi=\mathcal P_0\nabla_z r_\psi\big|_{z=0}\) である。損失は事実の予測誤差、残差の部分 \(r_\psi\) による \(\tilde Y\) の説明、方向微分 \(\langle g_\psi,\tilde p\rangle\) による \(\tilde Y\) の説明の 3 項の和である。</li>
+      <li><b>第 2 段階：生徒への蒸留</b>　教師の反応曲面をそのまま最適化すると PTO と同じ失敗が起きるので、遅い生徒に局所の形を移す。生徒はスカラーのポテンシャル関数 \(s_\theta(H,B,p)\) で定義し、射影した勾配 \(u_\theta=\mathcal P_0\nabla_p s_\theta\) を限界効用とする。ポテンシャルの勾配なので、有限の配分の変化もポテンシャルの差で一貫して評価でき、循環や矛盾した勾配が生じない。教師は摂動 \(p'=p+\delta(e_\ell-e_k)\) ごとの有限差分 \(y^\psi_{k\to\ell,\delta}=\{\hat\mu_\psi(p')-\hat\mu_\psi(p)\}/\delta\) と射影したヤコビアン \(g^\psi\) を目標として作り、リプレイバッファ \(\mathcal R\) に貯める。生徒はこの 2 つとの二乗誤差で学び、パラメータは指数移動平均 \(\theta^{(t)}=\gamma\theta^{(t-1)}+(1-\gamma)\theta_{\mathrm{new}}\) で更新する。</li>
+      <li><b>第 3 段階：支持を考えた決定</b>　外挿への弱さを避けるため、大域の最大化をやめて局所の再配分を保守的に行う。いまの配分 \(p\) から単体の中に収まる一歩 \((k,\ell,\delta)\) を列挙し、生徒のポテンシャル差から不確実性と支持の薄さの罰則を引いた保守的な利得で候補を比べる。</li>
+    </ul>
+    <div class="eq">\[ \widehat G_c^{\mathrm{cons}} = \color{#1D4ED8}{s_\theta(H,B,p_c)-s_\theta(H,B,p)} \;-\;\beta\,\widehat\sigma_c \;-\;\lambda_s\,\color{#C2410C}{\varphi(\omega_c)},\qquad \varphi(\omega_c)=-\log(\omega_c+\epsilon) \]</div>
+    <p>\(\widehat\sigma_c\) はアンサンブルの分散か MC Dropout による予測の不確実性、\(\omega_c\in[0,1]\) はリプレイバッファへのカーネル密度か kNN 距離の逆数で測る方向の支持の度合いで、似た再配分が過去のデータにあるかを表す。最良の候補の保守的な利得がしきい値 \(\tau_{\min}\) を超えたときだけ配分を更新し、超えなければ何もしない。これを最大 \(R_{\max}\) 回まで繰り返す（Algorithm 1）。</p>
+  </section>
+
+  <section id="theory">
+    <div class="kicker">理論</div>
+    <h2>移した経路に沿って限界効果を積分したものが利得になり、限界効果の場の誤差と経路の長さの上限で後悔を抑えられる</h2>
+    <p>いまの配分を \(p_0(X)\)、支持のある領域を \(\mathcal C(X)\subseteq\Delta^{K-1}\) とし、点ごとの利得を \(\Delta(X,p)=\mu(X,p)-\mu(X,p_0(X))\) と定める。定理 5.1 は、\(p_0\) から \(p\) への絶対連続な経路 \(\gamma\) に沿って \(\mu\) が連続微分可能なら、利得が再配分の場の線積分に等しいことを示す。</p>
+    <div class="eq">\[ \Delta(X,p)=\int_0^1 \color{#1D4ED8}{g^\star(X,\gamma(t))}^\top\dot\gamma(t)\,\mathrm dt \]</div>
+    <p>論文はこの等式を、生徒をスカラーのポテンシャルで表す理由に挙げる。ポテンシャルの差は経路に沿った局所の利得の積分に一致するので、真の利得の代わりに使える。</p>
+    <ul class="def">
+      <li><b>教師の誤差（定理 5.2）</b>　識別、支持のある経路と局所の重なり、局所の滑らかさ、交差適合の仮定のもとで、カーネルで局所化した直交スコアの根は Neyman 直交であり、確率 \(1-\delta\) 以上で \(\|\widehat g_T-g^\star\|_{\infty,\mathcal R}\le\epsilon_T(n,h,\delta)+\epsilon_{\mathrm{comp}}\) が成り立つ。\(\epsilon_T\) は局所近似のバイアス \(\epsilon_{\mathrm{loc}}(h)\)、\(C\sqrt{(\mathfrak C_{\mathcal G}+\log(1/\delta))/(nh^{K+1})}\)、2 次の剰余 \(Cr_{\mathrm{orth}}\) の和、\(\epsilon_{\mathrm{comp}}\) は実装した複合損失の教師と直交スコアの根との差である。論文は、近傍を狭めるとバイアスは減るが実効的な標本数も減り、\(h^{K+1}\) の項によってチャネルの数がそのままデータの要件になると述べる。</li>
+      <li><b>後悔の上界（定理 5.3、系 5.4）</b>　生徒の場の誤差が \(\|\widehat g-g^\star\|_{\infty,\mathcal R}\le\epsilon_g\) なら、経路 \(\gamma\) で到達する配分の利得の推定誤差は \(L(\gamma)\epsilon_g\) 以下になる。支持の中を長さ \(L_{\max}\) 以内の経路で届く配分の集合で比べた後悔は、\(\mathrm{Reg}_{L_{\max}}(\widehat\pi)\le 2L_{\max}\epsilon_g+\epsilon_{\mathrm{search}}\) で抑えられる。教師と生徒の誤差を合わせると \(\epsilon_g\) は \(\epsilon_T+\epsilon_{\mathrm{comp}}+\epsilon_S\) に置き換わる。</li>
+    </ul>
+    <p>論文は \(L_{\max}\) を、本番でどこまで配分を動かすかを抑える量と位置づける。配分を大きく動かすほど利得の余地は増えるが、場の誤差も大きく効く。付録の系 A.1 は、利得の推定誤差の上界 \(U\) が分かっていれば、\(\widehat\Delta_\theta-U\ge0\) のときだけ動かす方策の利得が負にならないことを示す。ただし論文は、アンサンブルや MC Dropout のばらつきが、別に較正しないかぎりこの上界を満たすとは仮定していない。</p>
+  </section>
+
+  <section id="synthetic">
+    <div class="kicker">合成実験</div>
+    <h2>合成データでは過去の配分の重なりを狭めていっても ReAlloc の展開可能な利得が学習した方策の中で最も高く、大域の PTO はほとんど利得を残せなかった</h2>
+    <p>3 チャネルの合成データで、反実仮想の結果が分かる環境を作る。状態は交絡因子、反応を変える変数、チャネルの好みの 3 つのブロックからなり、配分は等長対数比変換した空間で状態に依存して生成する。交絡の強さ、配分のばらつき、境界への偏り、広い探索の割合を変えて、Benign、Medium、Hard、Extreme の 4 つの割当ての設定を作る。真の反応曲面はどの設定でも同じで、交絡因子はすべて観測されているので条件つきの無視可能性が成り立つ。反応曲面は線形の局所の項、チャネル間の代替と補完を表す交差の項、基準点の近くでは平らで遠くでは飽和や食い合いを生む遠方の項の和である。</p>
+    <p>主な指標は<b>展開可能な利得</b>である。方策が推薦した配分が過去の支持の外に出たらログの配分に戻し、そのうえで真の利得を平均する。支持の中で局所の貪欲法を真の反応で行う Oracle Local との比（Safe Local Recovery）も示す。</p>
+    <figure>
+      <svg class="fig" id="fig-static" viewBox="0 0 640 330" role="img" aria-label="論文 Table 1 の展開可能な利得の棒グラフ。重なりが Benign、Medium、Hard、Extreme と狭くなるにつれ、ReAlloc は 0.97、0.79、0.71、0.57、支持制約つきの S-NN は 0.93、0.72、0.62、0.50、局所探索の R-Learner は 0.24、0.22、0.21、0.18、大域の S-NN は 0.02、0.01、0.01、0.00。Oracle Local は 1.10、0.92、0.83、0.68。"></svg>
+      <figcaption>図3　重なりの設定ごとの展開可能な利得（論文 Table 1 の数値から解説者が作図）。<span class="B">■</span> ReAlloc、■ 支持制約つきの S-NN（灰）、■ 局所探索の R-Learner（薄い灰）、<span class="A">■</span> 制約のない大域の S-NN、黒い横線は Oracle Local。</figcaption>
+    </figure>
+    <div class="tblwrap">
+      <table class="res">
+        <thead>
+          <tr><th></th><th colspan="4">展開可能な利得 / Safe Recovery</th><th colspan="3" class="gap">Hard の診断</th></tr>
+          <tr><th>手法</th><th>Benign</th><th>Medium</th><th>Hard</th><th>Extreme</th><th class="gap">Bias</th><th>NDCG</th><th>Regret</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Logging</td><td>.00 / –</td><td>.00 / –</td><td>.00 / –</td><td>.00 / –</td><td class="gap">–</td><td>–</td><td>–</td></tr>
+          <tr><td>Uniform</td><td>−.01 / –</td><td>−.03 / –</td><td>−.03 / –</td><td>−.01 / –</td><td class="gap">–</td><td>–</td><td>–</td></tr>
+          <tr><td>Additive ROI</td><td>.22 / .20</td><td>.21 / .22</td><td>.18 / .22</td><td>.16 / .23</td><td class="gap">−.02</td><td>.89</td><td>.78</td></tr>
+          <tr class="sep"><td>S-GBDT（大域）</td><td>.08<sup>1.0</sup> / .07</td><td>.03<sup>.8</sup> / .03</td><td>.01<sup>.6</sup> / .01</td><td>.02<sup>.7</sup> / .02</td><td class="gap">+.12</td><td>.70</td><td>2.62</td></tr>
+          <tr><td>S-NN（大域）</td><td>.02<sup>1.2</sup> / .02</td><td>.01<sup>1.1</sup> / .01</td><td>.01<sup>1.0</sup> / .01</td><td>.00<sup>1.0</sup> / .00</td><td class="gap">−.15</td><td>.89</td><td>.70</td></tr>
+          <tr class="sep"><td>S-GBDT（支持制約）</td><td>.75 / .68</td><td>.46 / .50</td><td>.32 / .39</td><td>.36 / .52</td><td class="gap">+.03</td><td>.70</td><td>2.62</td></tr>
+          <tr><td>S-NN（支持制約）</td><td>.93 / .84</td><td>.72 / .78</td><td>.62 / .74</td><td>.50 / .73</td><td class="gap">−.12</td><td>.89</td><td>.70</td></tr>
+          <tr class="sep"><td>S-GBDT（局所探索）</td><td>.01 / .01</td><td>.01 / .01</td><td>.00 / .00</td><td>.00 / .01</td><td class="gap">+.00</td><td>.70</td><td>2.62</td></tr>
+          <tr><td>S-NN（局所探索）</td><td>.91 / .82</td><td>.71 / .76</td><td>.61 / .73</td><td>.51 / .74</td><td class="gap">−.11</td><td>.89</td><td>.70</td></tr>
+          <tr><td>R-Learner（局所探索）</td><td>.24 / .21</td><td>.22 / .24</td><td>.21 / .25</td><td>.18 / .27</td><td class="gap">−.03</td><td class="best">.92</td><td class="best">.49</td></tr>
+          <tr class="ours"><td>ReAlloc（提案）</td><td class="best">.97 / .88</td><td class="best">.79 / .86</td><td class="best">.71 / .84</td><td class="best">.57 / .83</td><td class="gap">+.05</td><td>.92</td><td>.50</td></tr>
+          <tr class="sep"><td>Oracle Local</td><td>1.10 / 1.00</td><td>.92 / 1.00</td><td>.83 / 1.00</td><td>.68 / 1.00</td><td class="gap">–</td><td>–</td><td>–</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表1　論文 Table 1 の値。各セルは展開可能な利得 / Safe Recovery。制約のない大域の PTO では、支持を無視した利得を上付きで示す。下線は論文の太字に対応する（論文は大域の PTO の行の展開可能な利得も太字にしているが、ここでは省いた）。</p>
+    <p>制約のない大域の PTO は、支持を無視した利得なら 0.6〜1.2 あるのに、展開可能な利得としてはほとんど残らない。支持制約をつけた S-NN はその損失の大部分を取り戻すので、論文は安全でない大域の探索が PTO の失敗の大きな原因だとみる。<span class="B">ReAlloc</span> は 4 つの設定すべてで学習した方策の中で最も高く、展開可能な利得は 0.97 / 0.79 / 0.71 / 0.57、Oracle Local に対する比は 0.88 / 0.86 / 0.84 / 0.83 だった。最も強い S-NN との差は 0.04 / 0.07 / 0.09 / 0.06 である。一方、Hard の設定では局所探索の R-Learner が NDCG と後悔で ReAlloc をわずかに上回るが、展開可能な利得は 0.21 にとどまる。論文はこれを、1 歩の方向の質だけでは複数の歩の再配分の良さが決まらない証拠とみる。</p>
+    <p>部品を外した比較（論文 Table 2、交差の項を強めた Hard の設定）では、支持の確認を外すと推薦の 98.4% が支持の外に出て、展開可能な利得は 0.522 から 0.001 に落ちた。教師だけで局所の貪欲法を行うと支持の外には出ないが、利得は 0.144 にとどまる。直交化を外すと 0.412 だった。時間とともに支持が回転する実験（論文 Table 3）では、16 窓の設定で全履歴を使う教師と比べ、速い教師と遅い生徒の組合せは記憶量の 12.5%、学習時間の累計の 36.9% で、最終的な利得の 94.9%（0.080 対 0.084）を保った。</p>
+  </section>
+
+  <section id="taobao">
+    <div class="kicker">実データ</div>
+    <h2>タオバオのデータでは ReAlloc だけが支持の外の推薦を出さず、無作為化した探索トラフィックで介入を 33% に絞って DR の利得が最も高かった</h2>
+    <p>タオバオの 60 日分、50 万商品のデータを使う。各商品は固定の予算を有料広告と販促の特典に分ける。通常のトラフィックでは、リスク管理のため再配分がいまの配分の近くに集まり、重なりが小さく IPS の推定も不安定なので、方向の順位づけの評価にだけ使う。動かした事象ごとに、同じ日・同じ第 1 階層カテゴリで動かさなかった商品を決定前の共変量でマッチングし、評価用モデルで予測できる需要を除いた残差の差 \(R_e\) を作る。マッチングで観測していない交絡は除けないので、\(R_e\) は順位づけの評価にだけ使う、と論文は断っている。方策の価値は商品の 10% で再配分の方向と大きさを既知の傾向スコアで無作為化した探索トラフィックで、二重頑健（DR）のオフ方策評価により推定する。</p>
+    <div class="tblwrap">
+      <table class="res">
+        <thead>
+          <tr><th></th><th colspan="4">A. 通常のトラフィック</th><th colspan="4" class="gap">B. 無作為化した探索トラフィック</th></tr>
+          <tr><th>手法</th><th>\(\rho(G,R)\)</th><th>商品内の一致</th><th>上位と下位の差</th><th>支持の外 @ 更新率</th><th class="gap">DR 利得</th><th>介入率</th><th>介入あたり</th><th>一致時の利得</th></tr>
+        </thead>
+        <tbody>
+          <tr class="ours"><td>ReAlloc（提案）</td><td>.028</td><td>.512</td><td>.023</td><td class="best">.000 @ .31</td><td class="gap best">.025</td><td>.33</td><td class="best">.069</td><td>.098</td></tr>
+          <tr><td>ReAlloc（支持の確認なし）</td><td>.028</td><td>.512</td><td>.023</td><td>.678 @ .32</td><td class="gap">−.021</td><td>.96</td><td>−.021</td><td>−.040</td></tr>
+          <tr class="sep"><td>PTO-Local</td><td>.010</td><td>.507</td><td>.012</td><td>.675 @ .31</td><td class="gap">−.019</td><td>.97</td><td>−.020</td><td>−.025</td></tr>
+          <tr><td>Teacher-Only</td><td>.017</td><td>.509</td><td>.011</td><td>.663 @ .27</td><td class="gap">−.019</td><td>.92</td><td>−.021</td><td>−.024</td></tr>
+          <tr><td>Context-Only</td><td>.019</td><td>.506</td><td>.007</td><td>.696 @ .33</td><td class="gap">−.015</td><td>.97</td><td>−.015</td><td>−.022</td></tr>
+          <tr class="sep"><td>VCNet</td><td>.029</td><td>.514</td><td>.026</td><td>.660 @ .34</td><td class="gap">.022</td><td>.98</td><td>.023</td><td>.073</td></tr>
+          <tr><td>GIKS</td><td>.026</td><td>.513</td><td>.023</td><td>.657 @ .33</td><td class="gap">.022</td><td>.98</td><td>.022</td><td>.070</td></tr>
+          <tr><td>AdditiveROI</td><td class="best">.031</td><td class="best">.516</td><td class="best">.029</td><td>.575 @ .34</td><td class="gap">.023</td><td>.97</td><td>.024</td><td>.078</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表2　論文 Table 4 の点推定値（信頼区間は省略。下線は論文の太字）。ReAlloc の \(\rho\) の区間は [.021, .036]、DR 利得の区間は [.012, .043]、AdditiveROI の DR 利得の区間は [.015, .032]。</p>
+    <p>通常のトラフィックでは、マッチングした残差の標準偏差がおよそ 0.34 なのに対し、1 回の移動の真の効果の標準偏差はおよそ 0.018 で、真の効果を知る順位づけでも Spearman 相関はおよそ 0.05 が上限になる（モンテカルロで 0.050 ± 0.004）。この中で ReAlloc の \(\rho\) は 0.028 で、AdditiveROI の 0.031 や VCNet の 0.029 と同程度だった。差がはっきり出たのは支持の外の推薦で、比較手法は 0.575〜0.696、支持の確認を外した ReAlloc は 0.678 だったのに対し、<span class="B">ReAlloc</span> は更新率 0.31 を保ったまま 0.000 だった。</p>
+    <p>無作為化した探索トラフィックでは、ReAlloc の DR 利得が 0.025 で最も高く、介入したのは全体の 33% だった。AdditiveROI は 97% に介入して DR 利得は 0.023 で、介入 1 回あたりの利得は ReAlloc が 0.069、AdditiveROI が 0.024 である。支持の確認を外した ReAlloc は DR 利得が −0.021 と負になった。論文は、予算や価格を頻繁に変えると見えない摩擦のコストがかかり、商品の価格が不安定になり、利用者の信頼も損なわれうるので、介入を減らして精度を上げる戦略が実務では好ましいと述べる。</p>
+  </section>
+
+  <section id="abtest">
+    <div class="kicker">オンライン A/B テスト</div>
+    <h2>14 日間の A/B テストでは支払い注文が 3.5% 増え、総費用は減り、GMV は 2.6% 減った</h2>
+    <p>対象になった 30 万商品を商品単位で無作為に分け、10% を <span class="B">ReAlloc</span>、残りを対照の AdditiveROI に割り当てて 14 日間比べた。商品単位で無作為化して予算の干渉を防ぎ、どちらの群にも同じ対象条件とリスクの制約をかけている。</p>
+    <div class="tblwrap">
+      <table class="res" style="min-width: 28rem;">
+        <thead>
+          <tr><th>指標</th><th>効果</th><th>95% 信頼区間</th><th>p 値</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>支払い注文</td><td>+3.5%</td><td>[+2.8%, +5.1%]</td><td>.001</td></tr>
+          <tr><td>GMV</td><td>−2.6%</td><td>[−3.1%, −1.1%]</td><td>.003</td></tr>
+          <tr><td>総費用</td><td>−2.5%</td><td>[−2.0%, −0.8%]</td><td>.006</td></tr>
+          <tr><td>マーケティング ROI</td><td>−0.1%</td><td>[−1.8%, +1.5%]</td><td>.820</td></tr>
+          <tr><td>利益率</td><td>+1.42pt</td><td>[+0.8pt, +2.0pt]</td><td>.001</td></tr>
+          <tr><td>プラットフォームの収入</td><td>+3.2pt</td><td>[+2.1pt, +4.4pt]</td><td>.001</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表3　論文 Table 5 の値をそのまま写した。本文では支払い注文 +3.53%、総費用 −2.47%、GMV −2.64% と小数 2 桁で書かれている。本文は利益率とプラットフォームの収入をどちらも +3.26 ポイントとしているが、表の利益率は +1.42pt、収入は +3.2pt で一致しない。総費用の点推定 −2.5% は表の信頼区間 [−2.0%, −0.8%] の外にある。どちらも原典のままにした。</p>
+    <p>支払い注文は 3.5% 増え、総費用は減り、マーケティング ROI は統計的に変わらなかった。一方で GMV は 2.6% 減っており、論文は、取引は増えて費用は減り収益性も上がったが、平均注文額と GMV とのトレードオフがあると述べている。</p>
+  </section>
+
+  <section id="budget">
+    <div class="kicker">予算制約つきアップリフトの中での位置づけ</div>
+    <h2>1 件の決定の固定予算をチャネルの間でどう分けるかを、因果的な限界効果の場から決める</h2>
+    <ul class="def">
+      <li><b>推定するもの</b>　配分を単体の接空間の方向に動かしたときの因果的な限界効果の場 \(g^\star=\Pi_{\mathcal T}\nabla_p\mu\)。直交化した教師が局所で推定し、生徒がスカラーのポテンシャル \(s_\theta\) として蓄える。方策は生徒のポテンシャル差を使った局所の貪欲な探索で決まる。</li>
+      <li><b>コストの扱い</b>　総額は決まっていて、チャネルの間の比率だけを選ぶ。どれかのチャネルを増やすと別のチャネルが同じだけ減る。A/B テストでは総費用とマーケティング ROI も報告している。</li>
+      <li><b>処置の種類</b>　\(K\) チャネルへの連続の配分比率（単体 \(\Delta^{K-1}\) 上の点）。合成実験は \(K=3\)、タオバオでは有料広告と販促の特典に分ける。</li>
+      <li><b>予算制約</b>　決定ごと（タオバオでは商品ごと）の総額の固定。さらに、ログの支持の外に出ないこと、配分を動かす経路の長さを \(L_{\max}\) 以下に抑えることを安全のための制約として置く。</li>
+      <li><b>データ</b>　過去の方策が選んだ配分の観察ログで学習する。評価には反実仮想が分かる合成データ、タオバオの通常のトラフィック（マッチングによる順位づけの評価）、商品の 10% で配分を無作為化した探索トラフィック（DR のオフ方策評価）、オンライン A/B テストを使う。</li>
+    </ul>
+    <p>このリストの多くの論文との違いを補足しておく（解説者の注）。論文は、<a href="../lbcf/">LBCF</a>、<a href="../e3ir/">E3IR</a>、<a href="../online-mckp/">Albert &amp; Goldenberg のオンライン MCKP</a> のような予算制約つきのアップリフト手法が、ナップザック問題で利用者の間に資源を配る一方、利用者ごとの処置をスカラーか離散に限っていると指摘し、自分たちの設定をそれと区別する。ReAlloc が決めるのは 1 件の決定の中での配分の比率で、利用者や商品の間で総予算を配る問題は扱っていない。また、理論の保証は支持の中で \(L_{\max}\) 以内の移動で届く配分に限った後悔で、単体全体の最適な配分との差ではない。</p>
+    <p class="src">このページの数値は arXiv v1（2026 年 7 月 30 日）の LaTeX ソースと PDF の本文・表・付録による。論文の図は arXiv の既定のライセンス（非独占的な配布の許諾）のため使わず、模式図と表は解説者が作った。部品を外した比較の本文は「Oracle Local の利得の約 60% を取り戻す」と書くが、論文 Table 2 の ReAlloc の Rec. は .455 で一致しない。このページでは表の値だけを使った。</p>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@misc{liu2026multichannel,
+  title         = {Multi-channel Uplift Policy Learning},
+  author        = {Liu, Changjian and Wang, Tianyu and Deng, Xiaoxuan and Zhu, Wentao and Xu, Yuwei and Jin, Junqi and Gao, Yong and Yu, Chuan and Xu, Jian and Zheng, Bo},
+  year          = {2026},
+  eprint        = {2607.28182},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.LG}
+}</pre>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false
+});
+
+var NS = 'http://www.w3.org/2000/svg', A = '#C2410C', B = '#1D4ED8', INK = '#16202E', MUTED = '#5B6676', HAIR = '#D9DEE6';
+function mk(svg) {
+  return function (tag, a, txt) {
+    var e = document.createElementNS(NS, tag);
+    for (var k in a) e.setAttribute(k, a[k]);
+    if (txt != null) e.textContent = txt;
+    svg.appendChild(e);
+    return e;
+  };
+}
+
+// ---------- figure 3: Table 1 (arXiv v1), deployable uplift by regime ----------
+(function () {
+  var svg = document.getElementById('fig-static'); if (!svg) return;
+  var el = mk(svg);
+  var regimes = ['Benign', 'Medium', 'Hard', 'Extreme'];
+  var oracle = [1.10, 0.92, 0.83, 0.68];
+  var series = [
+    { name: 'ReAlloc', vals: [0.97, 0.79, 0.71, 0.57], col: B },
+    { name: 'S-NN（支持制約）', vals: [0.93, 0.72, 0.62, 0.50], col: '#8A94A6' },
+    { name: 'R-Learner（局所）', vals: [0.24, 0.22, 0.21, 0.18], col: '#CBD2DC' },
+    { name: 'S-NN（大域）', vals: [0.02, 0.01, 0.01, 0.00], col: A }
+  ];
+  var X0 = 64, Y0 = 270, H = 200, GW = 140, BW = 24, GAP = 4;
+  function py(v) { return Y0 - v / 1.2 * H; }
+  [0, 0.2, 0.4, 0.6, 0.8, 1.0, 1.2].forEach(function (v) {
+    el('line', { x1: X0, x2: X0 + GW * 4, y1: py(v), y2: py(v), stroke: HAIR });
+    el('text', { x: X0 - 8, y: py(v) + 4, 'font-size': 12, fill: MUTED, 'text-anchor': 'end' }, v.toFixed(1));
+  });
+  regimes.forEach(function (r, i) {
+    var gx = X0 + GW * i + 12;
+    series.forEach(function (s, j) {
+      var v = s.vals[i], x = gx + j * (BW + GAP);
+      el('rect', { x: x, y: py(v), width: BW, height: Math.max(Y0 - py(v), 1), rx: 2, fill: s.col });
+      if (j < 2) el('text', { x: x + BW / 2, y: py(v) - 5, 'font-size': 11, fill: j === 0 ? B : MUTED, 'text-anchor': 'middle', 'font-weight': j === 0 ? 650 : 400 }, v.toFixed(2).replace(/^0/, ''));
+    });
+    var ox0 = gx - 4, ox1 = gx + 4 * (BW + GAP);
+    el('line', { x1: ox0, x2: ox1, y1: py(oracle[i]), y2: py(oracle[i]), stroke: INK, 'stroke-width': 2 });
+    el('text', { x: gx + 2 * (BW + GAP) - GAP / 2, y: Y0 + 20, 'font-size': 13, 'font-weight': 600, fill: INK, 'text-anchor': 'middle' }, r);
+  });
+  el('text', { x: X0 + GW * 2, y: Y0 + 44, 'font-size': 12.5, fill: MUTED, 'text-anchor': 'middle' }, '過去の配分の重なりが狭くなる →');
+  el('text', { x: 18, y: 24, 'font-size': 12.5, fill: MUTED }, '展開可能な利得');
+  el('line', { x1: X0 + GW * 4 - 128, x2: X0 + GW * 4 - 104, y1: 20, y2: 20, stroke: INK, 'stroke-width': 2 });
+  el('text', { x: X0 + GW * 4 - 98, y: 24, 'font-size': 12.5, fill: INK }, 'Oracle Local');
+})();
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

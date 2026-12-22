@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>干渉があるときの処置の割当ての最適化（論文解説）</title>
+<meta name="description" content="Optimizing Treatment Allocation in the Presence of Interference（European Journal of Operational Research 2026）の非公式の解説。干渉を考慮した因果推定器で総効果を予測し、影響最大化の探索アルゴリズムで予算 k 人の配り方を選ぶ OTAPI。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE — template v0 (to become a skill)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Section: kicker label -> one-sentence claim (h2) -> short prose -> one figure.
+   Colour : two semantic accents only, used consistently in text, maths, figures and the teaser.
+            --a  (orange) = ranking by each person's own effect (uplift modelling / TARNet),
+                         which ignores spillover to neighbours
+            --b  (blue)   = OTAPI: predicted total effect of the whole allocation, optimised
+                         over sets of k people (greedy / genetic algorithm)
+   Lang   : Japanese only (unofficial explainer of someone else's paper). data-lang="ja" is fixed;
+            it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+html[data-lang="en"] .lead { line-height: 1.45; letter-spacing: -0.005em; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-en); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+html[data-lang="ja"] .tb { font-family: var(--font-ja); }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.5rem/1.15 var(--font-en); letter-spacing: -0.02em; }
+html[data-lang="ja"] .points .k { font-family: var(--font-ja); font-size: 1.3rem; letter-spacing: 0; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+html[data-lang="ja"] .kicker { letter-spacing: 0.08em; }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 30ch; }
+html[data-lang="en"] h2 { line-height: 1.2; letter-spacing: -0.018em; }
+html[data-lang="ja"] h2 { max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.75rem; }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- interactive figure (optional; markup in the example page) ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: minmax(14rem, 18rem) 1fr; gap: 1.6rem; background: var(--paper); }
+.ctrl { display: flex; flex-direction: column; gap: 1.1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl .mix { height: 10px; border-radius: 999px; overflow: hidden; display: flex; background: var(--a); }
+.ctrl .mix i { display: block; background: var(--b); height: 100%; }
+.ctrl .legend { display: flex; justify-content: space-between; font-size: 0.82rem; color: var(--muted); }
+.grid { display: grid; grid-template-columns: auto 1fr 1fr; gap: 0.5rem 0.75rem; align-items: stretch; font-size: 0.92rem; }
+.grid .h { font-weight: 600; color: var(--muted); font-size: 0.82rem; align-self: end; }
+.cell { border: 1px solid var(--hair); border-radius: 10px; padding: 0.65rem 0.75rem; display: flex; flex-direction: column; gap: 0.4rem; }
+.cell .bar { height: 8px; background: var(--panel); border-radius: 999px; overflow: hidden; display: flex; }
+.cell .bar i { display: block; height: 100%; }
+.cell .bar i.fa { background: var(--a); } .cell .bar i.fb { background: var(--b); }
+.cell .nums { display: flex; justify-content: space-between; font: 500 0.85rem var(--font-mono); gap: 0.5rem; }
+.cell.bad { border-color: var(--a); background: var(--a-soft); }
+.rowlab { display: flex; flex-direction: column; justify-content: center; font-weight: 600; font-size: 0.88rem; line-height: 1.35; }
+.rowlab small { font-weight: 400; color: var(--muted); }
+.note { font-size: 0.88rem; color: var(--muted); grid-column: 1 / -1; line-height: 1.6; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+.points .k .katex { font-size: 1.1em; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+/* ---------- table (this page) ---------- */
+.tablewrap { max-width: var(--prose); overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 0.92rem; font-variant-numeric: tabular-nums; }
+caption { caption-side: bottom; text-align: left; font-size: 0.9rem; color: var(--muted); padding-top: 0.6rem; line-height: 1.6; white-space: normal; }
+th, td { padding: 0.45rem 0.6rem; border-bottom: 1px solid var(--hair); text-align: right; white-space: nowrap; }
+th:first-child, td:first-child { text-align: left; }
+th { font-weight: 600; color: var(--muted); font-size: 0.85rem; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  .lab { grid-template-columns: 1fr; padding: 1rem; }
+  .cell .nums { flex-direction: column; gap: 0; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← 予算制約つきアップリフトモデリング 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">European Journal of Operational Research · 2026</div>
+  <h1>Optimizing Treatment Allocation in the Presence of Interference</h1>
+  <p class="subtitle">干渉があるときの処置の割当てを最適化する</p>
+
+  <ul class="authors">
+    <li><b>Daan Caljon</b><span>KU Leuven</span></li>
+    <li><b>Jente Van Belle</b><span>KU Leuven</span></li>
+    <li><b>Jeroen Berrevoets</b><span>University of Cambridge</span></li>
+    <li><b>Wouter Verbeke</b><span>KU Leuven</span></li>
+  </ul>
+
+  <p class="lead">アップリフトモデリングでは、効果の推定値が大きい順に上位 \(k\) 人へ処置を配る。しかし顧客どうしが影響し合うネットワークでは、ある人に配るかどうかで、隣人に配る価値も変わる。そのため<span class="A">効果の順に並べる割当て</span>は最適にならない。この論文は干渉を考慮した因果推定器で処置全体の総効果を予測し、その予測を影響最大化の探索アルゴリズムの目的関数にする <span class="B">OTAPI</span> を提案する。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://doi.org/10.1016/j.ejor.2025.09.015">Paper</a>
+    <a class="btn" href="https://arxiv.org/abs/2410.00075">arXiv</a>
+    <a class="btn" href="https://github.com/daan-caljon/OTAPI">Code</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。効果の順に2人を選ぶ例、ハブの1人に配ると隣人4人に波及する例、OTAPIの貪欲法が総効果の大きい2人を選ぶ例、Flickr で OG と配布先が重なる割合、タイトルの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">上位 \(k\) 人に配る方法は使えない</span><span class="d">ある人の総効果は、自分が処置されるかと、隣人のうち何割が処置されるかで決まる。誰に配ると得かがほかの配布先しだいで変わるので、1 人ずつの値で並べられない。</span></li>
+    <li><span class="k">推定と組合せ最適化の 2 段階</span><span class="d">GNN にもとづく因果推定器 NetEst で、任意の配り方の総効果を予測する。その予測値を目的関数にして、貪欲法か遺伝的アルゴリズムで \(k\) 人を選ぶ。</span></li>
+    <li><span class="k">配布先の 82% が OG と一致</span><span class="d">Flickr で \(k = 5\%\) のとき、OTAPI-GA の配布先の 82% が、真の生成過程を使う貪欲法（OG）と重なった。効果の順に選ぶ TARNet は 8% だった（論文 Figure 8）。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>隣人どうしが影響し合うと、効果の推定値の順に上位 \(k\) 人へ配る方法は最適でなくなる</h2>
+    <p>アップリフトモデリング（UM）は各人の個別処置効果（ITE）を推定し、推定値の大きい順に上位 \(k\) 人を処置する。この方法は、人どうしが互いに影響しないことを前提にしている。バイラルマーケティングやワクチン接種のように、処置を受けた人が周りの人の行動まで変える場面では、この前提が成り立たない。論文は、ネットワークへの影響が大きい人を見落とすことや、つながった人をまとめて処置してしまうことを挙げている。つながった人のうち 1 人だけを処置しても、総効果はほとんど変わらないかもしれない。</p>
+    <p>ネットワーク上で予算 \(k\) のもとで処置する人を選ぶ問題は、影響最大化（IM）として研究されてきた。NP 困難なので、貪欲法などのヒューリスティックで解く。論文は従来の IM の限界を 3 つ挙げる。ノードの特徴量をほとんど使わない。処置の直接効果は全員で同じとみなす。影響の広がり方（拡散過程）をデータではなく仮定で決めている。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 640 330" role="img" aria-label="模式図。左に、ハブ H と葉 4 人からなる星形のネットワーク、右に、つながった 2 人 X と Y。自分への効果は H が 0.20、葉が 0.25、X が 0.35、Y が 0.30。隣人のうち処置された割合に 0.4 を掛けた分だけ結果が上がるとする。効果の順に X と Y を選ぶと総効果は 1.45、H と X を選ぶと 2.55 になる。">
+        <g font-size="15" fill="#16202E">
+          <text x="16" y="28" font-weight="600" fill="#C2410C">自分への効果の順に 2 人：X、Y</text>
+          <text x="336" y="28" font-weight="600" fill="#1D4ED8">総効果で選ぶ 2 人：H、X</text>
+        </g>
+        <!-- left panel -->
+        <g stroke="#CBD2DC" stroke-width="2">
+          <line x1="90" y1="150" x2="40" y2="90"/><line x1="90" y1="150" x2="140" y2="90"/><line x1="90" y1="150" x2="40" y2="210"/><line x1="90" y1="150" x2="140" y2="210"/>
+          <line x1="215" y1="110" x2="270" y2="190"/>
+          <line x1="410" y1="150" x2="360" y2="90"/><line x1="410" y1="150" x2="460" y2="90"/><line x1="410" y1="150" x2="360" y2="210"/><line x1="410" y1="150" x2="460" y2="210"/>
+          <line x1="535" y1="110" x2="590" y2="190"/>
+        </g>
+        <g font-size="14" font-weight="600" text-anchor="middle">
+          <circle cx="90" cy="150" r="20" fill="#fff" stroke="#CBD2DC" stroke-width="2"/><text x="90" y="155">H</text>
+          <circle cx="40" cy="90" r="16" fill="#fff" stroke="#CBD2DC" stroke-width="2"/><circle cx="140" cy="90" r="16" fill="#fff" stroke="#CBD2DC" stroke-width="2"/>
+          <circle cx="40" cy="210" r="16" fill="#fff" stroke="#CBD2DC" stroke-width="2"/><circle cx="140" cy="210" r="16" fill="#fff" stroke="#CBD2DC" stroke-width="2"/>
+          <circle cx="215" cy="110" r="20" fill="#C2410C"/><text x="215" y="115" fill="#fff">X</text>
+          <circle cx="270" cy="190" r="20" fill="#C2410C"/><text x="270" y="195" fill="#fff">Y</text>
+          <circle cx="410" cy="150" r="20" fill="#1D4ED8"/><text x="410" y="155" fill="#fff">H</text>
+          <circle cx="360" cy="90" r="16" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="2"/><circle cx="460" cy="90" r="16" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="2"/>
+          <circle cx="360" cy="210" r="16" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="2"/><circle cx="460" cy="210" r="16" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="2"/>
+          <circle cx="535" cy="110" r="20" fill="#1D4ED8"/><text x="535" y="115" fill="#fff">X</text>
+          <circle cx="590" cy="190" r="20" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="2"/><text x="590" y="195">Y</text>
+        </g>
+        <g font-size="13" fill="#5B6676" text-anchor="middle">
+          <text x="90" y="188">0.20</text><text x="40" y="66">0.25</text><text x="140" y="66">0.25</text><text x="40" y="244">0.25</text><text x="140" y="244">0.25</text>
+          <text x="215" y="80">0.35</text><text x="270" y="228">0.30</text>
+        </g>
+        <g font-size="15" fill="#16202E">
+          <text x="16" y="282">X：0.35 + 0.4 ＝ 0.75</text>
+          <text x="16" y="304">Y：0.30 + 0.4 ＝ 0.70</text>
+          <text x="200" y="304" font-weight="650" fill="#C2410C" font-size="17">計 1.45</text>
+          <text x="336" y="260">H：0.20　葉 4 人：0.4 × 4 ＝ 1.6</text>
+          <text x="336" y="282">X：0.35　Y：0.4</text>
+          <text x="520" y="304" font-weight="650" fill="#1D4ED8" font-size="17">計 2.55</text>
+        </g>
+      </svg>
+      <figcaption>図1　模式図。ノードのそばの数字は自分が処置されたときの効果で、隣人のうち処置された割合 × 0.4 だけ結果が上がると解説者が仮定した。効果の順に選ぶと、ハブ H に配って葉の 4 人に波及させる機会を逃す。数値はすべて解説者が置いた例で、論文のデータではない。</figcaption>
+    </figure>
+  </section>
+
+  <section id="setup-problem">
+    <div class="kicker">定式化</div>
+    <h2>目的は各人の総効果 \(\omega_i(t_i, z_i)\) の和を、処置する人数が \(k\) 以下という制約のもとで最大にすることである</h2>
+    <p>無向ネットワーク \(\mathcal G = (\mathcal N, \mathcal E)\) の各ノード \(i\) は、特徴量 \(X_i\)、二値の処置 \(T_i\)、二値の結果 \(Y_i\)（買うかどうかなど）を持つ。隣人 \(\mathcal N_i\) の処置は、露出の写像で 1 つの値にまとめる。論文は先行研究にならい、隣人のうち処置された人の割合を使う。</p>
+    <div class="eq">\[ Z_i = \frac{\sum_{j \in \mathcal N_i} T_j}{|\mathcal N_i|} \]</div>
+    <p>潜在的な結果は \(Y_i(t, z)\) と書く。結果 \(Y_i\) には自分の処置と特徴量に加え、隣人の処置と特徴量も影響しうる。結果が時間を追って隣人に伝わる「伝染」は考えない。一貫性、重なり（\(\delta &lt; p(T_i = 1 \mid x_i, x_{\mathcal N_i}) &lt; 1-\delta\)）、そして \(X_i, X_{\mathcal N_i}\) で条件づけた強い無視可能性を仮定する。この仮定のもとで、次の効果が観測データから識別できる（付録 A）。</p>
+    <ul class="def">
+      <li><strong>MITE</strong>（周辺の個別処置効果）：隣人の露出を \(z\) に固定したときの、自分の処置の効果 \(\tau_i(z) = \mathbb E[Y_i(1,z) - Y_i(0,z) \mid x_i, x_{\mathcal N_i}]\)。</li>
+      <li><strong>波及効果</strong>：隣人の処置が自分に与える効果 \(\delta_i(t,z) = \mathbb E[Y_i(t,z) - Y_i(t,0) \mid x_i, x_{\mathcal N_i}]\)。自分の処置が隣人に与える効果ではない。</li>
+      <li><strong>ITTE</strong>（個別の総処置効果）：配り方全体がその人に与える効果 \(\omega_i(t,z) = \mathbb E[Y_i(t,z) - Y_i(0,0) \mid x_i, x_{\mathcal N_i}]\)。\(t=0\) なら \(\delta_i(0,z)\)、\(t=1\) なら \(\delta_i(0,z) + \tau_i(z)\) に分解できる（付録 C）。</li>
+    </ul>
+    <p>処置の配り方 \(\mathbf t = \{t_i\}\) を決めれば、各人の \(z_i\) も決まる。論文はこの和を最大にする問題として定式化する。</p>
+    <div class="eq">\[ \mathbf t^{*} = \arg\max_{\mathbf t} \sum_{i \in \mathcal N} \omega_i(t_i, z_i) \quad \text{s.t.} \quad \sum_{i \in \mathcal N} t_i \le k \]</div>
+    <p>UM も同じ目的を持つが、ITE で並べて上位 \(k\) 人を選ぶ。干渉があると \(\omega_i\) はほかの誰に配るかで変わるので、ITTE で並べる方法も使えない。また UM がふつう推定する ITE は、隣人の特徴量と露出について周辺化した量である（付録 B）。論文は、干渉があるとこの量から MITE や ITTE を推定すると偏りうると述べる。</p>
+  </section>
+
+  <section id="method">
+    <div class="kicker">提案手法</div>
+    <h2>OTAPI は干渉を考慮した因果推定器で総効果を予測し、その予測を影響最大化の探索アルゴリズムの目的関数に使う</h2>
+    <p>OTAPI（Optimizing Treatment Allocation in the Presence of Interference）は 2 段階からなる。第 1 段階では、過去の施策の観察データで<strong>関係的な因果推定器</strong> \(M(x_i, x_{\mathcal N_i}, t_i, z_i)\) を学習する。個人の情報とネットワークの情報の両方を使って、潜在的な結果を予測するモデルである。第 2 段階ではその予測から総効果を計算する。</p>
+    <div class="eq">\[ \hat\omega_i(t_i, z_i) = M(x_i, x_{\mathcal N_i}, t_i, z_i) - M(x_i, x_{\mathcal N_i}, 0, 0) \]</div>
+    <p>この \(\sum_i \hat\omega_i\) を目的関数にして、IM の探索アルゴリズムで配り方を選ぶ。拡散過程を仮定したモンテカルロ・シミュレーションの代わりに、データから学んだ推定値を使うわけである。配り方を決めるネットワークは、学習に使ったものと違ってもよい（論文の Figure 1 の Unseen network）。論文は、ソーシャルネットワークが時間とともに変わる点でこれを利点に挙げる。</p>
+    <figure>
+      <img src="assets/fig1_overview.png" alt="OTAPI の全体像。左の Step 1 では、処置の配り方 t とネットワークを入力に因果推定器を学習し、予測した結果と実際の結果を損失で比べる。右の Step 2 では、学習済みの推定器と最適化アルゴリズムが往復しながら、予算 k = 2 のもとで実行可能な配り方の中から、未知のネットワークに対する最適な配り方 t* を選ぶ。" loading="lazy">
+      <figcaption>図2　OTAPI の全体像（論文の Figure 1、arXiv v2、CC BY 4.0）。Step 1 で因果推定器を学習し、Step 2 で、その推定器が出す総効果を最適化アルゴリズムの目的関数にする。</figcaption>
+    </figure>
+    <p>推定器には Jiang と Sun の NetEst を一部変えて使う。GCN と MLP で表現 \(\phi_i\) を作り、そこから結果を予測する。交絡を抑えるため、表現から処置 \(t_i\) と露出 \(z_i\) を当てる 2 つの識別器を敵対的に置く。識別器の予測を一様分布に近づける正則化をかけ、表現に処置や露出の手がかりが残らないようにする。</p>
+    <div class="eq">\[ L_{uT} = \frac{1}{N}\sum_{i}(\hat t_i - 0.5)^2, \qquad L_{uZ} = \frac{1}{N}\sum_{i}(\hat z_i - c_i)^2, \qquad L_{\text{comb}} = L_Y + \alpha L_{uT} + \gamma L_{uZ} \]</div>
+    <p>\(c_i\) は反復のたびに \([0,1]\) から一様に引く値である。\(\alpha = \gamma = 0.5\) とした。元の NetEst からは結果を二値にしたことと、\(x_i\) と \(x_{\mathcal N_i}\) を分けるエンコーダ \(e_\phi\) を足したことが変わっている。論文は、OTAPI はどの推定器とも組み合わせられると述べる。</p>
+    <p>探索アルゴリズムは 2 つを試す。<strong>OTAPI-GR</strong>（貪欲法）は配布先を 1 人ずつ増やす。各回で、まだ選んでいない人を加えたときの推定総効果の増分を全員について計算し、最大の人を加える。<strong>OTAPI-GA</strong>（遺伝的アルゴリズム）は、配り方のベクトルの集団を交叉と突然変異で改良していく。適応度は推定総効果で、予算を超えた解の適応度は 0 にする。初期集団には次数による解と Single Discount の解を入れ、残りは無作為に作る。世代数は \(k \le 100\) なら \(37k + 300\)、それより大きければ 5,000 とした。</p>
+  </section>
+
+  <section id="experiment-setup">
+    <div class="kicker">実験の設定</div>
+    <h2>真の総効果がわかるように合成・半合成のデータを作り、学習に使っていないネットワークで配り方を比べた</h2>
+    <p>総効果は観測できないので、論文の因果構造（論文の Figure 2）に沿ってデータを生成する。合成データでは、Barabási–Albert モデル（\(m=2\)）で 5,000 ノードのネットワークを学習・検証・テスト用に 3 つ作り、各ノードに標準正規分布から 10 個の特徴量を与える。処置の確率は自分と隣人の特徴量で決まるので、交絡がある。結果の確率は次の式で生成する。</p>
+    <div class="eq">\[ y_i^{\text{prob}} = \sigma\big(\beta_0 + h_i\,\beta_{\text{individual}}\, t_i + h_i\,\beta_{\text{spillover}}\, z_i + \beta_{XY} u_i + \beta_{NY} u_{\mathcal N_i} + \beta_\epsilon \epsilon\big) \]</div>
+    <p>\(h_i\) は特徴量で決まる感応度で、直接効果と波及効果の大きさは完全に相関する。処置に反応しやすい人は隣人の処置にも反応しやすい、という考えによる。\(\beta_{\text{spillover}}\) は実験によって 0 から 0.7 まで変え、ほかの係数は固定した（\(\beta_0 = -3\)、\(\beta_{\text{individual}} = 1\) など）。</p>
+    <p>半合成データでは、BlogCatalog（BC）、Flickr、Enron のメールのネットワーク構造を使い、処置と結果は上と同じ生成過程で作る（\(\beta_{\text{spillover}} = 0.3\)）。各ネットワークは METIS で学習・検証・テストの 3 つに分割する。テスト用の部分は Flickr が 2,358 ノード、BC が 1,784 ノード、Enron が 11,232 ノードである。Enron には特徴量がないので、node2vec で 100 次元の特徴量を作った。Enron は昇給（処置）によって離職（結果）の連鎖を防ぐ場面を想定している。</p>
+    <p>比較する方法は次のとおりである。</p>
+    <ul class="def">
+      <li><strong>DEG</strong>、<strong>SD</strong>（Single Discount）：次数の大きい順に選ぶ。SD は選んだノードの辺を消して次数を計算し直しながら選ぶ。</li>
+      <li><strong>CELF</strong>：独立カスケードモデル（\(p = 0.01\)）を仮定し、各ステップで 1,000 回のシミュレーションをする IM の貪欲法。</li>
+      <li><strong><span class="A">TARNet</span></strong>：ネットワークの情報を使わずに ITE を推定し、上位 \(k\) 人を選ぶ UM の方法。</li>
+      <li><strong>OG</strong>（Oracle Greedy）：真の生成過程を目的関数にした貪欲法。完全なモデルを持っている場合の目安だが、最適解である保証はない。</li>
+    </ul>
+    <p>評価指標は、無作為に \(k\) 人を選ぶ配り方（100 通りの平均）と比べた総効果の比 \(\text{Liftup}_m(k) = \text{TTE}_m(k) / \text{TTE}_{\text{random}}(k)\) である。期待結果の和の比（RISEO）も示している。</p>
+    <p class="src">このページの数値と図は arXiv v2（2025 年 6 月 4 日）の本文・付録による。EJOR 掲載版（328 巻 2 号、620–632 ページ）の本文は照合していない。論文の結果はほとんどが図で示されているので、このページでは図から値を読み取らず、本文の記述と、論文が数値で示した表（Table 1）と類似度の行列（Figure 8）を紹介する。</p>
+  </section>
+
+  <section id="result-budget">
+    <div class="kicker">実験の結果 1</div>
+    <h2>Flickr と BC ではどの \(k\) でも OTAPI が比較手法と同等以上で、Flickr では OG にほぼ並んだ</h2>
+    <p>両データのテスト用ネットワークで、<span class="B">OTAPI-GR と OTAPI-GA</span> はすべての \(k\) で、ほかのどの方法と比べても上回るか同等だった。特に Flickr では OG に近い。2 つの OTAPI はほとんど同じ性能で、図では曲線が重なっている。</p>
+    <p>\(k\) が小さいうちは、ネットワークを使う方法（DEG、SD、CELF）が <span class="A">TARNet</span> を上回る。どちらのネットワークも次数がべき分布に従い、次数の非常に大きい少数のノードを処置すると全体への影響が大きいからである。\(k\) が大きくなると、TARNet は CELF、DEG、SD を逆転する。BC では早くも小さな \(k\) で逆転した。論文は、\(k\) が大きいほど波及効果より MITE の大きい人を見つけることが重要になり、OTAPI は両方を捉えるのでどの \(k\) でもよい、と説明している。</p>
+    <div class="pair">
+      <figure>
+        <img src="assets/fig2_liftup_flickr.png" alt="Flickr のテスト用ネットワークで、Liftup を処置する割合 k に対して描いた図。k が小さいほど Liftup が高く、OTAPI-GA と OTAPI-GR は OG のすぐ下で重なる。DEG と SD は小さい k では近いが、k が増えると下がる。TARNet は小さい k では低く、k が大きくなると DEG・SD・CELF を上回る。" loading="lazy">
+        <figcaption>図3　Flickr での Liftup と \(k\)（論文の Figure 4(a)、CC BY 4.0）。</figcaption>
+      </figure>
+      <figure>
+        <img src="assets/fig3_liftup_bc.png" alt="BC のテスト用ネットワークで、Liftup を k に対して描いた図。OTAPI の 2 本は OG の下で TARNet とほぼ重なりながら、DEG・SD・CELF より上にある。DEG と SD は k がごく小さいときを除いて TARNet より下。" loading="lazy">
+        <figcaption>図4　BC での Liftup と \(k\)（論文の Figure 4(b)、CC BY 4.0）。線の色は図3の凡例と同じ（赤 OTAPI-GA、緑 OTAPI-GR、紫 TARNet、桃 CELF、黒 SD、青 DEG、茶 OG）。</figcaption>
+      </figure>
+    </div>
+    <p>論文は、Liftup や RISEO の山の位置は意思決定には直結しないと注意している。最適な \(k\) は処置の費用と、効果がもたらす便益との兼ね合いで決まるからである。</p>
+  </section>
+
+  <section id="result-spillover">
+    <div class="kicker">実験の結果 2</div>
+    <h2>波及が強いほど効果の順に選ぶ TARNet は不利になり、波及がないときは OTAPI と同じ性能だった</h2>
+    <p>5,000 ノードの合成データで \(\beta_{\text{spillover}}\) を大きくしていった実験から、論文は 4 つの結論を挙げる。（1）OTAPI-GR と OTAPI-GA は、すべての \(\beta_{\text{spillover}}\) で比較手法を上回った。（2）<span class="A">TARNet</span> は波及が強いほど悪くなり、\(\beta_{\text{spillover}} = 0\) では OTAPI と同じ性能だった。干渉のない通常の UM の設定なので、論文はこれを予想どおりとする。（3）単純な DEG と SD は、波及が強いほど OTAPI に近づく。（4）\(k\) が大きいほど TARNet が有利になり、DEG と SD は \(k = 60\%\) と \(80\%\) で波及が大きいとき、TARNet にも及ばなかった。</p>
+    <div class="pair">
+      <figure>
+        <img src="assets/fig4_spillover_k5.png" alt="k = 5% で、Liftup を β_spillover に対して描いた図。OTAPI の 2 本と OG はどの値でも最も高く、β_spillover とともに上がる。TARNet は β_spillover = 0 では OTAPI とほぼ同じ高さだが、β_spillover が大きくなるにつれて下がる。DEG と SD は β_spillover = 0 では低く、β_spillover とともに上がる。" loading="lazy">
+        <figcaption>図5　\(k = 5\%\) での Liftup と \(\beta_{\text{spillover}}\)（論文の Figure 5(b)、CC BY 4.0）。</figcaption>
+      </figure>
+      <figure>
+        <img src="assets/fig5_spillover_k20.png" alt="k = 20% で、Liftup を β_spillover に対して描いた図。OTAPI-GA は β_spillover = 0 で TARNet と同じ高さから始まり、その後は最も高い。TARNet は β_spillover とともに下がり、DEG と SD は低いところから上がり、途中で TARNet を上回る。" loading="lazy">
+        <figcaption>図6　\(k = 20\%\) での Liftup と \(\beta_{\text{spillover}}\)（論文の Figure 5(c)、CC BY 4.0）。\(k \ge 20\%\) では、実行時間が長いので貪欲法（OTAPI-GR、CELF、OG）を走らせていない。線の色は図4と同じ。</figcaption>
+      </figure>
+    </div>
+    <p>OTAPI-GR は \(k\) を 1 人ずつ増やしながら解くので、大きな \(k\) の解を得るには、それより小さい \(k\) の解をすべて計算しなければならない。OTAPI-GA は与えられた \(k\) の解だけを計算すればよい。論文はこの点を GA の利点に挙げる。</p>
+  </section>
+
+  <section id="result-structure">
+    <div class="kicker">実験の結果 3</div>
+    <h2>次数に偏りのないネットワークでは次数にもとづく方法が無作為と変わらなかったが、OTAPI は最良の比較手法と同等以上を保った</h2>
+    <p>次数がべき分布に従わない Watts–Strogatz モデル（2,000 ノード、平均次数 4）でも試した。DEG、SD、CELF は無作為に選ぶのと変わらなくなり（Liftup ≈ 1）、波及効果があるにもかかわらず TARNet がこれらを上回った。比較手法の結果は大きく変わったが、OTAPI は引き続き最良の比較手法と同等以上だった。</p>
+    <figure style="max-width: 30rem">
+      <img src="assets/fig6_liftup_ws.png" alt="Watts–Strogatz ネットワークで、Liftup を k に対して描いた図。OG が最も高く、OTAPI の 2 本がその下、TARNet は小さい k では OTAPI より下で、k が大きくなると重なる。DEG、SD、CELF はどの k でも低いところにとどまる。" loading="lazy">
+      <figcaption>図7　Watts–Strogatz ネットワークでの Liftup と \(k\)（論文の Figure 7(b)、CC BY 4.0）。</figcaption>
+    </figure>
+    <p>Flickr のテスト用ネットワークで、2 つの方法が選んだ配布先の重なり（共通する人数 ÷ \(k\)）も計算している。OG との重なりを抜き出すと、次の表のとおりである。Liftup の高い方法ほど OG に近く、OTAPI-GR と OTAPI-GA の解はほぼ同じだった（\(k = 5\%\) で 0.97）。\(k\) が大きくなると、OG と TARNet の重なりが増え、OG と DEG・SD の重なりは減る。論文は、\(k\) が大きくなるにつれて波及効果より MITE が重要になるためと説明する。</p>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>OG と比べる方法</th><th>\(k = 5\%\)</th><th>\(k = 20\%\)</th><th>\(k = 40\%\)</th></tr></thead>
+        <tbody>
+          <tr><td class="B">OTAPI-GA</td><td>0.82</td><td>0.71</td><td>0.81</td></tr>
+          <tr><td class="B">OTAPI-GR</td><td>0.81</td><td>0.70</td><td>0.81</td></tr>
+          <tr><td>SD</td><td>0.75</td><td>0.60</td><td>0.56</td></tr>
+          <tr><td>DEG</td><td>0.69</td><td>0.58</td><td>0.55</td></tr>
+          <tr><td>CELF</td><td>0.36</td><td>0.38</td><td>0.47</td></tr>
+          <tr><td class="A">TARNet</td><td>0.08</td><td>0.46</td><td>0.73</td></tr>
+        </tbody>
+        <caption>表1　Flickr のテスト用ネットワークで、OG の配布先と重なった割合（論文の Figure 8 の OG の列）。無作為に選んだ場合の重なりの期待値は \(k\) の割合そのものなので、論文は \(k = 40\%\) までにとどめている。</caption>
+      </table>
+    </div>
+    <p>ノード数が多く特徴量が 100 次元の Enron（\(k \le 5\%\)）でも、結果は同様だった。OTAPI が最もよく、最も小さい予算では DEG と SD がそれに迫った。予算が増えると DEG と SD は相対的に悪くなり、\(k = 5\%\) では TARNet と同程度になった。OG と CELF は計算量が大きすぎるので除いた。実行時間を合成データで比べると、貪欲法にもとづく OTAPI-GR、CELF、OG はノード数とともに大きく伸びた。OTAPI-GA の伸びはわずかだった。</p>
+  </section>
+
+  <section id="limits">
+    <div class="kicker">限界</div>
+    <h2>伝染を考えず露出の写像の形も仮定しており、推定誤差が割当てに与える影響と費用の扱いは今後の課題である</h2>
+    <p>論文自身が次の限界を挙げている。仮定した因果構造は伝染（ある人の結果が次の時点で別の人の結果に影響すること）を考えていない。露出の写像を「処置された隣人の割合」としたが、これは現実には成り立たない可能性が高く、その場合は推定器がかなり不正確になりうる。OTAPI は推定器を選ばないので、この仮定のいらない推定器を組み込めるが、その場合の性能はまだ確かめていない。</p>
+    <p>第 1 段階の推定誤差は第 2 段階の割当てに響きうる。論文は、入力から割当てを直接学習するエンド・ツー・エンドの方法が可能かを今後の課題に挙げる。処置と結果の費用・便益を取り入れて、最適な処置の数 \(k^*\) をデータから決めることも、今後の方向として挙げている。</p>
+  </section>
+
+  <section id="budget">
+    <div class="kicker">予算制約つきアップリフトの中での位置づけ</div>
+    <h2>予算は処置する人数 \(k\) の上限で、干渉があると目的が 1 人ずつの和に分かれないので、組合せ最適化として解く</h2>
+    <ul class="def">
+      <li><strong>推定するもの</strong>：処置 \(t_i\) と露出 \(z_i\) を入れたときの結果 \(M(x_i, x_{\mathcal N_i}, t_i, z_i)\)。その差から ITTE を作り、総効果を予測する。効果や ROI の値で並べるのではなく、総効果の予測を目的関数にして探索する。</li>
+      <li><strong>コストの扱い</strong>：処置の費用は扱わず、全員を同じ重みで数える。費用と便益から \(k\) を決めることは今後の課題とされている。</li>
+      <li><strong>処置と学習データ</strong>：二値の処置。交絡のある観察データで推定器を学習する。実験はすべて合成・半合成のデータである。</li>
+      <li><strong>予算制約</strong>：処置する人数が \(k\) 以下という制約。遺伝的アルゴリズムでは制約を破った解の適応度を 0 にする。関連研究の Ma と Tresp は予算を方策ネットワークの損失に入れて多少の超過を許すが、OTAPI は厳密な制約を扱えるアルゴリズムを使う、と論文は対比している。</li>
+    </ul>
+    <p>このリストの多くの論文は、増分の成果 ÷ 増分の費用の大きい順に配る割当て（ナップザック問題の連続緩和）を出発点にしている。この割当てが成り立つのは、目的が 1 人ずつの効果の和に分かれるときである。干渉があると、ある人に配る価値が隣人への配り方で変わるので、1 人ずつの値で並べる割当ての前提が成り立たない。OTAPI は費用をすべて同じとした場合について、並べる代わりに組合せ最適化を解く方法を示したものと読める（解説者の注）。</p>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@article{caljon2026optimizing,
+  title   = {Optimizing treatment allocation in the presence of interference},
+  author  = {Caljon, Daan and Van Belle, Jente and Berrevoets, Jeroen and Verbeke, Wouter},
+  journal = {European Journal of Operational Research},
+  volume  = {328},
+  number  = {2},
+  pages   = {620--632},
+  year    = {2026},
+  doi     = {10.1016/j.ejor.2025.09.015}
+}</pre>
+    </div>
+    <p class="src">書誌情報は Crossref の DOI 10.1016/j.ejor.2025.09.015 の記録による。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。論文の図は arXiv 版（CC BY 4.0）から転載しています。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

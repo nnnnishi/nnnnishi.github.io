@@ -1,0 +1,608 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>リクエスト駆動の予算制約つきしきい値インセンティブ枠組み（論文解説）</title>
+<meta name="description" content="A General Framework for Budgeted Threshold Incentives on Request（Zhuolin Wu ら, Meituan 等, arXiv:2609.29724, 2026）の非公式の解説。期間・対象・ルール・予算が毎回変わる配達員向けしきい値インセンティブを、条件付き軌跡分布を受け渡す4段階7モジュールと短期パイロットの最小相対エントロピー補正で解く枠組みをまとめる。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE — Japanese-only unofficial explainer (budget-constrained uplift survey)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Section: kicker label -> one-sentence claim (h2) -> short prose -> one figure.
+   Colour : two semantic accents only, used consistently in text, maths, figures and the teaser.
+            --a  (orange) = conventional per-request recomputation, long or same-calendar RCTs
+                            over all offers, and cheaper shortcuts (point forecast, independent
+                            days, plug-in mean, equal budget split)
+            --b  (blue)   = proposed request-driven four-stage framework (reusable conditional
+                            trajectory laws, history-anchored exponential tilt from a short pilot,
+                            joint trajectory integration, and two-sided budget-band allocation)
+   Lang   : Japanese only (unofficial explainer of someone else's paper). data-lang="ja" is fixed;
+            it stays only because ../../../assets/teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(1.85rem, 4.3vw, 2.95rem); font-weight: 650; line-height: 1.12; letter-spacing: -0.022em; max-width: 26ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.75rem 1.8rem; margin: 0; padding: 0; list-style: none; max-width: var(--wide); }
+.authors li { display: flex; flex-direction: column; line-height: 1.38; }
+.authors b { font-weight: 600; font-size: 0.98rem; }
+.authors span { font-size: 0.83rem; color: var(--muted); }
+.lead { font-size: 1.2rem; line-height: 1.65; max-width: 40rem; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-ja); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.22rem/1.28 var(--font-ja); }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-ja); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 25em; }
+h2, .lead, .subtitle, .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.55rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+
+/* ---------- self-drawn inline SVG ---------- */
+svg.fig { display: block; width: 100%; max-width: 60rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+.note { font-size: 0.86rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- tables ---------- */
+.tblwrap { max-width: var(--wide); overflow-x: auto; }
+table.tbl { border-collapse: collapse; font-size: 0.88rem; width: 100%; max-width: var(--wide); }
+table.tbl th, table.tbl td { padding: 0.48rem 0.55rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; white-space: nowrap; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl.left2 th:nth-child(2), table.tbl.left2 td:nth-child(2),
+table.tbl.left2 th:nth-child(3), table.tbl.left2 td:nth-child(3),
+table.tbl.left2 th:nth-child(4), table.tbl.left2 td:nth-child(4) { text-align: left; white-space: normal; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl td.A, table.tbl th.A { color: var(--a); font-weight: 600; }
+table.tbl td.B, table.tbl th.B { color: var(--b); font-weight: 600; }
+table.tbl tr.sep td { border-top: 1.5px solid var(--hair); }
+table.tbl tr.subhead td { background: var(--panel); font-weight: 600; text-align: left; color: var(--ink); }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; font-family: var(--font-ja); }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← 予算制約つきアップリフトモデリング 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">arXiv · 2026 · 2609.29724</div>
+  <h1>A General Framework for Budgeted Threshold Incentives on Request</h1>
+  <p class="subtitle">リクエスト駆動の予算制約つきしきい値インセンティブのための一般的枠組み</p>
+
+  <ul class="authors">
+    <li><b>Zhuolin Wu</b><span>Meituan</span></li>
+    <li><b>Chengrui Zhu</b><span>Meituan</span></li>
+    <li><b>Wenhua Nie</b><span>Meituan / National Taiwan University</span></li>
+    <li><b>Kenny Ye Liang</b><span>Meituan / Tsinghua University</span></li>
+    <li><b>Junming Lin</b><span>Meituan / Tongji University</span></li>
+    <li><b>Haiyang Li</b><span>Meituan</span></li>
+    <li><b>Zhilin Li</b><span>Meituan</span></li>
+    <li><b>Wenjia Geng</b><span>Meituan</span></li>
+    <li><b>Zeyu Wu</b><span>Meituan</span></li>
+    <li><b>Yinan Wu</b><span>Meituan</span></li>
+    <li><b>Jinghua Hao</b><span>Meituan</span></li>
+    <li><b>Renqing He</b><span>Meituan</span></li>
+  </ul>
+
+  <p class="lead">オンデマンド配達では、対象期間・配達員集団・支払いルール・予算帯が毎回変わるしきい値インセンティブを数分以内に設計する必要がある。すべての候補オファーを測る<span class="A">長期の無作為化比較試験（RCT）やリクエストごとの再計算</span>は実施に何週間もかかり、急な祝日や悪天候に間に合わない。本論文は条件付き軌跡分布を4段階7モジュールで受け渡して再利用し、<span class="B">大量の非介入履歴に短期パイロットのモーメントを最小相対エントロピーで合わせる応答補正</span>を組み込んだ枠組みを提案した。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://arxiv.org/abs/2609.29724">arXiv</a>
+    <a class="btn" href="https://arxiv.org/pdf/2609.29724">PDF</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。期間・対象・ルール・予算が毎回変わるしきい値インセンティブと18週間かかる長期RCTの課題、点予測や均等配分や同期間RCTの精度劣化、4段階7モジュールと最小相対エントロピーによる応答補正の仕組み、24個の制御応答法則での相対後悔と配達員データでの11.04倍高速化の実測比較、まとめとタイトルの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図と表データからのグラフを含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">全 127 期間を 11.04 倍高速に計算</span><span class="d">3,000 人の配達員データ（45 起点）で 1 週間リクエストを 117.8 秒から 3.07 秒へ短縮。初回サンプリング（114.2 秒）を含めても 1 週間の全 127 部分期間を 11.04 倍高速に同一シナリオで解き、配分の価値損失は最大 0.92% に収まる（4 節、Table 1）。</span></li>
+    <li><span class="k">1 週間のパイロットで後悔を 51.2% 削減</span><span class="d">24 個の制御応答法則（予算 ±20% 帯）で、同じ延べ割付数の同期間 RCT と比べて 1 週間パイロットで相対後悔を 51.2% 削減（0.421 → 0.205、±10% 帯は 53.6%）。4 週間パイロット（実験量 4.5 分の 1）は 18 週 RCT との差が +0.007 にとどまる（5 節、Table 3）。</span></li>
+    <li><span class="k">4 段階の誤差が足し算で効く理論上界</span><span class="d">固定メニュー上で最終価値損失を合成データ・モーメント一致・積分・意思決定の 4 項の和で抑える上界を証明した。表だけを見る設計者では定数を改善できず、各段階の省略で解消不能な誤差下限が生じる（Proposition 1）。</span></li>
+  </ul>
+
+  <section id="problem">
+    <div class="kicker">背景と問題設定：リクエスト駆動のしきい値インセンティブ</div>
+    <h2>配達員向けしきい値インセンティブは期間・対象・ルール・予算が毎回変わり、長期の RCT を待てない</h2>
+    <p>オンデマンドの食事配達では、稼働時間や受託件数を自ら決める配達員の供給が食事どき・悪天候・祝日に不足しやすい。そこでプラットフォームは「今週 40 件配達すると追加報酬、55 件でさらに上乗せ」といった多段階のしきい値インセンティブを予算内で設計する（1 節）。すでに達成できる低いしきい値は余計な支払いを生み、届かない高いしきい値は行動を変えないため、各配達員の通常件数よりわずかに上へ段を置く必要がある。</p>
+    <p>運用担当者が数日前に数分以内の応答を求めるリクエストは \(r = (\mathcal{I}, W, x, \Gamma, \mathcal{B})\) で表される（2 節）。対象集団 \(\mathcal{I}\)、予測日数の任意の部分集合である対象期間 \(W\)（1 週間 \(n\) 日なら \(2^n\) 通り）、天候や需給などの文脈 \(x\)、支払いルール \(\Gamma\)、予算帯 \(\mathcal{B}\) がリクエストごとに変わる。対象集団を層 \(\mathcal{G} = \{G_1, \ldots, G_L\}\) に分け、層 \(l\) に案 \(a_l \in \mathcal{A}_l\) を割り当てたとき、介入前履歴 \(H_{t_0}\) のもとでの期待支払 \(c_l(a)\) と期待アップリフト \(u_l(a)\) は、配達員 \(i\) の期間 \(W\) の活動軌跡 \(Z_i(a)\)、ルールが定める支払 \(g_i(Z_i(a), a)\)、配達件数などの成果 \(V_i(a)\) を用いて式 (1) で定義される。</p>
+    <div class="eq">\[ c_l(a) = \sum_{i \in G_l} \mathbb{E}\bigl[g_i(Z_i(a), a) \mid H_{t_0}, x\bigr], \qquad u_l(a) = \sum_{i \in G_l} \mathbb{E}\bigl[V_i(a) - V_i(0) \mid H_{t_0}, x\bigr] \]</div>
+    <p>プランナーは期待支出の合計が予算帯 \(\mathcal{B}\) に収まる範囲で価値の総和を最大化する多肢選択問題を解く（2 節、式 (2)）。実務では上限だけでなく下限も伴う両側予算帯（運用の \([0.8B, 1.2B]\) や厳格な \([0.9B, 1.1B]\)）が使われ、上限のみ \(\mathcal{B} = [0, B]\) はその特殊例となる。</p>
+    <div class="eq">\[ \max_{a_l \in \mathcal{A}_l} \sum_{l=1}^{L} \widehat{v}_l(a_l) \quad \text{subject to} \quad \sum_{l=1}^{L} \widehat{c}_l(a_l) \in \mathcal{B} \]</div>
+    <p>ここで最大の壁となるのが行動応答の計測である。候補オファーごとの応答を無作為化比較試験（RCT）で直接測ろうとすると、期間終了後の集計を待つ必要があるうえ、5 つの配達員群と 9 つのオファーに対し各セル 1,024 件の観測を週あたり各群 512 人で集めるだけで <span class="A">18 週間</span>を要する（1 節）。実験データは乏しい一方、非介入の配達履歴は大量に蓄積されているという非対称性が、本論文の出発点である。</p>
+  </section>
+
+  <section id="framework">
+    <div class="kicker">提案手法：4 段階 7 モジュールと応答補正</div>
+    <h2>4 段階 7 モジュールが条件付き軌跡分布を受け渡すことで、リクエストが変わっても上流の計算を再利用できる</h2>
+    <p>提案フレームワークはリクエストから実行可能な報酬案 \(\widehat{a}\) を得るまでの処理を、固定の中間表現を受け渡す <span class="B">4 段階 7 モジュール</span>に分解する（2 節、式 (3)）。各段階が問題の難しさを 1 つずつ取り除き、リクエストの各要素は下流段階のハイパーパラメータとして入る。</p>
+    <div class="eq">\[ (H_{t_0}, r) \xrightarrow{\;\text{M1–M3}\;} \widehat{P}_{i,d} \xrightarrow{\;\text{M4}\;} \mathcal{G}, \{\mathcal{A}_l\} \xrightarrow{\;\text{M5–M6}\;} \{\widehat{c}_l(a), \widehat{v}_l(a)\} \xrightarrow{\;\text{M7}\;} \widehat{a} \]</div>
+    <ul class="def">
+      <li><strong>予測（M1–M3）</strong>：M1 が応答見込みで配達員を順位づけ、M2 が対象名簿を選び、M3 が配達員ごと・日ごとの配達件数分布を予測する。日次の予測分布は各配達員の過去履歴で観測された日間の順位に合わせて並び替えて結合する（Schaake shuffle / ECC の発想）。これにより 1 回の予測から任意の期間 \(W\) を合成できる。</li>
+      <li><strong>集団縮約（M4）</strong>：最近の活動量で配達員を並べて連続した活動層へまとめ、最適解を失わない範囲でメニューを縮約する。上限のみの予算では費用が小さく価値が大きい案で劣る案を除けるが、下限のある両側予算帯では同じ費用で価値が高い案がある場合に限り除く（Lemma 1）。</li>
+      <li><strong>軌跡積分（M5–M6）</strong>：M5 が非介入の軌跡分布をオファー条件付き分布へ補正し、M6 がルールに従う期待支払と価値を保存済み軌跡の重み付き和（軌跡タイプが列挙可能なときは厳密和、式 (4)）として集計する。</li>
+      <li><strong>予算配分（M7）</strong>：多肢選択ナップザック問題を厳密列挙、または予算グリッド上の動的計画（アフィン報酬経路上では区分アフィン区間上の動的計画、Proposition 2）で解き、報告した支出を実現する報酬値を逆追跡して返す。</li>
+    </ul>
+    <p>長期 RCT を短縮する中核が M5 の応答補正である（2 節、式 (5)）。大量の非介入履歴から推定した層 \(l\) の軌跡分布 \(p_l^0(z)\) に対し、1〜4 週間の短期パイロットを 3 つのオファーで実施して低次元の軌跡特徴 \(\phi(z)\)（正規化した配達件数と稼働日数）の標本平均 \(\bar{\phi}_{l,a}\) を得る。そして履歴分布からの相対エントロピーを最小にしつつパイロットのモーメントに一致させる指数チルト分布 \(q_{l,a}(z)\) を凸双対問題上のニュートン法で求める。</p>
+    <div class="eq">\[ q_{l,a}(z) \propto p_l^0(z)\exp\bigl(\lambda_{l,a}^\top \phi(z)\bigr), \qquad \mathbb{E}_{q_{l,a}}[\phi] = \bar{\phi}_{l,a} \]</div>
+    <p>パイロットを実施していない中間のオファーについては、非介入時の \(\lambda = 0\) を起点に報酬増分に沿って \(\lambda\) を区分線形補間する。履歴が分布の形状を固定し、短期パイロットがオファーによる移動量だけを決める役割分担をとる。なお、保存済み分布の計算再利用は厳密だが、応答補正の再利用は行動法則が不変であることを前提とするため、行動が変わる新しい都市・季節・ルールでは別途パイロットが必要になる（2 節）。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 960 390" role="img" aria-label="4段階7モジュールのデータフローとリクエスト変更時の再計算範囲を示す模式図。左から予測 M1-M3、集団縮約 M4、軌跡積分 M5-M6、予算配分 M7 が矢印でつながり、M5 には豊富な非介入履歴と短期パイロットが合流する。下段の表は新しい期間、新しい対象集団、新しい予算、新しいルールごとにどの段階を再利用しどの段階だけを再計算するかを示す。">
+        <defs>
+          <marker id="f-arr-b" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1 L9 5 L0 9 z" fill="#1D4ED8"/></marker>
+          <marker id="f-arr-m" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1 L9 5 L0 9 z" fill="#5B6676"/></marker>
+        </defs>
+        <text x="20" y="30" font-size="16" font-weight="700" fill="#16202E">4 段階 7 モジュールの構成と、リクエスト変更時の再利用範囲（模式図）</text>
+
+        <!-- Stage 1 -->
+        <rect x="20" y="54" width="196" height="122" rx="10" fill="#FAFCFF" stroke="#1D4ED8" stroke-width="1.6"/>
+        <text x="34" y="79" font-size="14" font-weight="700" fill="#1D4ED8">1. 予測（M1–M3）</text>
+        <text x="34" y="102" font-size="12.5" fill="#16202E">配達員・日ごとの分布予測</text>
+        <text x="34" y="122" font-size="12.5" fill="#16202E">履歴ランクで日次を結合</text>
+        <rect x="34" y="138" width="168" height="26" rx="6" fill="#E7EEFC"/>
+        <text x="118" y="156" font-size="12" font-weight="600" fill="#1D4ED8" text-anchor="middle">出力：日次結合分布 P̂_i,d</text>
+
+        <!-- Stage 2 -->
+        <rect x="248" y="54" width="196" height="122" rx="10" fill="#FAFCFF" stroke="#1D4ED8" stroke-width="1.6"/>
+        <text x="262" y="79" font-size="14" font-weight="700" fill="#1D4ED8">2. 集団縮約（M4）</text>
+        <text x="262" y="102" font-size="12.5" fill="#16202E">活動量で L 層に集約</text>
+        <text x="262" y="122" font-size="12.5" fill="#16202E">最適解を保つメニュー縮約</text>
+        <rect x="262" y="138" width="168" height="26" rx="6" fill="#E7EEFC"/>
+        <text x="346" y="156" font-size="12" font-weight="600" fill="#1D4ED8" text-anchor="middle">出力：層 G・メニュー A_l</text>
+
+        <!-- Stage 3 -->
+        <rect x="476" y="54" width="224" height="122" rx="10" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="2"/>
+        <text x="490" y="79" font-size="14" font-weight="700" fill="#1D4ED8">3. 軌跡積分（M5–M6）</text>
+        <text x="490" y="102" font-size="12.5" fill="#16202E">M5：履歴＋短期パイロット補正</text>
+        <text x="490" y="122" font-size="12.5" fill="#16202E">M6：達成確率・期待値の積分</text>
+        <rect x="490" y="138" width="196" height="26" rx="6" fill="#FFFFFF" stroke="#93B0F0" stroke-width="1"/>
+        <text x="588" y="156" font-size="12" font-weight="600" fill="#1D4ED8" text-anchor="middle">出力：層別表 {ĉ_l(a), v̂_l(a)}</text>
+
+        <!-- Stage 4 -->
+        <rect x="732" y="54" width="208" height="122" rx="10" fill="#FAFCFF" stroke="#1D4ED8" stroke-width="1.6"/>
+        <text x="746" y="79" font-size="14" font-weight="700" fill="#1D4ED8">4. 予算配分（M7）</text>
+        <text x="746" y="102" font-size="12.5" fill="#16202E">両側予算帯 B の下で最適化</text>
+        <text x="746" y="122" font-size="12.5" fill="#16202E">厳密列挙・予算グリッド DP</text>
+        <rect x="746" y="138" width="180" height="26" rx="6" fill="#E7EEFC"/>
+        <text x="836" y="156" font-size="12" font-weight="600" fill="#1D4ED8" text-anchor="middle">出力：層別報酬案 â</text>
+
+        <!-- Arrows between stages -->
+        <line x1="216" y1="115" x2="244" y2="115" stroke="#1D4ED8" stroke-width="2" marker-end="url(#f-arr-b)"/>
+        <line x1="444" y1="115" x2="472" y2="115" stroke="#1D4ED8" stroke-width="2" marker-end="url(#f-arr-b)"/>
+        <line x1="700" y1="115" x2="728" y2="115" stroke="#1D4ED8" stroke-width="2" marker-end="url(#f-arr-b)"/>
+
+        <!-- Reuse matrix -->
+        <rect x="20" y="202" width="920" height="172" rx="10" fill="#F8FAFC" stroke="#D9DEE6" stroke-width="1.2"/>
+        <text x="36" y="228" font-size="13.5" font-weight="700" fill="#16202E">新しいリクエストが届いたときの再計算範囲（2 節）</text>
+        <line x1="36" y1="240" x2="924" y2="240" stroke="#D9DEE6" stroke-width="1"/>
+        <text x="36" y="261" font-size="12.5" font-weight="700" fill="#5B6676">変わるリクエスト要素</text>
+        <text x="275" y="261" font-size="12.5" font-weight="700" fill="#5B6676" text-anchor="middle">予測（M1–M3）</text>
+        <text x="445" y="261" font-size="12.5" font-weight="700" fill="#5B6676" text-anchor="middle">集団縮約（M4）</text>
+        <text x="645" y="261" font-size="12.5" font-weight="700" fill="#5B6676" text-anchor="middle">軌跡積分（M5–M6）</text>
+        <text x="845" y="261" font-size="12.5" font-weight="700" fill="#5B6676" text-anchor="middle">予算配分（M7）</text>
+
+        <!-- Row 1: New budget -->
+        <text x="36" y="288" font-size="12.5" fill="#16202E">新しい予算帯 B</text>
+        <text x="275" y="288" font-size="12.5" font-weight="600" fill="#1D4ED8" text-anchor="middle">再利用</text>
+        <text x="445" y="288" font-size="12.5" font-weight="600" fill="#1D4ED8" text-anchor="middle">再利用</text>
+        <text x="645" y="288" font-size="12.5" font-weight="600" fill="#1D4ED8" text-anchor="middle">再利用</text>
+        <text x="845" y="288" font-size="12.5" font-weight="600" fill="#C2410C" text-anchor="middle">M7 のみ再計算</text>
+
+        <!-- Row 2: New window -->
+        <line x1="36" y1="298" x2="924" y2="298" stroke="#E5E9F0" stroke-width="1"/>
+        <text x="36" y="316" font-size="12.5" fill="#16202E">新しい対象期間 W</text>
+        <text x="275" y="316" font-size="12.5" font-weight="600" fill="#1D4ED8" text-anchor="middle">日座標を抽出して再利用</text>
+        <text x="445" y="316" font-size="12.5" font-weight="600" fill="#1D4ED8" text-anchor="middle">再利用</text>
+        <text x="645" y="316" font-size="12.5" font-weight="600" fill="#C2410C" text-anchor="middle">M6 再計算（行動変化時は M5 も）</text>
+        <text x="845" y="316" font-size="12.5" font-weight="600" fill="#C2410C" text-anchor="middle">再計算</text>
+
+        <!-- Row 3: New population -->
+        <line x1="36" y1="326" x2="924" y2="326" stroke="#E5E9F0" stroke-width="1"/>
+        <text x="36" y="344" font-size="12.5" fill="#16202E">新しい対象集団 I</text>
+        <text x="275" y="344" font-size="12.5" font-weight="600" fill="#1D4ED8" text-anchor="middle">保存済み分布を再利用</text>
+        <text x="445" y="344" font-size="12.5" font-weight="600" fill="#C2410C" text-anchor="middle">M2–M4 を再実行</text>
+        <text x="645" y="344" font-size="12.5" font-weight="600" fill="#C2410C" text-anchor="middle">M6 再計算（行動変化時は M5 も）</text>
+        <text x="845" y="344" font-size="12.5" font-weight="600" fill="#C2410C" text-anchor="middle">再計算</text>
+
+        <!-- Row 4: New rule -->
+        <line x1="36" y1="354" x2="924" y2="354" stroke="#E5E9F0" stroke-width="1"/>
+        <text x="36" y="369" font-size="12.5" fill="#16202E">新しい支払いルール Γ</text>
+        <text x="275" y="369" font-size="12.5" font-weight="600" fill="#1D4ED8" text-anchor="middle">再利用</text>
+        <text x="445" y="369" font-size="12.5" font-weight="600" fill="#1D4ED8" text-anchor="middle">再利用</text>
+        <text x="645" y="369" font-size="12.5" font-weight="600" fill="#C2410C" text-anchor="middle">M6 支払関数変更（行動変化時は M5）</text>
+        <text x="845" y="369" font-size="12.5" font-weight="600" fill="#C2410C" text-anchor="middle">再計算</text>
+      </svg>
+      <figcaption>図1　リクエスト駆動フレームワークの 4 段階 7 モジュールと再利用構造の模式図（論文の Figure 1 および 2 節の記述にもとづく解説者の作図）。</figcaption>
+    </figure>
+  </section>
+
+  <section id="theory">
+    <div class="kicker">理論解析：共通の中間表現と 4 項の誤差分解</div>
+    <h2>すべてのルールは達成確率と達成時モーメントに還元でき、最終損失は 4 段階の誤差の和で抑えられる</h2>
+    <p>インセンティブの支払いルールは施策ごとに異なるが、入れ子の達成事象 \(E_1 \supseteq \cdots \supseteq E_J\)（稼働日数や資格条件を含む）とその達成確率 \(p_j = \Pr(E_j \mid a, H_{t_0}, x)\)（\(p_{J+1}=0\)）を導入すれば統一的に扱える（3 節）。最高到達段の固定賞金 \(R_j\) のみを支払うルール（式 (6)）と、最高到達段の単価 \(\rho_j\) を対象配達件数 \(Y\) の全件に支払うルール（式 (7)、\(\rho_0=0\)）はそれぞれ次式で与えられる。</p>
+    <div class="eq">\[ \mathbb{E}[g] = \sum_{j=1}^{J} R_j (p_j - p_{j+1}), \qquad \mathbb{E}[g] = \sum_{j=1}^{J} (\rho_j - \rho_{j-1})\,\mathbb{E}\bigl[Y\mathbf{1}\{E_j\}\bigr] \]</div>
+    <p>期待支出自体は独立性の仮定なしに配達員間で加法的だが、支出の分散や予算帯に収まる確率は日や配達員をまたぐ結合分布に依存するため、M6 は周辺分布ではなく結合軌跡の上で積分する（3 節）。</p>
+    <p>次に著者らは、真のオファー分布 \(P\) から配分器が見る最終表までの連鎖を定義した。この連鎖は最良の合成分布 \(P^{\mathrm{syn}}\)（真の非介入分布への母集団モーメントによるチルトと補間）、標本モーメント一致分布 \(P^{\mathrm{mm}}\)、積分分布 \(P^{\mathrm{int}}\)、予算グリッド上の意思決定表 \(\mathrm{dec}\) の 4 段階からなる。各段階 \(k \in \{\mathrm{syn}, \mathrm{mm}, \mathrm{int}, \mathrm{dec}\}\) について直前段階との最大表誤差の層和 \(\varepsilon_k^c, \varepsilon_k^v\) と合計 \(E_c = \sum_k \varepsilon_k^c\)、\(E_v = \sum_k \varepsilon_k^v\) を置き、さらに予算帯の内側にマージン \(\delta\) だけ絞った \(\mathcal{B}_\delta = [\underline{b}+\delta, \bar{b}-\delta]\) での最適真値 \(V^\star(\delta)\) と境界損失 \(\omega(\delta) = V^\star(0) - V^\star(\delta)\) を用いて、次の 4 項分解を示した（Proposition 1、式 (8)）。</p>
+    <div class="eq">\[ V^\star(0) - v(\widehat{a}) \;\le\; \omega(2E_c) + 2\bigl(\varepsilon_{\mathrm{syn}}^v + \varepsilon_{\mathrm{mm}}^v + \varepsilon_{\mathrm{int}}^v + \varepsilon_{\mathrm{dec}}^v\bigr) + \eta \]</div>
+    <p>ここで、予算帯 \(\mathcal{B}_{2E_c}\) に真の支出が入る組合せが存在し、プランナーが \(\mathcal{B}_{E_c}\) 内で \(\eta\)-最適な案 \(\widehat{a}\) を返すなら、\(\widehat{a}\) の真の期待支出は必ず元の予算帯 \(\mathcal{B}\) に収まる（Proposition 1(i)）。\(\omega(\delta) \le \kappa\delta\) が成り立つなら右辺は \(\sum_k 2(\kappa\varepsilon_k^c + \varepsilon_k^v) + \eta\) で抑えられ、4 段階の誤差は掛け算で増幅せず足し算で効く。また最終表と段階誤差の大きさだけを見る決定論的プランナーでは定数（\(\omega(2E_c) + 2E_v\)）をこれ以上改善できず（Proposition 1(ii)）、統計的連鎖自体も合成項では定数まで、モーメント項とサンプリング項では収束次数まで下界に到達する（Proposition 3）。</p>
+    <p>さらに各段階を 1 つでも省くと他の段階が厳密でも解消できない誤差下限が残る（Proposition 1(iii)）。パイロット補正を省けばアップリフト全体が見えなくなり、履歴の分布形状を捨てて 2 次モーメントだけ一致させても平均から \(t\) 標準偏差上のしきい値達成確率には \(1/(1+t^2)\) の不定性が残る（Lemma 2）。軌跡積分を平均値へのプラグインで代用するとしきい値賞金の評価が半額ずれうるし、均等予算配分では価値をすべて失う例がある。一方、各誤差項は独立した資源で縮小する（Corollary 1）。モーメント一致項はパイロット規模 \(n\) に対し \(O(n^{-1/2})\) で減り（実測でも倍増ごとに 1.40 倍・1.41 倍と \(\sqrt{2} \approx 1.41\) に一致、図2）、積分項は標本数 \(S\) に対し \(O(S^{-1/2})\)（列挙可能な厳密和では 0）になるが、合成データ項はパイロットを延ばしても減らない固定コストとなる。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 920 320" role="img" aria-label="Table 10 Panel A にもとづく4項誤差分解の実測棒グラフ。1週、2週、4週のパイロット長ごとに、合成項 5.92、モーメント一致項 8.82 から 6.29 そして 4.48、積分項 3.43 から 3.51 の価値誤差を並べている。パイロットを延ばすとモーメント一致項だけがルート2の速さで減少し、合成項と積分項は一定にとどまる。">
+        <text x="20" y="30" font-size="15.5" font-weight="700" fill="#16202E">パイロット長に対する各段階の価値誤差 ε_v の推移（Table 10 Panel A、S = 2,048）</text>
+        <text x="20" y="50" font-size="12.5" fill="#5B6676">24 法則 × 8 反復 × 33 予算（5 層合計のアップリフト誤差。厳密列挙のため意思決定項 ε_dec = 0、厳密和なら積分項 ε_int = 0）</text>
+
+        <!-- Y axis -->
+        <line x1="78" y1="74" x2="78" y2="254" stroke="#16202E" stroke-width="1.3"/>
+        <line x1="78" y1="254" x2="610" y2="254" stroke="#16202E" stroke-width="1.3"/>
+        <!-- Grid lines: max 10 -> height 180px (18px per unit) -->
+        <line x1="78" y1="218" x2="610" y2="218" stroke="#E5E9F0" stroke-width="1"/>
+        <text x="68" y="222" font-size="12" fill="#5B6676" text-anchor="end">2</text>
+        <line x1="78" y1="182" x2="610" y2="182" stroke="#E5E9F0" stroke-width="1"/>
+        <text x="68" y="186" font-size="12" fill="#5B6676" text-anchor="end">4</text>
+        <line x1="78" y1="146" x2="610" y2="146" stroke="#E5E9F0" stroke-width="1"/>
+        <text x="68" y="150" font-size="12" fill="#5B6676" text-anchor="end">6</text>
+        <line x1="78" y1="110" x2="610" y2="110" stroke="#E5E9F0" stroke-width="1"/>
+        <text x="68" y="114" font-size="12" fill="#5B6676" text-anchor="end">8</text>
+        <line x1="78" y1="74" x2="610" y2="74" stroke="#E5E9F0" stroke-width="1"/>
+        <text x="68" y="78" font-size="12" fill="#5B6676" text-anchor="end">10</text>
+        <text x="68" y="258" font-size="12" fill="#5B6676" text-anchor="end">0</text>
+
+        <!-- Group 1: 1 week (x center 165) -->
+        <rect x="108" y="147.4" width="34" height="106.6" rx="3" fill="#64748B"/>
+        <text x="125" y="141" font-size="12" font-weight="600" fill="#475569" text-anchor="middle">5.92</text>
+        <rect x="148" y="95.2" width="34" height="158.8" rx="3" fill="#1D4ED8"/>
+        <text x="165" y="89" font-size="12" font-weight="700" fill="#1D4ED8" text-anchor="middle">8.82</text>
+        <rect x="188" y="192.3" width="34" height="61.7" rx="3" fill="#C2410C"/>
+        <text x="205" y="186" font-size="12" font-weight="600" fill="#C2410C" text-anchor="middle">3.43</text>
+        <text x="165" y="276" font-size="13" font-weight="700" fill="#16202E" text-anchor="middle">1 週間パイロット</text>
+
+        <!-- Group 2: 2 weeks (x center 345) -->
+        <rect x="288" y="147.4" width="34" height="106.6" rx="3" fill="#64748B"/>
+        <text x="305" y="141" font-size="12" font-weight="600" fill="#475569" text-anchor="middle">5.92</text>
+        <rect x="328" y="140.8" width="34" height="113.2" rx="3" fill="#1D4ED8"/>
+        <text x="345" y="135" font-size="12" font-weight="700" fill="#1D4ED8" text-anchor="middle">6.29</text>
+        <rect x="368" y="192.1" width="34" height="61.9" rx="3" fill="#C2410C"/>
+        <text x="385" y="186" font-size="12" font-weight="600" fill="#C2410C" text-anchor="middle">3.44</text>
+        <text x="345" y="276" font-size="13" font-weight="700" fill="#16202E" text-anchor="middle">2 週間パイロット</text>
+
+        <!-- Group 3: 4 weeks (x center 525) -->
+        <rect x="468" y="147.4" width="34" height="106.6" rx="3" fill="#64748B"/>
+        <text x="485" y="141" font-size="12" font-weight="600" fill="#475569" text-anchor="middle">5.92</text>
+        <rect x="508" y="173.4" width="34" height="80.6" rx="3" fill="#1D4ED8"/>
+        <text x="525" y="167" font-size="12" font-weight="700" fill="#1D4ED8" text-anchor="middle">4.48</text>
+        <rect x="548" y="190.8" width="34" height="63.2" rx="3" fill="#C2410C"/>
+        <text x="565" y="185" font-size="12" font-weight="600" fill="#C2410C" text-anchor="middle">3.51</text>
+        <text x="525" y="276" font-size="13" font-weight="700" fill="#16202E" text-anchor="middle">4 週間パイロット</text>
+
+        <!-- Legend & summary box on right -->
+        <rect x="640" y="74" width="260" height="216" rx="10" fill="#F8FAFC" stroke="#D9DEE6" stroke-width="1.2"/>
+        <rect x="658" y="94" width="14" height="14" rx="3" fill="#64748B"/>
+        <text x="680" y="106" font-size="13" font-weight="600" fill="#16202E">合成データ項 ε_syn（不変）</text>
+        <rect x="658" y="122" width="14" height="14" rx="3" fill="#1D4ED8"/>
+        <text x="680" y="134" font-size="13" font-weight="700" fill="#1D4ED8">モーメント項 ε_mm（1/√n）</text>
+        <rect x="658" y="150" width="14" height="14" rx="3" fill="#C2410C"/>
+        <text x="680" y="162" font-size="13" font-weight="600" fill="#C2410C">積分項 ε_int（厳密和なら 0）</text>
+
+        <line x1="658" y1="182" x2="882" y2="182" stroke="#D9DEE6" stroke-width="1"/>
+        <text x="658" y="205" font-size="12.5" font-weight="700" fill="#16202E">直接誤差 Ē_v（真値との差）</text>
+        <text x="658" y="227" font-size="12.5" fill="#16202E">1 週 11.79 → 2 週 10.06 → 4 週 8.89</text>
+        <text x="658" y="253" font-size="12" fill="#5B6676">モーメント項の縮小比：1.40・1.41</text>
+        <text x="658" y="273" font-size="12" fill="#5B6676">上界の違反件数：全 665 検証で 0 件</text>
+      </svg>
+      <figcaption>図2　制御応答法則における 4 項誤差分解の実測値（論文の Table 10 Panel A の数値から作図）。パイロットを倍増させるごとにモーメント一致項 \(\varepsilon_{\mathrm{mm}}^v\) だけが \(\sqrt{2} \approx 1.41\) の比で縮小し、合成項 \(\varepsilon_{\mathrm{syn}}^v\) は実験短縮に伴う固定コストとして残る。</figcaption>
+    </figure>
+  </section>
+
+  <section id="rider">
+    <div class="kicker">実データ検証：配達員記録とドメイン転用</div>
+    <h2>配達員 3,000 人の実記録で全 127 期間を 11.04 倍高速に解き、どの段階を簡略化しても精度が落ちる</h2>
+    <p>実務での支払見積りと計算速度を測るため、著者らは 2025〜2026 年の 595 日間にわたる配達員 3,000 人（17 都市の個別モデル＋統合ノード）の日次配達記録を用い、45 の週起点 × 3 シードでフレームワークを再生評価した（4 節）。各層に 3 種類の段構成 × 6 種類の稼働日数条件 × 6 水準の報酬による 108 案を置き、5 つの活動層で \(108^5 \approx 1.5 \times 10^{10}\) 通りの組合せから選ぶ。なお、実記録の配達件数は提示案に応じて変化しないため、この再生実験は「誰がどの段に達し、いくらかかるか」の予測精度と計算時間を測る検証であり、行動応答の検証は次の 5 節で行うと明記されている。</p>
+    <p>リクエストごとに軌跡を再描画して厳密解を求める手法と比べると、提案フレームワークは 1,431 件すべてのリクエストで同一のシナリオを生成し、配分での価値損失が生じたのは 405 例中 3 例（最大 0.92%）にとどまった（Table 1）。処理時間は 1 週間リクエストあたり <span class="A">117.8 秒</span>から <span class="B">3.07 秒</span>（中央値 38.6 倍）へ短縮される。起点ごとに 1 回だけ行うサンプリング処理（114.2 秒）を含めても、8 期間で 1.81 倍、1 週間の全 127 期間では 131.1 分から 12.2 分へ <span class="B">11.04 倍</span>高速になる。一方、層にまとめず配達員ごとに 1 案ずつ厳密に求める手法は 3 時間・190 GiB のメモリでも完了しなかった。また学習から除外した都市を 4 分割（45 起点）で評価した条件でも、計画コスト誤差は 0.343（学習に含めた参照は 0.340、差 +0.003 [-0.018, +0.020]）と事前設定の許容幅 0.045 以内に収まった（4 節）。</p>
+    <p>各段階を安価な代替手法へ置き換えたアブレーション（表1）では、すべての段階が精度を支えていることが確認された。とくに日次分布予測を点予測に替えると計画コスト誤差が 3.08 倍（0.215 → 0.660）、達成率誤差の中央値が 4.0 ポイントから 66.9 ポイントへ急増した。また日間の依存を無視して独立に合成すると誤差は 1.51 倍、簡易正規分布近似では 2.46 倍（5〜6 日稼働条件の達成率を 10.31 ポイント過小評価）となり、均等予算配分では価値を 15.7% 失った。</p>
+    <div class="tblwrap">
+      <table class="tbl left2">
+        <thead>
+          <tr><th>段階</th><th>提案フレームワーク</th><th>安価な代替手法</th><th>精度の変化（95% 信頼区間）</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>予測</td><td class="B">配達員・日ごとの分布予測</td><td class="A">点予測</td><td>計画コスト誤差 ×3.08 [2.48, 3.81]（0.215 → 0.660）</td></tr>
+          <tr><td>集団縮約</td><td class="B">活動量ベースの層</td><td class="A">等幅バケット</td><td>後悔 0.37% → 0.78%（予算比 0.5）</td></tr>
+          <tr><td>軌跡積分</td><td class="B">日間を結合した分布</td><td class="A">独立な日次合成</td><td>計画コスト誤差 ×1.51 [1.33, 1.74]</td></tr>
+          <tr><td>軌跡積分</td><td class="B">日間を結合した分布</td><td class="A">簡易正規分布近似</td><td>計画コスト誤差 ×2.46 [2.02, 3.01]、5–6 日達成率 −10.31 pp</td></tr>
+          <tr><td>軌跡積分</td><td class="B">日間を結合した分布</td><td class="A">平均値プラグイン</td><td>計画コスト誤差 ×1.85 [1.58, 2.19]</td></tr>
+          <tr><td>予算配分</td><td class="B">予算グリッド DP</td><td class="A">各層への均等予算配分</td><td>価値 −15.7% [13.8, 17.4]</td></tr>
+          <tr class="sep"><td>予算配分</td><td class="B">予算グリッド DP</td><td>厳密解法（参照）</td><td>135 例中 134 例で損失 0、最大損失 0.69%</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表1　配達員データ（45 週起点 × 3 シード、5 活動層）における段階別の代替比較（論文の Table 2 から転記）。比率は起点平均の比、後悔は予算比 0.5 での値。</p>
+    <p>同じモジュールは入力とハイパーパラメータを変えるだけで他ドメインや別ルールにも転用できる（6 節、Table 1）。小売の公開データ M5（3,000 商品×店舗系列）を取引先への段階的リベートと見立てて無変更で動かすと、リクエスト処理の中央値は 84.8 秒から 4.36 秒へ 20.0 倍高速になり（準備 80.63 秒を含めても 127 リクエストで 7.11 倍）、405 表すべてで同一シナリオ・価値損失 0 を再現した。さらに固定賞金・件数単価・稼働日数報酬の 3 ルール（396 条件・65,340 リクエスト）では、予算 DP が全件を厳密に解いたのに対し、混合整数計画（MIP）を都度解く方式は生メニューで 25 件・包絡後で 5 件が未解決となり、33 リクエスト時にはそれぞれ 20.9 倍・5.5 倍遅かった。</p>
+  </section>
+
+  <section id="synthetic">
+    <div class="kicker">制御応答実験：短期パイロット対長期 RCT と変動リクエスト</div>
+    <h2>制御された応答法則と変動リクエストのもとで、短期パイロットの応答補正は同規模 RCT と用量補間を常に上回る</h2>
+    <p>行動応答の補正（M5）の有効性を真値が分かる環境で測るため、著者らは 4 族（飽和・しきい値・山型の複合、飽和のみ、しきい値のみ、応答なし）× 6 個の計 24 個の制御応答法則を生成した（5 節）。各法則は 5 群・3 ルール・9 オファー・32 種類の週軌跡タイプを持ち、全 \(9^5\) 組合せを厳密列挙して 33 個の予算帯（運用上の ±20% 帯と事前登録の厳格な ±10% 帯）で純アップリフトの相対後悔を評価する。比較対象は各群各オファー 1,024 観測を集める <span class="A">18 週間の長期 RCT</span>、パイロットと同じ延べ割付数を 9 オファーへ均等に配る<span class="A">同期間 RCT</span>、および 3 オファーの 1〜4 週間パイロットで履歴をチルトして厳密和をとる<span class="B">提案フレームワーク</span>である。</p>
+    <p>表2 上段および図3 のとおり、1 週間パイロットで同期間 RCT と比べると、提案手法は ±20% 帯で相対後悔を 0.421 から 0.205 へ <span class="B">51.2% 削減</span>した（±10% 帯では 0.542 → 0.252、53.6% 削減）。さらに 4 週間パイロットでは延べ実験量を 4.5 分の 1（9,216 → 2,048 人・週/群）に抑えながら、18 週間 RCT との差が ±20% 帯で +0.007 [-0.012, +0.027]（±10% 帯で +0.006 [-0.013, +0.024]）まで縮まった。予算帯に真の期待支出が収まる妥当性も、±10% 帯で 80.3%〜87.5% と同期間 RCT（53.2%〜76.5%）を大きく上回った。また履歴を使わない場合やサンプリング積分（\(S = 2{,}048\)）に替えた場合も明確に後悔が増えた。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 920 330" role="img" aria-label="Table 3 の予算20パーセント帯および Table 4 の研究 A・B における相対後悔の比較グラフ。左パネルは固定週リクエストで、1週・2週・4週のすべてで提案手法が同期間 RCT を大きく下回り、4週目で 18 週長期 RCT の 0.113 に迫る 0.121 に達する。右パネルはリクエストと予算制約が毎回変わる研究 B の結果で、提案手法が 1週 0.188、2週 0.150、4週 0.116 と同期間 RCT や用量補間を上回る。">
+        <text x="20" y="30" font-size="15.5" font-weight="700" fill="#16202E">パイロット長ごとの相対後悔（予算 ±20% 帯、低いほど良い。Table 3・Table 4 の数値から作図）</text>
+
+        <!-- Left panel: Table 3 (Fixed week-long request) -->
+        <rect x="20" y="48" width="430" height="264" rx="10" fill="#FFFFFF" stroke="#D9DEE6" stroke-width="1.2"/>
+        <text x="38" y="74" font-size="14" font-weight="700" fill="#16202E">固定の 1 週間リクエスト（18 応答法則、Table 3）</text>
+        <!-- Axes: y from 0.0 to 0.50 (y=266 is 0.0, y=96 is 0.50 -> 340px per 1.0) -->
+        <line x1="78" y1="96" x2="78" y2="266" stroke="#16202E" stroke-width="1.2"/>
+        <line x1="78" y1="266" x2="426" y2="266" stroke="#16202E" stroke-width="1.2"/>
+        <line x1="78" y1="232" x2="426" y2="232" stroke="#E5E9F0" stroke-width="1"/>
+        <text x="68" y="236" font-size="11.5" fill="#5B6676" text-anchor="end">0.1</text>
+        <line x1="78" y1="198" x2="426" y2="198" stroke="#E5E9F0" stroke-width="1"/>
+        <text x="68" y="202" font-size="11.5" fill="#5B6676" text-anchor="end">0.2</text>
+        <line x1="78" y1="164" x2="426" y2="164" stroke="#E5E9F0" stroke-width="1"/>
+        <text x="68" y="168" font-size="11.5" fill="#5B6676" text-anchor="end">0.3</text>
+        <line x1="78" y1="130" x2="426" y2="130" stroke="#E5E9F0" stroke-width="1"/>
+        <text x="68" y="134" font-size="11.5" fill="#5B6676" text-anchor="end">0.4</text>
+        <line x1="78" y1="96" x2="426" y2="96" stroke="#E5E9F0" stroke-width="1"/>
+        <text x="68" y="100" font-size="11.5" fill="#5B6676" text-anchor="end">0.5</text>
+        <text x="68" y="270" font-size="11.5" fill="#5B6676" text-anchor="end">0.0</text>
+
+        <!-- 18-wk Long RCT dashed baseline: 0.113 -> y = 266 - 38.4 = 227.6 -->
+        <line x1="78" y1="227.6" x2="426" y2="227.6" stroke="#16202E" stroke-width="1.5" stroke-dasharray="5 4"/>
+        <text x="86" y="245" font-size="11.5" font-weight="600" fill="#16202E" text-anchor="start">18 週 RCT (0.113)</text>
+
+        <!-- Same-calendar RCT line: 0.421 (122.9), 0.313 (159.6), 0.225 (189.5) at x=136, 252, 368 -->
+        <polyline points="136,122.9 252,159.6 368,189.5" fill="none" stroke="#C2410C" stroke-width="2.6"/>
+        <circle cx="136" cy="122.9" r="4.5" fill="#C2410C"/>
+        <text x="136" y="114" font-size="12" font-weight="700" fill="#C2410C" text-anchor="middle">0.421</text>
+        <circle cx="252" cy="159.6" r="4.5" fill="#C2410C"/>
+        <text x="252" y="150" font-size="12" font-weight="700" fill="#C2410C" text-anchor="middle">0.313</text>
+        <circle cx="368" cy="189.5" r="4.5" fill="#C2410C"/>
+        <text x="368" y="180" font-size="12" font-weight="700" fill="#C2410C" text-anchor="middle">0.225</text>
+
+        <!-- Framework line: 0.205 (196.3), 0.159 (211.9), 0.121 (224.9) -->
+        <polyline points="136,196.3 252,211.9 368,224.9" fill="none" stroke="#1D4ED8" stroke-width="3"/>
+        <circle cx="136" cy="196.3" r="5" fill="#1D4ED8"/>
+        <text x="136" y="187" font-size="12" font-weight="700" fill="#1D4ED8" text-anchor="middle">0.205</text>
+        <circle cx="252" cy="211.9" r="5" fill="#1D4ED8"/>
+        <text x="252" y="203" font-size="12" font-weight="700" fill="#1D4ED8" text-anchor="middle">0.159</text>
+        <circle cx="368" cy="224.9" r="5" fill="#1D4ED8"/>
+        <text x="368" y="245" font-size="12" font-weight="700" fill="#1D4ED8" text-anchor="middle">0.121</text>
+
+        <text x="136" y="286" font-size="12.5" font-weight="600" fill="#16202E" text-anchor="middle">1 週</text>
+        <text x="252" y="286" font-size="12.5" font-weight="600" fill="#16202E" text-anchor="middle">2 週</text>
+        <text x="368" y="286" font-size="12.5" font-weight="600" fill="#16202E" text-anchor="middle">4 週</text>
+        <text x="252" y="303" font-size="11.5" fill="#C2410C" text-anchor="middle">橙：同期間 RCT　　</text>
+        <text x="330" y="303" font-size="11.5" fill="#1D4ED8" text-anchor="start">青：提案手法</text>
+
+        <!-- Right panel: Table 4 Study B (New generator, changing requests) -->
+        <rect x="470" y="48" width="430" height="264" rx="10" fill="#FFFFFF" stroke="#D9DEE6" stroke-width="1.2"/>
+        <text x="488" y="74" font-size="14" font-weight="700" fill="#16202E">変動リクエスト・別生成モデル（研究 B、Table 4）</text>
+        <line x1="528" y1="96" x2="528" y2="266" stroke="#16202E" stroke-width="1.2"/>
+        <line x1="528" y1="266" x2="876" y2="266" stroke="#16202E" stroke-width="1.2"/>
+        <line x1="528" y1="232" x2="876" y2="232" stroke="#E5E9F0" stroke-width="1"/>
+        <text x="518" y="236" font-size="11.5" fill="#5B6676" text-anchor="end">0.1</text>
+        <line x1="528" y1="198" x2="876" y2="198" stroke="#E5E9F0" stroke-width="1"/>
+        <text x="518" y="202" font-size="11.5" fill="#5B6676" text-anchor="end">0.2</text>
+        <line x1="528" y1="164" x2="876" y2="164" stroke="#E5E9F0" stroke-width="1"/>
+        <text x="518" y="168" font-size="11.5" fill="#5B6676" text-anchor="end">0.3</text>
+        <line x1="528" y1="130" x2="876" y2="130" stroke="#E5E9F0" stroke-width="1"/>
+        <text x="518" y="134" font-size="11.5" fill="#5B6676" text-anchor="end">0.4</text>
+        <line x1="528" y1="96" x2="876" y2="96" stroke="#E5E9F0" stroke-width="1"/>
+        <text x="518" y="100" font-size="11.5" fill="#5B6676" text-anchor="end">0.5</text>
+        <text x="518" y="270" font-size="11.5" fill="#5B6676" text-anchor="end">0.0</text>
+
+        <!-- Same-calendar RCT: 0.477 (103.8), 0.326 (155.2), 0.240 (184.4) at x=586, 702, 818 -->
+        <polyline points="586,103.8 702,155.2 818,184.4" fill="none" stroke="#C2410C" stroke-width="2.6"/>
+        <circle cx="586" cy="103.8" r="4.5" fill="#C2410C"/>
+        <text x="586" y="94" font-size="12" font-weight="700" fill="#C2410C" text-anchor="middle">0.477</text>
+        <circle cx="702" cy="155.2" r="4.5" fill="#C2410C"/>
+        <text x="702" y="146" font-size="12" font-weight="700" fill="#C2410C" text-anchor="middle">0.326</text>
+        <circle cx="818" cy="184.4" r="4.5" fill="#C2410C"/>
+        <text x="818" y="175" font-size="12" font-weight="700" fill="#C2410C" text-anchor="middle">0.240</text>
+
+        <!-- Dose interpolation: 0.210 (194.6), 0.171 (207.9), 0.131 (221.5) -->
+        <polyline points="586,194.6 702,207.9 818,221.5" fill="none" stroke="#64748B" stroke-width="2.2" stroke-dasharray="6 3"/>
+        <circle cx="586" cy="194.6" r="3.8" fill="#64748B"/>
+        <text x="586" y="185" font-size="11.5" font-weight="600" fill="#475569" text-anchor="middle">0.210</text>
+        <circle cx="702" cy="207.9" r="3.8" fill="#64748B"/>
+        <text x="702" y="199" font-size="11.5" font-weight="600" fill="#475569" text-anchor="middle">0.171</text>
+        <circle cx="818" cy="221.5" r="3.8" fill="#64748B"/>
+        <text x="818" y="213" font-size="11.5" font-weight="600" fill="#475569" text-anchor="middle">0.131</text>
+
+        <!-- Framework: 0.188 (202.1), 0.150 (215.0), 0.116 (226.6) -->
+        <polyline points="586,202.1 702,215.0 818,226.6" fill="none" stroke="#1D4ED8" stroke-width="3"/>
+        <circle cx="586" cy="202.1" r="5" fill="#1D4ED8"/>
+        <text x="586" y="220" font-size="12" font-weight="700" fill="#1D4ED8" text-anchor="middle">0.188</text>
+        <circle cx="702" cy="215.0" r="5" fill="#1D4ED8"/>
+        <text x="702" y="233" font-size="12" font-weight="700" fill="#1D4ED8" text-anchor="middle">0.150</text>
+        <circle cx="818" cy="226.6" r="5" fill="#1D4ED8"/>
+        <text x="818" y="244" font-size="12" font-weight="700" fill="#1D4ED8" text-anchor="middle">0.116</text>
+
+        <text x="586" y="286" font-size="12.5" font-weight="600" fill="#16202E" text-anchor="middle">1 週</text>
+        <text x="702" y="286" font-size="12.5" font-weight="600" fill="#16202E" text-anchor="middle">2 週</text>
+        <text x="818" y="286" font-size="12.5" font-weight="600" fill="#16202E" text-anchor="middle">4 週</text>
+        <text x="702" y="303" font-size="11.5" fill="#475569" text-anchor="middle">破線灰：同一情報の用量補間</text>
+      </svg>
+      <figcaption>図3　制御応答法則における相対後悔（予算 ±20% 帯）。左は固定の 1 週間リクエスト（論文の Table 3）、右は期間・対象・ルール・予算が毎回変わる別のデータ生成モデルによる研究 B（論文の Table 4、36 応答法則）の数値から作図。</figcaption>
+    </figure>
+    <p>続いて、期間（127 通り）・対象集団・ルール・拘束予算がリクエストごとに毎回変わる 2 つの事前登録研究（Table 4、各 36 応答法則 × 8 反復 × 60 リクエスト × 3 予算）が行われた（5 節）。研究 A は先と同じデータ生成モデルを用い、研究 B はルール依存の応答を持ち軌跡を列挙できない別の配達員レベルのデータ生成モデル（保存済み 4,096 週の重み付き和で積分）を用いる。いずれの研究・パイロット長でも提案手法は同期間 RCT と同一情報の用量補間を下回り、初回準備込みの 60 リクエスト処理は毎回再実行する方式より研究 A で 14.1 倍、研究 B で 2.70 倍高速かつ同一の解を返した。</p>
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead>
+          <tr><th>実験条件・手法</th><th>1 週</th><th>2 週</th><th>4 週</th><th>1 週</th><th>2 週</th><th>4 週</th></tr>
+        </thead>
+        <tbody>
+          <tr class="subhead"><td colspan="7">固定の 1 週間リクエスト（18 応答法則、Table 3。左 3 列は ±20% 帯、右 3 列は事前登録の ±10% 帯）</td></tr>
+          <tr><td>長期 RCT（18 週間）</td><td colspan="3" style="text-align:center">0.113</td><td colspan="3" style="text-align:center">0.130</td></tr>
+          <tr><td class="A">同期間 RCT（9 オファー均等）</td><td class="A">0.421</td><td class="A">0.313</td><td class="A">0.225</td><td class="A">0.542</td><td class="A">0.383</td><td class="A">0.264</td></tr>
+          <tr><td class="B">提案フレームワーク（厳密和）</td><td class="B">0.205</td><td class="B">0.159</td><td class="B">0.121</td><td class="B">0.252</td><td class="B">0.186</td><td class="B">0.136</td></tr>
+          <tr><td>　サンプリング積分（\(S = 2{,}048\)）</td><td>0.245</td><td>0.197</td><td>0.163</td><td>0.286</td><td>0.223</td><td>0.189</td></tr>
+          <tr><td>　履歴なし（パイロット頻度のみ）</td><td>0.603</td><td>0.560</td><td>0.527</td><td>0.658</td><td>0.611</td><td>0.569</td></tr>
+          <tr class="subhead"><td colspan="7">変動リクエスト・拘束予算の事前登録研究（各 36 応答法則、±20% 帯、Table 4。左 3 列は研究 A、右 3 列は研究 B）</td></tr>
+          <tr><td class="A">同期間 RCT</td><td class="A">0.391</td><td class="A">0.296</td><td class="A">0.216</td><td class="A">0.477</td><td class="A">0.326</td><td class="A">0.240</td></tr>
+          <tr><td class="B">提案フレームワーク</td><td class="B">0.220</td><td class="B">0.172</td><td class="B">0.148</td><td class="B">0.188</td><td class="B">0.150</td><td class="B">0.116</td></tr>
+          <tr><td>用量補間（同一情報）</td><td>0.227</td><td>0.177</td><td>0.154</td><td>0.210</td><td>0.171</td><td>0.131</td></tr>
+          <tr><td>独立な日次合成</td><td>0.311</td><td>0.292</td><td>0.296</td><td>0.198</td><td>0.158</td><td>0.124</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表2　制御応答法則における相対後悔（低いほど良い。論文の Table 3・Table 4 から転記）。研究 A・B で予算が拘束する割合はそれぞれ 72.3%・75.0%（全 48 法則）。</p>
+    <p>さらに著者らは 4 つの追加事前登録研究（Study C–F、5 節および付録 E）で強い対照手法と前提条件を検証している。9 オファーの同期間 RCT に提案手法と同じ用量曲線パラメータを同時適合させた対照（Study E、Table 17）に対しても、提案手法の 1 週間後悔は 0.055 [0.051, 0.059] 低かった（0.198 対 0.253）。またオファー別に履歴チルトを当てた対照（0.405）に対する 1 週間の優位のうち、73.5% [72.1, 74.8] はオファー間でチルト曲線を共有した効果、26.5% はパイロットを 3 オファーに集中配置した効果に分解された（4 週目では集中配置の寄与が 68.3% へ増加）。対象期間や前週実績で選んだ部分集団によって行動自体が変わる設定（Study D、Table 19）では、期間内外の 4 特徴量を用いる期間相対チルト補正が直接再利用より 1 週間後悔を 0.195（部分集団選択時は 0.347）下げた。加えて集団縮約の損失を測る Study F（Table 20）では、履歴の分位点による 5 層化が個人別最適値の 94.6% [94.4, 94.8] を維持し、1 群 1 案（82.5%）の損失の 68.9% を回復した。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">予算制約つきアップリフト研究の中での位置づけ</div>
+    <h2>複数日にわたるしきい値インセンティブの応答補正と予算帯配分を、再利用可能な 4 段階設計に統合した</h2>
+    <ul class="def">
+      <li><strong>解く問題と前提</strong>：期間・対象・ルール・両側予算帯がリクエストごとに変わる多段階しきい値インセンティブを、大量の非介入履歴と短期パイロットから逐次・繰り返し設計する問題。対象は多値の離散インセンティブ案（段構成・稼働日数条件・報酬水準）であり、層間の応答干渉がない加法構造を仮定する（2 節）。</li>
+      <li><strong>先行研究との違い</strong>：反応・アップリフトモデルから予算配分へつなぐマーケティング研究（<a href="../unified-budget-allocation/">Zhao ら, 2019</a>; <a href="../online-mckp/">Albert &amp; Goldenberg, 2022</a>; <a href="../lbcf/">LBCF, 2022</a>; <a href="../dfcl/">DFCL, 2024</a>; <a href="../e3ir/">E3IR, 2024</a>; <a href="../bi-dfcl/">Bi-DFCL, 2025</a>; <a href="../debiased-ctr-uplift/">Yang ら, 2026</a>; <a href="../tradeoff-curve/">Cong ら, 2025</a>）や配達員ボーナス配分（Wu ら, 2022 など）が単発の処置や固定設定を主に扱うのに対し、本論文は複数日の軌跡全体に依存する段階的支払いと毎回変わるリクエスト仕様を正面から扱う（7 節）。小規模実験と観察履歴の統合にはエントロピーバランシング型の指数チルトを用い、その誤差を 4 項のエンドツーエンド上界に組み込んだ点も特徴的である。</li>
+      <li><strong>限界と適用上の注意</strong>：第 1 に、著者らが結論で明記するとおり、配達員の実記録は支払見積りと計算速度を裏づけるものであり、行動応答の検証は制御された合成研究に依拠している（8 節）。第 2 に、応答補正の再利用は行動法則が不変の前提に立つため、都市・季節・支払いルールや対象期間の選択によって行動が変わる場合は新たなパイロットや期間相対の補正が要る（2 節、付録 E）。第 3 に、Proposition 1 は層メニュー固定・真のコスト誤差既知のもとでの事後誤差解析であり、層化に伴う構造的損失は理論上界ではなく Study F の数値実験で測られている（3 節、付録 B・E）。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <p class="src">このページの数式・表・数値は arXiv:2609.29724v1（2026 年 9 月 24 日提出）の LaTeX 原稿と PDF にもとづく。arXiv の通常ライセンス（non-exclusive distribution license）のため論文の図は転載せず、図1は解説者による模式図、図2・図3は論文の表の数値から作図した。</p>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@misc{wu2026budgeted,
+  title         = {A General Framework for Budgeted Threshold Incentives on Request},
+  author        = {Wu, Zhuolin and Zhu, Chengrui and Nie, Wenhua and Liang, Kenny Ye and Lin, Junming and Li, Haiyang and Li, Zhilin and Geng, Wenjia and Wu, Zeyu and Wu, Yinan and Hao, Jinghua and He, Renqing},
+  year          = {2026},
+  eprint        = {2609.29724},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.AI},
+  url           = {https://arxiv.org/abs/2609.29724}
+}</pre>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

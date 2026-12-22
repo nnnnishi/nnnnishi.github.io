@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>処置記録が欠測しているとき誰に処置するかを学ぶ（論文解説）</title>
+<meta name="description" content="Learning Who to Treat When Treatment is Missing（Johnna Sundberg, Rayid Ghani, Eli Ben-Michael, Edward Kennedy, arXiv:2607.14346, 2026）の非公式の解説。処置記録が欠測する観察データでの予算制約つき方策学習に対し、部分観測標本も活かす MAR 推定量が完全ケース型の MCCAR 推定量より漸近効率で優れることを示し、DR-Learner による CATE 推定を提案する研究をまとめる。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE — Japanese-only unofficial explainer (budget-constrained uplift survey)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Section: kicker label -> one-sentence claim (h2) -> short prose -> one figure.
+   Colour : two semantic accents only, used consistently in text, maths, figures and the teaser.
+            --a  (orange) = MCCAR assumption (missingness depends only on covariates X) and the
+                            complete-case estimator (Phi_MCCAR, DR-MCCAR), which discards units
+                            with missing treatment R = 0
+            --b  (blue)   = MAR assumption (missingness may also depend on observed outcome Y) and
+                            the proposed estimator (psi_MAR, DR-MAR), which leverages partially-
+                            observed units and achieves higher asymptotic efficiency even under MCCAR
+   Lang   : Japanese only (unofficial explainer of someone else's paper). data-lang="ja" is fixed;
+            it stays only because ../../../assets/teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(1.85rem, 4.3vw, 2.95rem); font-weight: 650; line-height: 1.12; letter-spacing: -0.022em; max-width: 26ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.2rem; line-height: 1.65; max-width: 40rem; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-ja); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.25rem/1.25 var(--font-ja); }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-ja); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 24em; }
+h2, .lead, .subtitle, .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.55rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+
+/* ---------- self-drawn inline SVG & paper figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 58rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+figure img { display: block; width: 100%; max-width: 54rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+.figpair { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; align-items: start; max-width: var(--wide); }
+.figpair img { max-width: 100%; }
+p.src { font-size: 0.9rem; color: var(--muted); }
+.note { font-size: 0.86rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- tables ---------- */
+.tblwrap { max-width: var(--wide); overflow-x: auto; }
+table.tbl { border-collapse: collapse; font-size: 0.88rem; width: 100%; max-width: var(--wide); }
+table.tbl th, table.tbl td { padding: 0.45rem 0.5rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; white-space: nowrap; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl td.A, table.tbl th.A { color: var(--a); font-weight: 600; }
+table.tbl td.B, table.tbl th.B { color: var(--b); font-weight: 600; }
+table.tbl tr.sep td { border-top: 1.5px solid var(--hair); }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; font-family: var(--font-ja); }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .figpair { grid-template-columns: 1fr; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← 予算制約つきアップリフトモデリング 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">arXiv · 2026 · 2607.14346</div>
+  <h1>Learning Who to Treat When Treatment is Missing</h1>
+  <p class="subtitle">処置記録が欠測しているとき誰に処置するかを学ぶ</p>
+
+  <ul class="authors">
+    <li><b>Johnna Sundberg</b><span>Carnegie Mellon University</span></li>
+    <li><b>Rayid Ghani</b><span>Carnegie Mellon University</span></li>
+    <li><b>Eli Ben-Michael</b><span>Carnegie Mellon University</span></li>
+    <li><b>Edward Kennedy</b><span>Carnegie Mellon University</span></li>
+  </ul>
+
+  <p class="lead">予算制約のもとで誰に処置を配るかを学ぶ方策学習は、多くの手法が処置記録に欠測がないことを前提とする。処置が欠測した標本を捨てる<span class="A">完全ケース型の MCCAR 推定量</span>は、欠測が結果に依存する場面で偏りが消えず、欠測が共変量のみに依存する場面でも漸近効率で劣る。本論文は<span class="B">処置が欠測した標本も含めて活かす MAR 型の影響関数推定量と DR-Learner</span> を方策価値・CATE 推定へ拡張し、MCCAR のもとでも MAR 推定量のほうが効率的であることを証明した。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://arxiv.org/abs/2607.14346">arXiv</a>
+    <a class="btn" href="https://arxiv.org/pdf/2607.14346">PDF</a>
+    <a class="btn" href="https://github.com/jesund/learningwithmissingtreatments">Code</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。処置記録が欠測する観察データと予算制約つき方策学習の設定、欠測が結果にも依存する MAR のもとで完全ケース型の MCCAR 推定量に偏りが生じる理由、部分観測標本も活かす MAR 型の影響関数と漸近効率の改善、STAR データの MAR 欠測における観測率 20% での方策価値の比較、まとめとタイトルの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">MCCAR のもとでも MAR 推定量が効率的</span><span class="d">処置欠測が結果に依存しない MCCAR が成り立つ場合でも、MAR 推定量の漸近分散は完全ケース型の MCCAR 推定量以下（\(\mathrm{ARE} \ge 1\)）になることを証明した（Theorem 3.4）。</span></li>
+    <li><span class="k">観測率 10〜30% でも無作為配分を上回る</span><span class="d">STAR と Voting の半合成実験で、処置記録の 70〜90% が欠測する MAR 条件でも、DR-MAR と MAR 型 OR は正の AUPEC を保った（4.2 節）。</span></li>
+    <li><span class="k">STAR（MAR）の 9 条件中 7 条件で首位</span><span class="d">観測率 20%・予算 \(\kappa = 10\%, 25\%, 50\%\) のすべてで DR-MAR が最大のテスト方策価値を達成し、観測率 50%・\(\kappa = 50\%\) では 1919.2（無作為 1895.0）を記録した（付録 Table 7）。</span></li>
+  </ul>
+
+  <section id="problem">
+    <div class="kicker">背景と問題設定：欠測する処置記録</div>
+    <h2>処置記録が欠測する観察データでは、欠測が結果にも依存する MAR を許すほうが仮定として弱い</h2>
+    <p>医療や社会サービスなどで限られた処置を割り当てる問題では、処置できる割合の上限 \(\kappa \in [0, 1]\) のもとで期待結果 \(V(d) = \mathbb{E}[Y(d(\mathbf{X}))]\) を最大にする方策 \(d : \mathbf{X} \mapsto \{0, 1\}\) を求める（2.1 節、式 (1)）。</p>
+    <div class="eq">\[ \max_{d \in \mathcal{D}} \mathbb{E}\bigl[Y(d(\mathbf{X}))\bigr] \quad \text{s.t.} \quad \mathbb{E}[d(\mathbf{X})] \le \kappa \]</div>
+    <p>この問題の最適方策は条件付き平均処置効果（CATE）\(\tau(\mathbf{X}) = \mathbb{E}[Y(1) - Y(0) \mid \mathbf{X}]\) が大きい人から予算が尽きるまで処置するしきい値規則 \(d^*_\kappa(\mathbf{X}) = \mathbf{1}(\tau(\mathbf{X}) > \tau^*_\kappa)\) である（<a href="../resource-limited-itr/">Luedtke &amp; van der Laan, 2016</a>; <a href="../empirical-welfare-maximization/">Kitagawa &amp; Tetenov, 2018</a>）。ここで \(\tau^*_\kappa = \max\{\inf\{\tau : \mathbb{P}(\tau(\mathbf{X}) \ge \tau) \le \kappa\}, 0\}\) である。</p>
+    <p>しかし実務の観察データでは記録の欠落やデータ結合の不備により、処置 \(A \in \{0, 1\}\) が一部の標本で観測されない。観測されるデータは \(Z_i = (\mathbf{X}_i, R_i, R_i A_i, Y_i)\) であり、\(R_i = 1\) のときだけ処置 \(A_i\) が分かり、\(R_i = 0\) では \(A_i\) が欠測する（2 節）。標準的な因果推論の仮定（一貫性・処置の無視可能性 \(Y(1), Y(0) \perp A \mid \mathbf{X}\)・正値性、Assumption 2.1）だけでは、欠測のあるデータから \(\tau(\mathbf{X})\) や \(V(d^*)\) は識別できない。</p>
+    <p>そこで論文は欠測の仕組みについて2つの仮定を対比する（2.2 節）。<span class="A">MCCAR（Missing Completely Conditionally at Random、Assumption 2.2）</span>は、欠測が共変量のみに依存する（\(R \perp (A, Y) \mid \mathbf{X}\)、かつ \(P(R=1 \mid \mathbf{X}=\mathbf{x}) > 0\)）と置く。一方、<span class="B">MAR（Missing at Random、Assumption 2.3）</span>は、欠測が観測された結果 \(Y\) にも依存することを許す（\(R \perp A \mid (\mathbf{X}, Y)\)、かつ \(P(R=1 \mid \mathbf{X}=\mathbf{x}, Y=y) > 0\)）。MCCAR の2条件は MAR の2条件をともに含意するため、全体として MAR のほうが真に弱い仮定である（論文の Table 1）。なお、未観測の要因を通じて欠測が処置自体に依存する MNAR は識別できないため対象外としている。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 920 300" role="img" aria-label="MCCAR と MAR の因果グラフを比較する模式図。左の MCCAR では共変量 X から欠測指標 R への矢印だけがあり、結果 Y から R への経路はない。右の MAR では X から R への矢印に加え、Y から R への矢印と未観測変数 U から Y と R への破線矢印が許される。">
+        <defs>
+          <marker id="arr-k" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1 L9 5 L0 9 z" fill="#16202E"/></marker>
+          <marker id="arr-a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1 L9 5 L0 9 z" fill="#C2410C"/></marker>
+          <marker id="arr-b" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1 L9 5 L0 9 z" fill="#1D4ED8"/></marker>
+          <marker id="arr-m" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1 L9 5 L0 9 z" fill="#5B6676"/></marker>
+        </defs>
+        <!-- Left panel: MCCAR -->
+        <rect x="16" y="14" width="428" height="270" rx="12" fill="#FFFDFB" stroke="#F0C7B0" stroke-width="1.5"/>
+        <text x="36" y="44" font-size="16" font-weight="700" fill="#C2410C">MCCAR（Assumption 2.2）</text>
+        <text x="36" y="66" font-size="13.5" fill="#5B6676">欠測 R は共変量 X のみに依存（R ⊥ (A, Y) | X）</text>
+        <circle cx="110" cy="168" r="22" fill="#fff" stroke="#16202E" stroke-width="1.8"/>
+        <text x="110" y="174" font-size="16" font-weight="600" text-anchor="middle" fill="#16202E">X</text>
+        <circle cx="230" cy="168" r="22" fill="#fff" stroke="#16202E" stroke-width="1.8"/>
+        <text x="230" y="174" font-size="16" font-weight="600" text-anchor="middle" fill="#16202E">A</text>
+        <circle cx="350" cy="168" r="22" fill="#fff" stroke="#16202E" stroke-width="1.8"/>
+        <text x="350" y="174" font-size="16" font-weight="600" text-anchor="middle" fill="#16202E">Y</text>
+        <circle cx="230" cy="246" r="22" fill="#FCEBDF" stroke="#C2410C" stroke-width="2"/>
+        <text x="230" y="252" font-size="16" font-weight="700" text-anchor="middle" fill="#C2410C">R</text>
+        <circle cx="230" cy="96" r="20" fill="#F2F4F7" stroke="#5B6676" stroke-width="1.5" stroke-dasharray="4 3"/>
+        <text x="230" y="102" font-size="15" font-weight="600" text-anchor="middle" fill="#5B6676">U</text>
+        <line x1="132" y1="168" x2="205" y2="168" stroke="#16202E" stroke-width="1.8" marker-end="url(#arr-k)"/>
+        <line x1="252" y1="168" x2="325" y2="168" stroke="#16202E" stroke-width="1.8" marker-end="url(#arr-k)"/>
+        <path d="M126 150 Q230 112 334 150" fill="none" stroke="#16202E" stroke-width="1.8" marker-end="url(#arr-k)"/>
+        <line x1="128" y1="182" x2="208" y2="234" stroke="#C2410C" stroke-width="2" marker-end="url(#arr-a)"/>
+        <path d="M210 104 Q150 115 119 146" fill="none" stroke="#5B6676" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#arr-m)"/>
+        <path d="M250 104 Q310 115 341 146" fill="none" stroke="#5B6676" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#arr-m)"/>
+
+        <!-- Right panel: MAR -->
+        <rect x="476" y="14" width="428" height="270" rx="12" fill="#FAFCFF" stroke="#B7CCF8" stroke-width="1.5"/>
+        <text x="496" y="44" font-size="16" font-weight="700" fill="#1D4ED8">MAR（Assumption 2.3）</text>
+        <text x="496" y="66" font-size="13.5" fill="#5B6676">欠測 R は X と結果 Y（および U 経由）に依存可</text>
+        <circle cx="556" cy="168" r="22" fill="#fff" stroke="#16202E" stroke-width="1.8"/>
+        <text x="556" y="174" font-size="16" font-weight="600" text-anchor="middle" fill="#16202E">X</text>
+        <circle cx="676" cy="168" r="22" fill="#fff" stroke="#16202E" stroke-width="1.8"/>
+        <text x="676" y="174" font-size="16" font-weight="600" text-anchor="middle" fill="#16202E">A</text>
+        <circle cx="796" cy="168" r="22" fill="#fff" stroke="#16202E" stroke-width="1.8"/>
+        <text x="796" y="174" font-size="16" font-weight="600" text-anchor="middle" fill="#16202E">Y</text>
+        <circle cx="676" cy="246" r="22" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="2"/>
+        <text x="676" y="252" font-size="16" font-weight="700" text-anchor="middle" fill="#1D4ED8">R</text>
+        <circle cx="676" cy="96" r="20" fill="#F2F4F7" stroke="#5B6676" stroke-width="1.5" stroke-dasharray="4 3"/>
+        <text x="676" y="102" font-size="15" font-weight="600" text-anchor="middle" fill="#5B6676">U</text>
+        <line x1="578" y1="168" x2="651" y2="168" stroke="#16202E" stroke-width="1.8" marker-end="url(#arr-k)"/>
+        <line x1="698" y1="168" x2="771" y2="168" stroke="#16202E" stroke-width="1.8" marker-end="url(#arr-k)"/>
+        <path d="M572 150 Q676 112 780 150" fill="none" stroke="#16202E" stroke-width="1.8" marker-end="url(#arr-k)"/>
+        <line x1="574" y1="182" x2="654" y2="234" stroke="#1D4ED8" stroke-width="2" marker-end="url(#arr-b)"/>
+        <line x1="778" y1="182" x2="698" y2="234" stroke="#1D4ED8" stroke-width="2.4" marker-end="url(#arr-b)"/>
+        <path d="M656 104 Q596 115 565 146" fill="none" stroke="#5B6676" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#arr-m)"/>
+        <path d="M696 104 Q756 115 787 146" fill="none" stroke="#5B6676" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#arr-m)"/>
+        <path d="M696 94 C878 100 886 248 701 248" fill="none" stroke="#1D4ED8" stroke-width="1.8" stroke-dasharray="4 3" marker-end="url(#arr-b)"/>
+      </svg>
+      <figcaption>図1　MCCAR（左）と MAR（右）の欠測構造の模式図（論文の Figure 1 にもとづく）。U は未観測の変数、R は処置が観測されたか（\(R=1\)）欠測したか（\(R=0\)）を表す。MAR では結果 Y から R への直接・間接の依存が許される。</figcaption>
+    </figure>
+  </section>
+
+  <section id="estimation">
+    <div class="kicker">識別と影響関数：2つの推定戦略</div>
+    <h2>MAR 型の影響関数は処置が欠測した標本も重みづけに活かし、非パラメトリックな推定量を導く</h2>
+    <p>2つの欠測仮定は方策価値 \(V(d)\) と CATE \(\tau(\mathbf{X})\) の異なる識別式を与える（2.2 節）。<span class="A">MCCAR の戦略（Strategy Two）</span>では、処置が観測された標本だけの条件付き期待値 \(\nu_d(\mathbf{X}) = \mathbb{E}[Y \mid \mathbf{X}, A = d(\mathbf{X}), R = 1]\) を用いて \(V(d) = \Phi_{\mathrm{MCCAR}} = \mathbb{E}[\nu_d(\mathbf{X})]\)、\(\tau(\mathbf{X}) = \nu_1(\mathbf{X}) - \nu_0(\mathbf{X})\) と識別する。これは欠測標本（\(R=0\)）を捨てる完全ケースの識別であり、MCCAR のもとでしか成り立たない。</p>
+    <p>これに対し <span class="B">MAR の戦略（Strategy One）</span>は、Kennedy（2020）の ATE 識別を方策価値へ拡張し、4つの局外関数（nuisance functions）を導入する。</p>
+    <ul class="def">
+      <li><strong>拡張傾向スコア</strong> \(\lambda_d(\mathbf{X}, Y) = P(A = d(\mathbf{X}) \mid \mathbf{X}, Y, R = 1)\)：共変量と結果の両方を見たうえで、実際の処置が方策 \(d\) と一致する確率。</li>
+      <li><strong>観測確率</strong> \(\pi(\mathbf{X}, Y) = P(R = 1 \mid \mathbf{X}, Y)\)：処置が欠測せずに観測される確率。</li>
+      <li><strong>重み付き結果期待値と処置一致確率</strong> \(\beta_d(\mathbf{X}) = \mathbb{E}[Y \lambda_d(\mathbf{X}, Y) \mid \mathbf{X}]\)、\(\gamma_d(\mathbf{X}) = \mathbb{E}[\lambda_d(\mathbf{X}, Y) \mid \mathbf{X}] = P(A = d(\mathbf{X}) \mid \mathbf{X})\)：いずれも処置が欠測した標本を含む全データを使って推定できる。</li>
+    </ul>
+    <p>ベイズの定理と MAR 仮定により、方策価値は \(V(d) = \psi_{\mathrm{MAR}} = \mathbb{E}[\beta_d(\mathbf{X}) / \gamma_d(\mathbf{X})]\)、CATE は \(\tau(\mathbf{X}) = \beta_1(\mathbf{X})/\gamma_1(\mathbf{X}) - \beta_0(\mathbf{X})/\gamma_0(\mathbf{X})\) と識別される（式 (4)・(5)）。MAR は MCCAR より弱い仮定なので、この識別式は MAR と MCCAR の両方で妥当である。</p>
+    <p>著者らはそれぞれの識別式に対応する非中心化影響関数（IF）\(\varphi_{\mathrm{MAR}}(d)\) と \(\phi_{\mathrm{MCCAR}}(d)\) を導き、標本分割（または交差適合）のもとでバイアス補正推定量 \(\widehat{\psi}_{\mathrm{MAR}} = \mathbb{P}_n(\widehat{\varphi}_{\mathrm{MAR}})\) と \(\widehat{\Phi}_{\mathrm{MCCAR}} = \mathbb{P}_n(\widehat{\phi}_{\mathrm{MCCAR}})\) を構成した（3.1 節）。</p>
+    <div class="eq">\[ \varphi_{\mathrm{MAR}}(d) = \left(\frac{Y - \beta_d(\mathbf{X}) / \gamma_d(\mathbf{X})}{\gamma_d(\mathbf{X})}\right)\left(\frac{R\bigl(\mathbf{1}(A = d(\mathbf{X})) - \lambda_d(\mathbf{X}, Y)\bigr)}{\pi(\mathbf{X}, Y)} + \lambda_d(\mathbf{X}, Y)\right) + \frac{\beta_d(\mathbf{X})}{\gamma_d(\mathbf{X})} \]</div>
+    <div class="eq">\[ \phi_{\mathrm{MCCAR}}(d) = \frac{R\,\mathbf{1}(A = d(\mathbf{X}))}{\eta_d(\mathbf{X})}\bigl(Y - \nu_d(\mathbf{X})\bigr) + \nu_d(\mathbf{X}) \]</div>
+    <p>ここで \(\eta_d(\mathbf{X}) = P(A = d(\mathbf{X}), R = 1 \mid \mathbf{X})\) である。Proposition 3.2 より、MCCAR のもとで \(\|\widehat{\eta}_d - \eta_d\|\|\widehat{\nu}_d - \nu_d\| = o_{\mathbb{P}}(n^{-1/2})\) と経験過程条件が満たされれば \(\widehat{\Phi}_{\mathrm{MCCAR}}\) は \(\sqrt{n}\)-一致・漸近正規になり、\(\widehat{\nu}_d\) か \(\widehat{\eta}_d\) のどちらか一方が正しければ一致性を保つ二重頑健性をもつ。一方、Proposition 3.3 より、MAR または MCCAR のもとで \(\|\widehat{\pi}-\pi\|\|\widehat{\lambda}_d-\lambda_d\| = o_{\mathbb{P}}(n^{-1/2})\)、\(\|\widehat{\beta}_d-\beta_d\|\|\widehat{\gamma}_d-\gamma_d\| = o_{\mathbb{P}}(n^{-1/2})\)、\(\|\widehat{\gamma}_d-\gamma_d\| = o_{\mathbb{P}}(n^{-1/4})\) および経験過程条件が満たされれば \(\widehat{\psi}_{\mathrm{MAR}}\) も \(\sqrt{n}\)-一致・漸近正規になる。\(\varphi_{\mathrm{MAR}}\) は \(\gamma_d\) について非線形なため、\(\widehat{\gamma}_d\) の一致性に加えて \(\widehat{\lambda}_d\) か \(\widehat{\pi}\) のどちらかの一致性が必要になる。</p>
+  </section>
+
+  <section id="efficiency">
+    <div class="kicker">漸近効率の理論比較</div>
+    <h2>MCCAR の仮定が成り立つときでも、MAR 推定量は完全ケース型の MCCAR 推定量より漸近分散が小さい</h2>
+    <p>MCCAR 仮定のもとでは \(\widehat{\Phi}_{\mathrm{MCCAR}}\) と \(\widehat{\psi}_{\mathrm{MAR}}\) の両方が妥当な推定量になる。本論文の核心となる結果（Theorem 3.4）は、両者がともに漸近正規となる条件のもとで、MAR 推定量の漸近分散が MCCAR 推定量の漸近分散から非負の項 \(g(d, \mathbb{P})\) を引いた値に一致することである（3.1 節、付録 A.2.3）。</p>
+    <div class="eq">\[ \mathrm{Var}(\varphi_{\mathrm{MAR}}) = \mathrm{Var}(\phi_{\mathrm{MCCAR}}) - g(d, \mathbb{P}), \qquad \mathrm{ARE}(\phi_{\mathrm{MCCAR}}, \varphi_{\mathrm{MAR}}) = \left(1 - \frac{g(d, \mathbb{P})}{\mathrm{Var}(\phi_{\mathrm{MCCAR}})}\right)^{-1} \ge 1 \]</div>
+    <div class="eq">\[ g(d, \mathbb{P}) = \mathbb{E}\!\left[\left(\frac{Y - \nu_d(\mathbf{X})}{\gamma_d(\mathbf{X})}\right)^2 \lambda_d(\mathbf{X}, Y)^2 \left(\frac{1 - \pi(\mathbf{X})}{\pi(\mathbf{X})}\right)\right] \ge 0 \]</div>
+    <p>漸近相対効率 \(\mathrm{ARE}\) が 1 を上回るほど <span class="B">MAR 推定量</span>の分散が小さい。式の形から、効率の利得は拡張傾向スコア \(\lambda_d\) が大きいほど、欠測率 \(1 - \pi\) が高いほど、また両者の相関が強いほど大きくなる。実際、著者らが行った合成シミュレーション（\(n = 10{,}000\)、100 回反復、他の要因の平均を 0.5 に固定）では、\(\lambda_d\) の平均を 45% から 70% へ上げると ARE が 1.5 から 2.0 へ増えた（3.1 節、論文の Figure 2）。また付録 A.2.3 の Remark では、ATE のような処置間の差をとる推定量で残差の共分散項が加わる場合でも、MAR 推定量のほうが効率的であることが証明されている。</p>
+    <figure>
+      <img src="assets/fig1_efficiency.png" width="1400" height="303" loading="lazy" alt="3つの折れ線グラフ。縦軸はいずれも漸近相対効率 ARE（1.0 から 2.5）。左は横軸が拡張傾向スコア lambda_d の平均で、値が上がるにつれ ARE が 1.0 付近から約 2.5 へ単調に上昇する。中央は横軸が欠測率 1-pi の平均で、ARE が 1.0 付近から約 1.5 へ上昇する。右は横軸が lambda_d と 1-pi の相関（-1 から 1）で、相関が強くなるにつれ ARE が約 1.15 から約 1.55 へ上昇する。">
+      <figcaption>図2　MCCAR のもとでの、MCCAR 推定量に対する MAR 推定量の漸近相対効率 \(\mathrm{ARE} = \mathrm{Var}(\phi_{\mathrm{MCCAR}}) / \mathrm{Var}(\varphi_{\mathrm{MAR}})\)。左から順に \(\lambda_d\) の平均、欠測率 \(1 - \pi\) の平均、両者の相関を動かしたときの結果（動かさない要素の平均は 0.5 に固定。論文の Figure 2、CC BY 4.0）。</figcaption>
+    </figure>
+  </section>
+
+  <section id="cate">
+    <div class="kicker">提案手法：DR-Learner による方策学習</div>
+    <h2>影響関数から疑似アウトカムを作り DR-Learner で CATE を推定することで、任意の機械学習モデルによる予算制約つき方策学習ができる</h2>
+    <p>予算制約 \(\kappa\) のもとで最適なしきい値方策 \(\widehat{d}^*_\kappa(\mathbf{X}) = \mathbf{1}(\widehat{\tau}(\mathbf{X}) > \widehat{\tau}^*_\kappa)\) を学ぶため、論文は影響関数から疑似アウトカムを作り共変量 \(\mathbf{X}\) へ回帰する DR-Learner（Foster &amp; Syrgkanis, 2023; Kennedy, 2023）を採用する（3.2 節）。具体的には、\(\widetilde{\varphi}_{\mathrm{MAR}} = \widehat{\varphi}_{\mathrm{MAR}}(1) - \widehat{\varphi}_{\mathrm{MAR}}(0)\) と \(\widetilde{\phi}_{\mathrm{MCCAR}} = \widehat{\phi}_{\mathrm{MCCAR}}(1) - \widehat{\phi}_{\mathrm{MCCAR}}(0)\) を定義し、第2段階の回帰で CATE を推定する（式 (8)・(9)）。</p>
+    <div class="eq">\[ \widehat{\tau}_{\mathrm{MAR}}(\mathbf{X}) = \widehat{\mathbb{E}}\bigl[\widetilde{\varphi}_{\mathrm{MAR}} \mid \mathbf{X}\bigr], \qquad \widehat{\tau}_{\mathrm{MCCAR}}(\mathbf{X}) = \widehat{\mathbb{E}}\bigl[\widetilde{\phi}_{\mathrm{MCCAR}} \mid \mathbf{X}\bigr] \]</div>
+    <p>この構成は推論時に共変量 \(\mathbf{X}\) だけを必要とし、局外関数の推定にも第2段階の CATE 推定にも任意の機械学習モデルを使える利点がある。連続値の結果 \(Y\) に対して \(\widehat{\beta}_d(\mathbf{X})\) や \(\widehat{\gamma}_d(\mathbf{X})\) を求める際は、条件付き密度推定を避けるため、入れ子の標本分割（3分割相当、付録 Algorithm 3）で \(\widehat{\lambda}_d(\mathbf{X}, Y)\) を先に学び、別フォールドで \(Y\widehat{\lambda}_d\) と \(\widehat{\lambda}_d\) を \(\mathbf{X}\) に回帰する。二値の結果 \(Y \in \{0, 1\}\) では \(P(Y=1 \mid \mathbf{X})\) を推定すればよいため通常の2分割で足りる（付録 Algorithm 2）。さらに、しきい値 \(\tau^*_\kappa\) 付近でのマージン条件（Assumption A.1）のもとで、推定した方策 \(\widehat{d}^*_\kappa\) の価値推定量も漸近正規となることが付録の Theorem A.2・A.3 で示されている。</p>
+  </section>
+
+  <section id="synthetic">
+    <div class="kicker">合成データでの検証</div>
+    <h2>合成実験では MAR 欠測のもとで MCCAR 推定量に消えない偏りが残る一方、MAR 推定量はオラクルに近づく</h2>
+    <p>論文は2種類の合成実験で理論の予測を検証した（4.1 節）。第1の収束実験（4.1.1 節）では1次元共変量 \(X \sim \mathrm{Uni}(-1, 1)\)、\(n = 1{,}000\)、500 回反復で、真の局外関数に制御された誤差 \(\epsilon \sim \mathcal{N}(-n^{-\alpha}, n^{-2\alpha})\) を加え、平滑化スプラインで CATE を推定した。論文の Figure 3（図3左）のとおり、MAR 設定では処置の観測率が 25% でも 75% でも <span class="A">\(\widehat{\tau}_{\mathrm{MCCAR}}\)</span> に偏りが残り続ける。一方 MCCAR 設定では両推定量ともオラクルへ収束し、局外関数の収束が遅い領域（小さい \(\alpha\)）では \(\widehat{\tau}_{\mathrm{MAR}}\) の誤差がやや大きいものの、\(\alpha\) が大きくなるにつれてより速くオラクルに近づく。</p>
+    <p>第2の高次元実験（4.1.2 節）では \(d = 50\) 次元、\(N \in \{1{,}000, 2{,}000, 5{,}000, 10{,}000\}\)、50 回反復でランダムフォレストにより局外関数と CATE を学習した。論文の Figure 4（図3右）では MAR 設定で標本数を増やしても <span class="A">\(\widehat{\tau}_{\mathrm{MCCAR}}\)</span> の RMSE が大きいまま下げ止まり、モデル誤特定はデータ量を増やしても解消しないことが確認された。さらに、浅い木（<code>max_depth = 1</code>）で一部の局外関数を意図的に誤特定させた実験（論文の Figure 5 および付録 Table 2）でも、Proposition 3.2・3.3 の理論と一致する結果が得られた。MAR 推定量は \(\lambda_d\) か \(\pi\) の一方の誤特定には頑健だが両方の同時誤特定や \(\gamma_d\) の誤特定では収束せず、MCCAR 推定量も \(\nu_d\) か \(\eta_d\) の一方の誤特定なら収束した（\(N=10{,}000\) で \(\widehat{\tau}_{\mathrm{MCCAR}}\) 0.014、\(\widetilde{\nu}_d\) 0.014、\(\widetilde{\eta}_d\) 0.031 に対し両方誤特定では 0.044）。</p>
+    <figure>
+      <div class="figpair">
+        <img src="assets/fig2_1d_cate.png" width="1400" height="1097" loading="lazy" alt="4パネルの折れ線グラフ。上段が MAR、下段が MCCAR、左列が観測率 25%、右列が観測率 75%。横軸は局外関数の収束率 alpha（0.1 から 0.5）、縦軸は CATE 推定の中央値 RMSE。MAR では橙の MCCAR 推定量が高い RMSE のまま下げ止まるが、青の MAR 推定量は緑のオラクルに重なる。MCCAR では青と橙の両方がオラクルへ収束する。">
+        <img src="assets/fig3_highdim.png" width="1400" height="926" loading="lazy" alt="2パネルの折れ線グラフ。左が MAR、右が MCCAR。横軸は標本数（1000 から 10000）、縦軸は平均 RMSE。MAR では橙の MCCAR 推定量が標本数 5000 以降ほぼ横ばいで偏りが残る一方、青の MAR 推定量は緑のオラクルとほぼ一致する。MCCAR では青と橙の両方がオラクルへ近づく。">
+      </div>
+      <figcaption>図3　合成データでの CATE 推定誤差。左：1次元収束実験の中央値 RMSE（500 回反復、論文の Figure 3、CC BY 4.0）。右：50次元実験の平均 RMSE（50 回反復、論文の Figure 4、CC BY 4.0）。いずれも青が \(\widehat{\tau}_{\mathrm{MAR}}\)、橙が \(\widehat{\tau}_{\mathrm{MCCAR}}\)、緑がオラクル \(\widehat{\tau}_{\mathrm{Oracle}}\)。</figcaption>
+    </figure>
+  </section>
+
+  <section id="semisynthetic">
+    <div class="kicker">半合成データでの検証</div>
+    <h2>STAR と Voting の半合成実験で、MAR にもとづく推定量は処置の観測率が 10〜30% でも無作為配分を上回る方策を学んだ</h2>
+    <p>実データの共変量と結果の構造を保ちつつ既知の欠測のもとで方策の質を測るため、著者らは2つの無作為化比較試験に人工的な MAR・MCCAR 欠測（観測率 10%〜90%）を加えて検証した（4.2 節、付録 E）。<strong>Voting</strong>（Gerber ら, 2008）は 230,000 人を対象とした投票率の実験（二値結果、5 シード）、<strong>STAR</strong>（Achilles ら, 2008）は 7,000 人の幼稚園児を対象とした少人数クラス（13〜17 人）と通常クラス（22〜25 人）の実験（4分野の合計テスト点、連続結果、10 シード）である。比較対象は DR-MAR、DR-MCCAR、MAR/MCCAR 対応のアウトカム回帰（OR）、傾向スコア重みづけの PW-Learner（図では IPW）、敵対的学習の MTRNET（Kuzmanovic ら, 2023）で、付録では完全ケース二重頑健法（DR-CC）とリスクモデルも加えている。評価は全予算 \(\kappa \in [0, 1]\) にわたり無作為配分からの上乗せを積分した AUPEC（Imai &amp; Li, 2023）で行う。</p>
+    <p>論文の Figure 6（図4）のとおり、MAR 設定では処置の観測率が 10〜30% しかない領域でも、処置が欠測した標本も含めて活かす <span class="B">DR-MAR</span> と MAR 型 OR が正の AUPEC を保ち無作為配分を上回った。STAR は標本数が小さく異質性が強いため処置モデルの誤差が OR に響き、DR-MAR が最も高い性能を示した（付録 Table 7 の9条件中7条件で首位、表1）。一方、二値特徴量が強く結果を予測する Voting では OR が DR-MAR をわずかに上回った。また MAR 設定でも観測率が高くなると DR-MCCAR は DR-MAR に近づく（推定値に偏りがあっても符号や順位が保たれれば方策は機能しうる）。MCCAR 設定ではほとんどの手法が近い性能を示したが、STAR では深層学習の MTRNET が木系を含むアンサンブル手法に及ばなかった。</p>
+    <figure>
+      <img src="assets/fig4_aupec.png" width="1400" height="1192" loading="lazy" alt="4パネルの折れ線グラフ。上段が STAR（10 シード平均）、下段が Voting（5 シード平均）、左列が MAR、右列が MCCAR。横軸は処置観測率（0.1 から 0.9）、縦軸は AUPEC（0 の水平線が無作為配分）。STAR の MAR では緑の DR-MAR が全観測率で最も高く、橙の DR-MCCAR は低観測率で低い。Voting の MAR では紫の OR と緑の DR-MAR が全観測率で正を保ち、橙の DR-MCCAR は低観測率で大きく負に落ちる。MCCAR では STAR の青い MTRNET と黄色の IPW を除き各手法が近い。">
+      <figcaption>図4　STAR（上、10 シード）と Voting（下、5 シード）の半合成実験における平均 AUPEC（0 が無作為配分と同等。論文の Figure 6、CC BY 4.0）。MAR（左）では DR-MAR（緑）と OR（紫）が低観測率から安定した利得を得る。</figcaption>
+    </figure>
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead>
+          <tr><th>観測率</th><th>予算 \(\kappa\)</th><th class="B">DR-MAR</th><th class="A">DR-MCCAR</th><th>DR-CC</th><th>OR</th><th>MTRNET</th><th>IPW</th><th>Random</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>20%</td><td>10%</td><td class="B">1899.1</td><td>1888.6</td><td>1889.8</td><td>1891.4</td><td>1886.7</td><td>1885.9</td><td>1888.8</td></tr>
+          <tr><td>20%</td><td>25%</td><td class="B">1905.1</td><td>1895.5</td><td>1894.4</td><td>1900.2</td><td>1889.8</td><td>1886.3</td><td>1891.1</td></tr>
+          <tr><td>20%</td><td>50%</td><td class="B">1909.7</td><td>1900.2</td><td>1899.3</td><td>1903.2</td><td>1897.8</td><td>1883.0</td><td>1895.0</td></tr>
+          <tr class="sep"><td>50%</td><td>10%</td><td>1896.2</td><td>1893.7</td><td><strong>1897.6</strong></td><td>1894.0</td><td>1890.2</td><td>1884.3</td><td>1888.8</td></tr>
+          <tr><td>50%</td><td>25%</td><td>1902.1</td><td>1902.4</td><td><strong>1902.4</strong></td><td>1901.3</td><td>1895.8</td><td>1884.2</td><td>1891.1</td></tr>
+          <tr><td>50%</td><td>50%</td><td class="B">1919.2</td><td>1907.7</td><td>1906.3</td><td>1908.2</td><td>1900.3</td><td>1888.8</td><td>1895.0</td></tr>
+          <tr class="sep"><td>80%</td><td>10%</td><td class="B">1899.1</td><td>1894.8</td><td>1898.3</td><td>1888.8</td><td>1890.8</td><td>1888.7</td><td>1888.8</td></tr>
+          <tr><td>80%</td><td>25%</td><td class="B">1908.3</td><td>1903.4</td><td>1903.2</td><td>1888.6</td><td>1894.3</td><td>1890.7</td><td>1891.1</td></tr>
+          <tr><td>80%</td><td>50%</td><td class="B">1915.9</td><td>1911.0</td><td>1909.0</td><td>1892.8</td><td>1899.9</td><td>1895.2</td><td>1895.0</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表1　STAR（MAR 欠測）におけるテスト集合での方策価値（10 回反復の平均、付録 Table 7 から転記。Risk 列は省略、各行の最大値を強調）。なお Voting（MAR 欠測、付録 Table 5）では、観測率 20%・\(\kappa = 50\%\) で OR が 0.346、DR-MAR が 0.341、Random が 0.337、DR-MCCAR が 0.309 であった。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">予算制約つきアップリフトの研究の中での位置づけ</div>
+    <h2>処置欠測を伴う観察データで予算制約つきのしきい値方策をノンパラメトリックに推定する枠組み</h2>
+    <ul class="def">
+      <li><strong>解く問題と前提</strong>：二値処置 \(A \in \{0, 1\}\) で処置できる割合の上限 \(\kappa\) を守り、期待結果を最大化する一括のしきい値方策を観察データから学ぶ。処置記録の欠測（MCCAR・MAR）を正面から扱い、欠測の仕組みが不確かなときは MAR 推定量を既定にすべきだという非対称な実務上の指針を与えている（5 節）。</li>
+      <li><strong>先行研究との違い</strong>：予算制約つきのしきい値規則と推定方策の価値の漸近正規性は <a href="../resource-limited-itr/">Luedtke &amp; van der Laan（2016）</a>と <a href="../empirical-welfare-maximization/">Kitagawa &amp; Tetenov（2018）</a>を出発点とし、欠測処置での ATE 推定（Kennedy, 2020）を方策価値と DR-Learner による CATE 推定へ広げた。特定のモデルに依存する <a href="../policy-learning-observational/">Athey &amp; Wager（2021）</a>や、共変量のみに依存する欠測を仮定し表現学習を用いる MTRNET（Kuzmanovic ら, 2023）と異なり、結果依存の欠測（MAR）と任意の機械学習モデルの両方に対応する。</li>
+      <li><strong>限界と今後の課題</strong>：著者らは4点を挙げている（5 節）。第1に、未観測要因が処置と欠測の両方に影響する MNAR では MAR が成り立たない。第2に、特定の部分集団で処置記録が系統的に欠ける場合は R-正値性が破れる。第3に、MAR の効率優位は漸近的な結果であり、非常に小さい標本では局外関数の収束率条件が満たされない可能性がある。第4に、全体での CATE 推定精度に依存するため、予算 \(\kappa\) が事前に分かっている場合はしきい値付近の順位を直接最適化する手法のほうが有効になりうる。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <p class="src">このページの数式・表・数値は arXiv:2607.14346v1（2026 年 7 月 15 日提出）の LaTeX 原稿と PDF にもとづく。図は arXiv 版の図を CC BY 4.0 のもとで転載した（図1のみ論文の Figure 1 にもとづく解説者の模式図）。</p>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@misc{sundberg2026learning,
+  title         = {Learning Who to Treat When Treatment is Missing},
+  author        = {Sundberg, Johnna and Ghani, Rayid and Ben-Michael, Eli and Kennedy, Edward},
+  year          = {2026},
+  eprint        = {2607.14346},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.LG},
+  url           = {https://arxiv.org/abs/2607.14346}
+}</pre>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

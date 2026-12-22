@@ -1,0 +1,521 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ge ら（2024）：複数キャンペーン間で情報を共有する階層ベイズ組合せバンディットによる広告予算配分（論文解説）</title>
+<meta name="description" content="Multi-Task Combinatorial Bandits for Budget Allocation（L. Ge, Y. Xu, J. Chu, D. Cramer, F. Li, K. Paulson, R. Song、arXiv 2024）の非公式の解説。特徴量による共有関数と腕固有の変量効果を組み合わせた階層ベイズモデルと2段階のトンプソン抽出による予算配分 MCMAB、Amazon DSP データでのオフライン評価と3週間のオンライン A/B テストの結果をまとめる。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE — Japanese-only unofficial explainer (response-budget survey)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Section: kicker label -> one-sentence claim (h2) -> short prose -> at most one figure.
+   Colour : two semantic accents only, used consistently in text, maths, figures and the teaser.
+            --a (orange) = baselines (Hibou, FA-ind, FD, Han2021) and their limits
+                           (single-campaign cold start, ignoring inter-arm heterogeneity, log-linearity)
+            --b (blue)   = the proposed MCMAB framework (Bayesian hierarchical model with shared g
+                           and arm-specific random effect delta, 2-step Thompson sampling, MCKP)
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because
+            ../../../assets/teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(1.9rem, 4.4vw, 3.05rem); font-weight: 650; line-height: 1.12; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.2rem; line-height: 1.65; max-width: 40rem; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-ja); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.25rem/1.25 var(--font-ja); }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-ja); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 24em; }
+h2, .lead, .subtitle, .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.55rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+
+/* ---------- self-drawn inline SVG ---------- */
+svg.fig { display: block; width: 100%; max-width: 58rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+
+/* ---------- interactive figure ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: minmax(15rem, 19rem) 1fr; gap: 1.6rem; background: var(--paper); }
+.ctrl { display: flex; flex-direction: column; gap: 1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.kv { display: grid; grid-template-columns: 1fr auto; gap: 0.36rem 0.8rem; font-size: 0.88rem; padding-top: 0.3rem; border-top: 1px solid var(--hair); }
+.kv span { color: var(--muted); }
+.kv output { font: 600 0.9rem var(--font-mono); color: var(--ink); text-align: right; }
+.kv output.B { color: var(--b); }
+.kv output.A { color: var(--a); }
+.lab svg { width: 100%; height: auto; display: block; }
+.note { font-size: 0.86rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- tables ---------- */
+.tblwrap { max-width: var(--wide); overflow-x: auto; }
+table.tbl { border-collapse: collapse; font-size: 0.92rem; width: 100%; max-width: var(--prose); }
+table.tbl th, table.tbl td { padding: 0.45rem 0.65rem; text-align: left; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th.num, table.tbl td.num { text-align: right; }
+table.tbl th.ctr, table.tbl td.ctr { text-align: center; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl td.A, table.tbl th.A { color: var(--a); font-weight: 600; }
+table.tbl td.B, table.tbl th.B { color: var(--b); font-weight: 600; }
+table.tbl tr.hl td { background: #F8FAFF; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; font-family: var(--font-ja); }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .lab { grid-template-columns: 1fr; padding: 1rem; }
+  .notice a { white-space: normal; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← 推定された売上反応関数のもとでの予算配分最適化 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">arXiv · 2024</div>
+  <h1>Multi-Task Combinatorial Bandits for Budget Allocation</h1>
+  <p class="subtitle">予算配分のためのマルチタスク組合せバンディット</p>
+
+  <ul class="authors">
+    <li><b>Lin Ge</b><span>North Carolina State University</span></li>
+    <li><b>Yang Xu</b><span>North Carolina State University</span></li>
+    <li><b>Jianing Chu</b><span>North Carolina State University</span></li>
+    <li><b>David Cramer</b><span>Amazon</span></li>
+    <li><b>Fuhong Li</b><span>Amazon</span></li>
+    <li><b>Kelly Paulson</b><span>Amazon</span></li>
+    <li><b>Rui Song</b><span>Amazon</span></li>
+  </ul>
+
+  <p class="lead">大手広告主や代理店は多数の広告キャンペーンを同時に運用し、新しいキャンペーンも次々に立ち上げる。従来の配分では<span class="A">キャンペーンごとに均等配分から独立に学習するため、最適な配分を見つけるまでに最大3週間かかり</span>、特徴量だけで反応を予測しても同じ条件の広告ライン間にばらつきが残る。Ge らは予算配分をマルチタスク組合せバンディットとして定式化し、<span class="B">特徴量で情報を共有する関数と腕ごとの変量効果を組み合わせた階層ベイズモデル</span>と2段階のトンプソン抽出を提案した。Amazon DSP のデータにもとづくオフライン評価で平均クリック数を約18%（同時実行）・約16%（逐次実行）増やし、3週間のオンライン A/B テストでクリック単価を12.7%下げた。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://arxiv.org/abs/2409.00561">arXiv</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。キャンペーンごとに独立して学ぶ従来の配分、同じ特徴量でも広告ライン間にばらつきが残ること、階層ベイズモデルと2段階のトンプソン抽出と多肢選択ナップサックによる提案手法 MCMAB、オフライン評価とオンライン実験の改善率、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">クリック数 約 +18% / +16%</span><span class="d">Amazon 広告データにもとづくオフライン評価（100シード平均）で、現行手法 Hibou と比べた平均クリック数の増加（同時実行・逐次実行）。</span></li>
+    <li><span class="k">クリック単価 −12.7%</span><span class="d">Amazon DSP の実キャンペーン（30キャンペーン・300広告ライン）での3週間のオンライン A/B テストで、Hibou に対し CPC を削減。</span></li>
+    <li><span class="k">共有関数と変量効果の2層構造</span><span class="d">特徴量から平均的な反応を学ぶ関数 \(g\)（線形回帰・ガウス過程・ニューラルネットに対応）と腕固有の変量効果 \(\delta\) で、情報共有と異質性を両立する。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景と課題</div>
+    <h2>キャンペーンごとに独立して配分を学ぶと立ち上がりが遅く、特徴量だけで予測しても広告ライン間のばらつきが残る</h2>
+    <p>Amazon DSP（ADSP）のようなデマンドサイド・プラットフォームを使う広告主や代理店は、数百本のキャンペーンを同時に運用し、年間を通じて新しいキャンペーンを立ち上げる。各キャンペーンは対象オーディエンスや配信設定の異なる複数の広告ライン（ad line）からなり、担当者は日次の予算上限のもとで各広告ラインへの配分を決めて小売サイトへの送客や製品売上などの累積成果を最大にしたい。</p>
+    <p>論文によれば、当時の ADSP の自動最適化手法（<span class="A">Hibou</span>）は各キャンペーン自身の支出とコンバージョンの信号だけに反応し、開始時は各広告ラインへ均等に予算を配る。広告ラインの成果と予算の間に線形関係を仮定し、推定した勾配だけにもとづいて配分して探索や他キャンペーンとの情報共有を行わないため、最適な配分を決めるのに最大3週間かかることがある。この遅れは期間の短いキャンペーンや多数のキャンペーンを運用する広告主にとって損失が大きい。</p>
+    <p>さらに、論文の Figure 1 は ADSP の実データから2つの事実を示している。第1に、業界・チャネル・サプライソース・オーディエンスといった特徴量によって予算とクリック数の関係は大きく異なり、両者の対数をとった関係もべき乗則（対数線形）に従わない場合がある。第2に、同じ特徴量と同じ予算水準を条件づけても、広告ラインごとの期待クリック数にはなおばらつきが残る。論文はこれを<span class="A">腕間の異質性（inter-arm heterogeneity）</span>と呼び、特徴量だけで反応が決まるとみなす手法では対処できないと指摘する。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 880 300" role="img" aria-label="左は従来の単一キャンペーン学習で、3つのキャンペーンが互いに情報を共有せず均等配分から別々に探索する模式図。右は提案手法 MCMAB で、共有関数 g が複数キャンペーン間で特徴量の知見を伝え、各広告ラインでは変量効果 δ が固有の差を補う模式図。">
+        <text x="20" y="28" font-size="14.5" font-weight="650" fill="#16202E">単一キャンペーンごとの学習と、複数キャンペーン間の情報共有（模式図）</text>
+        <rect x="20" y="48" width="390" height="232" rx="12" fill="#FFF8F5" stroke="#C2410C" stroke-width="1.5"/>
+        <text x="40" y="76" font-size="14" font-weight="700" fill="#C2410C">従来の単一キャンペーン学習（Hibou・既存 CMAB）</text>
+        <rect x="40" y="96" width="102" height="62" rx="8" fill="#FFFFFF" stroke="#C2410C" stroke-width="1.3"/>
+        <text x="91" y="122" font-size="12.5" font-weight="650" fill="#16202E" text-anchor="middle">キャンペーン 1</text>
+        <text x="91" y="143" font-size="11.5" fill="#5B6676" text-anchor="middle">独立に学習</text>
+        <rect x="164" y="96" width="102" height="62" rx="8" fill="#FFFFFF" stroke="#C2410C" stroke-width="1.3"/>
+        <text x="215" y="122" font-size="12.5" font-weight="650" fill="#16202E" text-anchor="middle">キャンペーン 2</text>
+        <text x="215" y="143" font-size="11.5" fill="#5B6676" text-anchor="middle">独立に学習</text>
+        <rect x="288" y="96" width="102" height="62" rx="8" fill="#FFFFFF" stroke="#C2410C" stroke-width="1.3"/>
+        <text x="339" y="122" font-size="12.5" font-weight="650" fill="#16202E" text-anchor="middle">新設キャンペーン</text>
+        <text x="339" y="143" font-size="11.5" fill="#C2410C" text-anchor="middle">均等配分から開始</text>
+        <text x="153" y="132" font-size="15" font-weight="700" fill="#C2410C" text-anchor="middle">×</text>
+        <text x="277" y="132" font-size="15" font-weight="700" fill="#C2410C" text-anchor="middle">×</text>
+        <text x="40" y="194" font-size="12.5" fill="#16202E">・過去や同時実行中の他キャンペーンの知見を使えない</text>
+        <text x="40" y="218" font-size="12.5" fill="#16202E">・最適配分の見極めに最大3週間かかる</text>
+        <text x="40" y="242" font-size="12.5" fill="#5B6676">・特徴量のみで予測する手法（FD）は腕間の異質性を無視</text>
+
+        <rect x="440" y="48" width="420" height="232" rx="12" fill="#F5F8FF" stroke="#1D4ED8" stroke-width="1.5"/>
+        <text x="460" y="76" font-size="14" font-weight="700" fill="#1D4ED8">提案手法：マルチタスク階層ベイズ CMAB（MCMAB）</text>
+        <rect x="520" y="92" width="260" height="44" rx="8" fill="#1D4ED8"/>
+        <text x="650" y="119" font-size="13" font-weight="650" fill="#FFFFFF" text-anchor="middle">共有関数 g(x, a)（LR / GP / NN）</text>
+        <line x1="570" y1="136" x2="515" y2="168" stroke="#1D4ED8" stroke-width="1.8"/>
+        <line x1="650" y1="136" x2="650" y2="168" stroke="#1D4ED8" stroke-width="1.8"/>
+        <line x1="730" y1="136" x2="785" y2="168" stroke="#1D4ED8" stroke-width="1.8"/>
+        <rect x="460" y="170" width="112" height="54" rx="8" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="1.4"/>
+        <text x="516" y="193" font-size="12" font-weight="650" fill="#16202E" text-anchor="middle">キャンペーン 1</text>
+        <text x="516" y="212" font-size="11.5" fill="#1D4ED8" text-anchor="middle">g + 変量効果 δ</text>
+        <rect x="594" y="170" width="112" height="54" rx="8" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="1.4"/>
+        <text x="650" y="193" font-size="12" font-weight="650" fill="#16202E" text-anchor="middle">キャンペーン 2</text>
+        <text x="650" y="212" font-size="11.5" fill="#1D4ED8" text-anchor="middle">g + 変量効果 δ</text>
+        <rect x="728" y="170" width="112" height="54" rx="8" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.4"/>
+        <text x="784" y="193" font-size="12" font-weight="650" fill="#1D4ED8" text-anchor="middle">新設キャンペーン</text>
+        <text x="784" y="212" font-size="11.5" fill="#1D4ED8" text-anchor="middle">共有事前分布で開始</text>
+        <text x="460" y="254" font-size="12.5" fill="#16202E">・同時実行・逐次実行の双方で特徴量を通じ情報を共有</text>
+        <text x="460" y="272" font-size="12.5" fill="#5B6676">・観測が溜まるほど各腕の δ で固有の反応に適応</text>
+      </svg>
+      <figcaption>図1　単一キャンペーンごとの学習と MCMAB による複数キャンペーン間の情報共有（論文の第1・4節の説明にもとづく模式図）。</figcaption>
+    </figure>
+  </section>
+
+  <section id="model">
+    <div class="kicker">定式化と階層モデル</div>
+    <h2>予算割合を離散化して組合せバンディットとして定式化し、期待報酬を特徴量の関数と腕固有の変量効果に分ける</h2>
+    <p>広告主は \(M\) 個のキャンペーンを同時または逐次に運用する。各キャンペーン \(m \in [M]\) には \(K_m\) 本の広告ライン、期間 \(T_m\)、1日あたりの総予算 \(B_m\) がある。論文は各広告ラインへ配る予算の割合 \(a_{m,k,t} \in [0, 1]\)（実際の支出は \(B_m \times a_{m,k,t}\)）を、ユーザーが決める整数 \(N\) で離散化した集合 \(\mathcal{A}_d = \{0, \frac{1}{N}, \frac{2}{N}, \dots, \frac{N-1}{N}, 1\}\) に区切る。離散化する理由は2つある。実務でも予算は10%や25%のような切りのよい割合で配られること、そして連続予算の最適化に要る滑らかさの仮定を外せることである。</p>
+    <p>各キャンペーン \(m\) では広告ライン \(k\) と予算割合 \(a\) の組 \((k, a)\) を基本腕（base arm）とし、各ラウンド \(t\) で広告ラインごとに1つの割合だけを選ぶ。期待報酬を \(\theta_{m,k,a} \equiv \mathbb{E}\{R_{m,k}(a)\}\) とすると、すべてのキャンペーンと期間を通じた最大化問題（論文の式 (2)）は次の形になる。</p>
+    <div class="eq">\[ \begin{aligned} \mathop{\mathrm{maximize}}_{a_{m,k,t}} &\quad \sum_{m=1}^{M}\sum_{t=1}^{T_m}\sum_{k=1}^{K_m} \theta_{m,k,a_{m,k,t}} \\ \text{subject to} &\quad \sum_{k=1}^{K_m} a_{m,k,t} \le 1,\quad \sum_{n=0}^{N} I\!\left(a_{m,k,t} = \frac{n}{N}\right) = 1 \quad (\forall m, t) \end{aligned} \]</div>
+    <p>未知の期待報酬 \(\theta_{m,k,a}\) をキャンペーン間で情報共有しながら推定するため、論文はキャンペーンと広告ラインのメタデータ \(\mathbf{x}_{m,k}\) を使う<span class="B">階層ベイズモデル</span>（論文の式 (3)）を導入する。</p>
+    <div class="eq">\[ \begin{aligned} &\text{（事前分布）} && g \text{ に関する事前情報 } Q \\ &\text{（一般化層）} && \theta_{m,k,a} \mid \mathbf{x}_{m,k}, a = g(\mathbf{x}_{m,k}, a) + \delta_{m,k,a}, \qquad \boldsymbol{\delta}_m \sim \mathcal{N}(\mathbf{0}, \boldsymbol{\Sigma}) \\ &\text{（観測層）} && Y_{m,k,a_{m,k,t},t} = \theta_{m,k,a_{m,k,t}} + \epsilon_{m,k,t}, \qquad \epsilon_{m,k,t} \sim \mathcal{N}(0, \sigma_\epsilon^2) \\ &\text{（合計報酬）} && R_{m,t} = \sum_{k \in [K_m]} Y_{m,k,a_{m,k,t},t} \end{aligned} \]</div>
+    <p>このモデルの核は \(\theta_{m,k,a}\) を2つの項に分ける点にある。第1項の \(g(\mathbf{x}_{m,k}, a)\) は特徴量 \(\mathbf{x}_{m,k}\) と予算割合 \(a\) の平均的な影響をとらえ、複数キャンペーンと広告ラインの間で情報を共有する。第2項の \(\delta_{m,k,a}\) は特徴量では説明しきれない腕固有の変量効果で、腕間の異質性を表す（共分散行列 \(\boldsymbol{\Sigma}\) と観測雑音の標準偏差 \(\sigma_\epsilon\) は既知とする）。</p>
+    <p>関数 \(g\) にはパラメトリックとノンパラメトリックのどちらも使える。論文は次の3つを具体例に挙げている。</p>
+    <ul class="def">
+      <li><strong>線形回帰（LR）</strong>：特徴量と行動を変換した \(\phi(\mathbf{x}_{m,k}, a)\) を使い \(g(\mathbf{x}_{m,k}, a) = \phi(\mathbf{x}_{m,k}, a)^\top \boldsymbol{\gamma}\)、事前分布 \(\boldsymbol{\gamma} \sim \mathcal{N}(\boldsymbol{\mu}_{\boldsymbol{\gamma}}, \boldsymbol{\Sigma}_{\boldsymbol{\gamma}})\) とする。</li>
+      <li><strong>ガウス過程（GP）</strong>：\(g \sim \mathrm{GP}(\mu_{\boldsymbol{\gamma}}, \mathcal{K}_{\boldsymbol{\gamma}})\) とし、線形カーネルや RBF カーネル \(\mathcal{K}(x, x') = \exp(-|x - x'|^2 / (2l^2))\) などの一般的なカーネル関数で非線形な反応を表す。</li>
+      <li><strong>ニューラルネットワーク（NN）</strong>：深さ \(L \ge 2\) の全結合ネットワークを使い、重み \(\boldsymbol{\gamma} \sim \mathcal{N}(\boldsymbol{\mu}_{\boldsymbol{\gamma}}, \boldsymbol{\Sigma}_{\boldsymbol{\gamma}})\) とニューラルタンジェントカーネル（NTK）によって事後分布を扱う。</li>
+    </ul>
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead><tr><th>モデル群</th><th class="ctr">特徴量 \(\mathbf{x}\) の利用</th><th class="ctr">腕間の異質性（\(\delta\)）</th><th class="ctr">線形の仮定</th></tr></thead>
+        <tbody>
+          <tr class="hl"><td class="B">MCMAB（提案手法）</td><td class="ctr B">✓</td><td class="ctr B">✓</td><td class="ctr B">×</td></tr>
+          <tr><td class="A">FD（特徴量決定型）</td><td class="ctr">✓</td><td class="ctr A">×</td><td class="ctr">×</td></tr>
+          <tr><td class="A">FA-ind（特徴量なし独立）</td><td class="ctr A">×</td><td class="ctr">✓</td><td class="ctr">×</td></tr>
+          <tr><td class="A">Han2021</td><td class="ctr">✓</td><td class="ctr A">×</td><td class="ctr A">✓</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表1　MCMAB と主な比較手法の性質の違い（論文の Table 1 から転記）。FD は MCMAB で \(\sigma_m = 0\) と置いた手法に当たる。</p>
+  </section>
+
+  <section id="algorithm">
+    <div class="kicker">学習と最適化</div>
+    <h2>2段階のトンプソン抽出で全体モデルと各腕の不確実性を探索し、日々の配分を多肢選択ナップサック問題で解く</h2>
+    <p>オンラインで履歴 \(\mathcal{H}\) が増えるたびに期待報酬ベクトル \(\boldsymbol{\theta}\) の事後分布を更新するため、論文は \(\mathbb{P}(\boldsymbol{\theta} \mid \mathcal{H}) \propto \mathbb{P}(\boldsymbol{\theta} \mid \mathcal{H}, g)\,\mathbb{P}(g \mid \mathcal{H})\) と2つに分けて事後分布を導く。LR・GP・NN のいずれでも \(\mathbb{P}(g \mid \mathcal{H})\) は同じ形の正規分布になり、既知の観測 \(\mathbf{Y}_{1:H}\) と特徴量行列 \(\boldsymbol{\Psi}_{1:H}\) に対して \(\Phi = \mathcal{K}(\boldsymbol{\Psi}_{1:H}, \boldsymbol{\Psi}_{1:H}) + \Sigma_{1:H}\) と置くと次のように書ける。</p>
+    <div class="eq">\[ \begin{aligned} \mathbb{E}(g(\cdot) \mid \mathcal{H}) &= \mu(\cdot) + \mathcal{K}(\cdot, \boldsymbol{\Psi}_{1:H})(\Phi + \sigma^2 I)^{-1}\bigl(\mathbf{Y}_{1:H} - \mu(\boldsymbol{\Psi}_{1:H})\bigr) \\ \mathrm{Cov}(g(\cdot) \mid \mathcal{H}) &= \mathcal{K}(\cdot, \cdot) - \mathcal{K}(\cdot, \boldsymbol{\Psi}_{1:H})(\Phi + \sigma^2 I)^{-1}\mathcal{K}(\boldsymbol{\Psi}_{1:H}, \cdot) \end{aligned} \]</div>
+    <p>次に、関数 \(g\) を与えたときのキャンペーン \(m\) の期待報酬 \(\boldsymbol{\theta}_m\) の条件付き事後分布 \(\mathbb{P}(\boldsymbol{\theta}_m \mid \mathcal{H}, g)\) も正規分布になる。基本腕 \((m, k, n)\) のこれまでの観測回数を \(C_{m,k,n}\) とすると、平均と共分散は次のとおりである。</p>
+    <div class="eq">\[ \begin{aligned} \mathrm{Cov}(\boldsymbol{\theta}_m \mid \mathcal{H}, g) &= \Bigl(\boldsymbol{\Sigma}^{-1} + \sigma^{-2}\,\mathrm{diag}(C_{m,1,1}, \dots, C_{m,K,N})\Bigr)^{-1} \\ \mathbb{E}(\boldsymbol{\theta}_m \mid \mathcal{H}, g) &= \mathrm{Cov}(\boldsymbol{\theta}_m \mid \mathcal{H}, g)\,\Bigl[\boldsymbol{\Sigma}^{-1} g(\boldsymbol{\Psi}_m) + \sigma^{-2}\mathbf{Z}_{1:H,m}\mathbf{Y}_{1:H}\Bigr] \end{aligned} \]</div>
+    <p>意思決定では2段階のトンプソン抽出（論文は特徴量ガイド型・FG と呼ぶ）を行う。第1段階で全履歴から \(\tilde{g} \sim \mathbb{P}(g \mid \mathcal{H})\) を引き、各腕の事前情報を作る。第2段階でその \(\tilde{g}\) を条件として \(\tilde{\boldsymbol{\theta}}_m \sim \mathbb{P}(\boldsymbol{\theta}_m \mid \tilde{g}, \mathcal{H})\) を引く。これにより、共有モデル \(g\) の推定誤差と各腕の固有のばらつきの両方を探索に組み込める。論文は、実務では毎ラウンド \(g\) を更新する必要はなく、一定間隔でまとめて \(g\) を学習・抽出し、次の更新までは固定した \(\tilde{g}\) のもとで \(\boldsymbol{\theta}_m\) だけを更新するオフライン学習・オンライン配備の運用が適していると述べている。</p>
+    <p>抽出した \(\tilde{\boldsymbol{\theta}}_m\) を得たら、\(\arg\max_{\boldsymbol{a}_{m,t} \in \mathcal{S}_m} \sum_{k \in [K_m]} \tilde{\theta}_{m,k,a_{m,k,t}}\) を解いてその日の配分を決める。各広告ライン（グループ）から高々1つの予算割合を選んで総予算制約を満たすこの問題は多肢選択ナップサック問題（MCKP）であり、動的計画法で最適解を求められる。</p>
+    <p>下の図はオフライン評価と同じ対角共分散 \(\boldsymbol{\Sigma} = \sigma_m^2 \mathbf{I}\) のとき、ある基本腕の観測回数 \(C\) と変量効果の大きさ \(\sigma_m\) によって条件付き事後分布がどう動くかを、論文の事後分布の式からそのまま計算したものである。</p>
+    <figure>
+      <div class="lab" id="lab">
+        <div class="ctrl">
+          <label>
+            <span class="row"><span>この腕の観測回数 \(C\)</span><output id="cOut">3</output></span>
+            <input type="range" id="cIn" min="0" max="30" step="1" value="3">
+          </label>
+          <label>
+            <span class="row"><span>腕間の異質性 \(\sigma_m\)</span><output id="smOut">0.35</output></span>
+            <input type="range" id="smIn" min="0" max="0.80" step="0.05" value="0.35">
+          </label>
+          <label>
+            <span class="row"><span>観測雑音 \(\sigma_\epsilon\)</span><output id="seOut">0.40</output></span>
+            <input type="range" id="seIn" min="0.10" max="0.80" step="0.05" value="0.40">
+          </label>
+          <div class="kv">
+            <span>共有予測 \(\tilde{g}\) の重み</span><output id="wgOut">—</output>
+            <span>腕の観測平均 \(\bar{Y}\) の重み</span><output class="B" id="wyOut">—</output>
+            <span>MCMAB の事後平均</span><output class="B" id="muOut">—</output>
+            <span>MCMAB の事後標準偏差</span><output class="B" id="sdOut">—</output>
+            <span>FD（\(\sigma_m = 0\)）の予測</span><output class="A" id="fdOut">4.00</output>
+          </div>
+          <p class="note" id="labNote">初期値の \(\sigma_m = 0.35,\ \sigma_\epsilon = 0.40\) は論文の第5節で推定された値。共有予測 \(\tilde{g} = 4.00\)、腕の観測平均 \(\bar{Y} = 4.70\) は動きを見るための例示値。</p>
+        </div>
+        <div>
+          <svg id="labsvg" viewBox="0 0 560 320" role="img" aria-label="共有予測 g と腕の観測平均 Y のあいだで、MCMAB の条件付き事後分布（青い曲線）が観測回数 C と変量効果 σ_m に応じてどう移動・収縮するかを、FD（σ_m = 0 のオレンジの縦線）と並べて示す図。"></svg>
+        </div>
+      </div>
+      <figcaption>図2　\(\boldsymbol{\Sigma} = \sigma_m^2 \mathbf{I}\) のときの1つの基本腕に対する条件付き事後分布 \(\mathbb{P}(\theta_{m,k,a} \mid \mathcal{H}, \tilde{g})\)（論文の第4.3.1節の式から計算した模式図。実データではない）。\(C = 0\) では共有予測 \(\tilde{g}\) に一致し、観測が増えるにつれ腕の観測平均 \(\bar{Y}\) へ近づきつつ不確実性（幅）が縮む。\(\sigma_m = 0\) にすると FD と一致し、観測が増えても \(\tilde{g}\) から動かない。</figcaption>
+    </figure>
+  </section>
+
+  <section id="offline">
+    <div class="kicker">オフライン評価</div>
+    <h2>Amazon 広告データにもとづくシミュレーションで、MCMAB は現行手法 Hibou よりクリック数を約18%（同時）と約16%（逐次）増やした</h2>
+    <p>オフライン評価には 2023 年第1四半期の Amazon Digital Advertisements のキャンペーンデータを用いた。まず、キャンペーンと広告ラインのメタデータ（サプライソース、チャネル）および予算の対数からクリック数の対数 \(\log(\theta_{m,k,a})\) を予測する真の関数 \(g\) を決めるため、線形回帰・ランダムフォレスト・CatBoost を比較し、平均二乗誤差が最も小さかった CatBoost を採用した。その予測にもとづき、\(\boldsymbol{\Sigma} = \sigma_m^2 \mathbf{I}\) と正規分布の仮定のもとで最尤推定を行い、\(\sigma_m = 0.35\)、\(\sigma_\epsilon = 0.40\) を得て、式 (3) に従って確率的なクリック数を生成する環境を作った。</p>
+    <p>実務の2つの運用場面を模し、どちらも1キャンペーンあたり広告ライン \(K = 5\) 本、日次予算上限 \(B_m = 300\) ドルで、100個の乱数シードの平均で評価した。<strong>同時実行（concurrent）</strong>では \(M = 50\) 本のキャンペーンを並行して動かし、<strong>逐次実行（sequential）</strong>では1本あたり \(T = 50\) 日のキャンペーンが順番に始まる設定としている。</p>
+    <p>比較対象は計10手法である。提案手法の MCMAB（LR・GP・NN）、それぞれの \(\sigma_m = 0\) 版である特徴量決定型 FD（LR・GP・NN）、特徴量を使わず各腕を独立に学ぶ FA-ind、ADSP の現行手法 Hibou、そしてグローバルモデル（線形回帰またはランダムフォレスト）で生成した30件の予測でローカルなベイズ線形モデルを補強する Han2021_LR・Han2021_RF である。公平な比較のため、事前分布は無情報にそろえた。LR 系と Han2021 のローカルモデルには \(\mathcal{N}(0, 20\mathbf{I})\)、GP 系には平均0と RBF カーネル、NN 系には幅30（同時実行）または幅26（逐次実行）の3層全結合ネットワークと平均0の正規初期化を用い、Hibou は均等配分から開始した。</p>
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead><tr><th>評価の場面</th><th>設定</th><th class="B">Hibou に対する MCMAB の結果</th></tr></thead>
+        <tbody>
+          <tr class="hl"><td>オフライン・同時実行</td><td>\(M = 50\) キャンペーン、\(K = 5\)、\(B_m = \$300\)、100シード平均</td><td class="B">実験終了時の平均クリック数 約 +18%</td></tr>
+          <tr class="hl"><td>オフライン・逐次実行</td><td>各 \(K = 5\)、\(T = 50\) 日、\(B_m = \$300\)、100シード平均</td><td class="B">実験終了時の平均クリック数 約 +16%</td></tr>
+          <tr class="hl"><td>オンライン A/B テスト</td><td>ADSP 実キャンペーンの3%（30キャンペーン・300広告ライン）、3週間</td><td class="B">クリック単価（CPC）−12.7%（MCMAB-LR）</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表2　論文本文で報告されている主要な定量結果（論文の第5・6・7節から転記）。論文の Figure 3 は縦軸の目盛り数値を伏せているため、グラフの数値は補っていない。</p>
+    <p>論文の第5節と Figure 3 からは手法ごとの振る舞いの違いが読み取れる。</p>
+    <ul class="def">
+      <li><strong>情報共有の効果</strong>：特徴量を使わない <span class="A">FA-ind</span> は次元の呪いと試行機会の少なさから学習が最も遅く、同時・逐次のどちらでも平均クリック数が最低だった。逐次実行では序盤こそメタデータが乏しいため Hibou が上回るものの、Hibou は過去のキャンペーンから学べず一定水準で頭打ちになり、特徴量を共有する手法が後続キャンペーンで大きく伸びた。</li>
+      <li><strong>変量効果（異質性）の役割</strong>：同時実行の序盤では <span class="A">FD-LR・FD-GP</span> と <span class="A">Han2021</span> が MCMAB を一時的に上回るが、モデルの制約により腕間の異質性をとらえきれず、最終的には <span class="B">MCMAB</span> より低い平均クリック数にとどまった。</li>
+      <li><strong>作業モデルの使い分け</strong>：同時実行ではデータセットの線形な性質もあって <span class="B">MCMAB-LR</span> が MCMAB-GP・MCMAB-NN を上回った。一方、逐次実行では序盤のメタデータ不足に対してカーネルで関連する特徴量に絞れる <span class="B">MCMAB-GP</span> が先行し、キャンペーンが増えるにつれて MCMAB-LR が近づいた。NN 系（FD-NN・MCMAB-NN）は幅や深さを調整していない単純な構成だったため他の手法より低く、論文は構造や学習率の調整で改善が見込まれると述べている。</li>
+    </ul>
+  </section>
+
+  <section id="online">
+    <div class="kicker">オンライン実験</div>
+    <h2>Amazon DSP の実キャンペーンで行った3週間の A/B テストで、MCMAB-LR はクリック単価を12.7%削減した</h2>
+    <p>実環境での効果を確かめるため、著者らは ADSP で稼働中の広告キャンペーンから地域（geo）単位で Amazon 需要の3%を切り出し、予算の3%を実験専用に割り当てた。元のキャンペーンは15のオーディエンスグループ（各22広告ライン）を対象としており、実験用に1オーディエンスグループ・10広告ラインからなる30キャンペーン（計300広告ライン）を構成した。</p>
+    <p>切り出した3%の地域の中で予算を均等に2群へ分ける A/B テストを実施し、処置群に <span class="B">MCMAB-LR</span>、対照群に現行の <span class="A">Hibou</span> を適用した。オフライン評価の結果を踏まえて作業モデルには線形回帰を選び、広告ラインのサプライヤーやチャネルなどの特徴量を入れたほか、同じ広告主が2023年に実施した類似キャンペーンのデータから情報のある事前分布を構築した。その結果、3週間後に提案手法は現行運用と比べてクリック単価（CPC）を12.7%削減した。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">予算配分の研究の中での位置づけ</div>
+    <h2>単一キャンペーンの組合せバンディットを、特徴量の共有と腕ごとの変量効果で複数キャンペーンの同時・逐次運用へ広げた</h2>
+    <ul class="def">
+      <li><strong>先行研究との関係</strong>：予算を離散化して組合せバンディットと多肢選択ナップサックで配る枠組みは <a href="../nuara-2018/">Nuara ら（2018）</a>・<a href="../nuara-2022/">Nuara ら（2022）</a>などと共通するが、論文はそれらを単一キャンペーンの最適化にとどまる先行研究として位置づけ、複数キャンペーンをまたぐメタ最適化へ広げた。同じ「学習しながら配分」系統の <a href="../gangopadhyay-2025/">Gangopadhyay ら（2025）</a>は数か月単位の反応曲線そのものの変化（非定常性）を変化点検出で追うのに対し、本論文はキャンペーン間のコールドスタート解消と腕間の異質性に焦点を当てている。</li>
+      <li><strong>反応関数の扱い</strong>：クリック数の対数 \(\log(\theta_{m,k,a})\) を特徴量と予算割合の関数 \(g\)（LR・GP・NN）と変量効果 \(\delta\) でモデル化し、予算を離散化することでべき乗則（対数線形）や滑らかさの仮定を外している。S 字の反応やアドストック（持ち越し）は明示的には扱わない。</li>
+      <li><strong>限界と今後の課題</strong>：論文は今後の課題として2点を挙げる。第1に、月の週・曜日・祝日といった時間で変わる文脈要因（季節性）を取り込む文脈付きバンディットへの拡張である。第2に、本論文では各キャンペーンを独立に最適化しているが、限られた広告枠をめぐるキャンペーン間の内部競合を考慮した全体最適化である。また、論文では regret の理論的な上界は示されておらず、\(\sigma_\epsilon\) と \(\boldsymbol{\Sigma}\) は既知として扱っている。なお、要旨に記載されたコードの匿名リンク（anonymous.4open.science/r/MCMAB）は、解説作成時点では接続できなかった。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@misc{ge2024multitask,
+  title         = {Multi-Task Combinatorial Bandits for Budget Allocation},
+  author        = {Ge, Lin and Xu, Yang and Chu, Jianing and Cramer, David and Li, Fuhong and Paulson, Kelly and Song, Rui},
+  year          = {2024},
+  eprint        = {2409.00561},
+  archivePrefix = {arXiv},
+  primaryClass  = {stat.ML}
+}</pre>
+    </div>
+    <p class="src">ページの記述と数値は arXiv のプレプリント（2409.00561v1、2024年8月31日提出）にもとづく。著者の所属は論文の表記による。PDF には ACM テンプレートの仮の会議名・年が残っているが、arXiv の書誌情報に査読会議・誌の記載はない。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+
+// ---------- interactive posterior shrinkage figure (Section 4.3.1, diagonal Sigma = sigma_m^2 I) ----------
+(function () {
+  var svg = document.getElementById('labsvg');
+  if (!svg) return;
+  var NS = 'http://www.w3.org/2000/svg';
+  var cIn = document.getElementById('cIn'), smIn = document.getElementById('smIn'), seIn = document.getElementById('seIn');
+  var cOut = document.getElementById('cOut'), smOut = document.getElementById('smOut'), seOut = document.getElementById('seOut');
+  var wgOut = document.getElementById('wgOut'), wyOut = document.getElementById('wyOut');
+  var muOut = document.getElementById('muOut'), sdOut = document.getElementById('sdOut');
+  var gHat = 4.0, yBar = 4.7;
+  var xMin = 3.0, xMax = 5.6;
+  var ox = 56, oy = 264, pw = 472, ph = 152;
+
+  function el(tag, attrs, parent) {
+    var e = document.createElementNS(NS, tag);
+    for (var k in attrs) e.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(e);
+    return e;
+  }
+  function sx(v) { return ox + (v - xMin) / (xMax - xMin) * pw; }
+
+  // static axes & reference markers
+  el('text', { x: ox, y: 24, 'font-size': 13, 'font-weight': 650, fill: '#16202E' }, svg).textContent = '基本腕 (m, k, a) の条件付き事後分布 P(θ | H, g)';
+  el('line', { x1: ox, y1: oy, x2: ox + pw, y2: oy, stroke: '#16202E', 'stroke-width': 1.5 }, svg);
+  [3.0, 3.5, 4.0, 4.5, 5.0, 5.5].forEach(function (v) {
+    var x = sx(v);
+    el('line', { x1: x, y1: oy, x2: x, y2: oy + 6, stroke: '#16202E', 'stroke-width': 1.2 }, svg);
+    var t = el('text', { x: x, y: oy + 22, 'font-size': 12, fill: '#5B6676', 'text-anchor': 'middle' }, svg);
+    t.textContent = v.toFixed(1);
+  });
+  el('text', { x: ox + pw, y: oy + 44, 'font-size': 12, fill: '#5B6676', 'text-anchor': 'end' }, svg).textContent = '対数期待クリック数 θ（例示スケール）';
+
+  // gHat line (FD = sigma_m = 0)
+  el('line', { x1: sx(gHat), y1: 52, x2: sx(gHat), y2: oy, stroke: '#C2410C', 'stroke-width': 2, 'stroke-dasharray': '5 4' }, svg);
+  el('text', { x: sx(gHat) - 8, y: 66, 'font-size': 12, 'font-weight': 650, fill: '#C2410C', 'text-anchor': 'end' }, svg).textContent = '共有予測 g = 4.00（FD）';
+
+  // yBar line
+  el('line', { x1: sx(yBar), y1: 52, x2: sx(yBar), y2: oy, stroke: '#5B6676', 'stroke-width': 1.6, 'stroke-dasharray': '3 3' }, svg);
+  el('text', { x: sx(yBar) + 8, y: 66, 'font-size': 12, 'font-weight': 600, fill: '#5B6676', 'text-anchor': 'start' }, svg).textContent = '観測平均 Ȳ = 4.70';
+
+  // dynamic elements
+  var area = el('path', { fill: '#E7EEFC', opacity: '0.85' }, svg);
+  var curve = el('path', { fill: 'none', stroke: '#1D4ED8', 'stroke-width': 2.8 }, svg);
+  var meanLine = el('line', { y1: 102, y2: oy, stroke: '#1D4ED8', 'stroke-width': 2.2 }, svg);
+  var meanDot = el('circle', { cy: oy, r: 5, fill: '#1D4ED8' }, svg);
+  var spikeText = el('text', { x: sx(gHat) + 10, y: 150, 'font-size': 12.5, 'font-weight': 650, fill: '#C2410C', opacity: 0 }, svg);
+  spikeText.textContent = 'σ_m = 0：FD と一致（分散 0 で共有予測に固定）';
+  var badge = el('text', { y: 92, 'font-size': 12.5, 'font-weight': 650, fill: '#1D4ED8', 'text-anchor': 'middle' }, svg);
+
+  function draw() {
+    var C = +cIn.value, sm = +smIn.value, se = +seIn.value;
+    cOut.textContent = C + ' 回';
+    smOut.textContent = sm.toFixed(2);
+    seOut.textContent = se.toFixed(2);
+
+    var sm2 = sm * sm, se2 = se * se;
+    var denom = se2 + C * sm2;
+    var wg = denom > 0 ? se2 / denom : 1;
+    var wy = denom > 0 ? (C * sm2) / denom : 0;
+    var mu = wg * gHat + wy * yBar;
+    var varPost = denom > 0 ? (sm2 * se2) / denom : 0;
+    var sd = Math.sqrt(varPost);
+
+    wgOut.textContent = (wg * 100).toFixed(1) + '%';
+    wyOut.textContent = (wy * 100).toFixed(1) + '%';
+    muOut.textContent = mu.toFixed(2);
+    sdOut.textContent = sd.toFixed(3);
+
+    var mx = sx(mu);
+    meanLine.setAttribute('x1', mx); meanLine.setAttribute('x2', mx);
+    meanDot.setAttribute('cx', mx);
+    badge.setAttribute('x', mx);
+    badge.textContent = '事後平均 ' + mu.toFixed(2);
+
+    if (sd < 1e-6) {
+      area.setAttribute('d', '');
+      curve.setAttribute('d', '');
+      spikeText.setAttribute('opacity', '1');
+      meanLine.setAttribute('stroke', '#C2410C');
+      meanDot.setAttribute('fill', '#C2410C');
+      badge.setAttribute('fill', '#C2410C');
+      return;
+    }
+    spikeText.setAttribute('opacity', '0');
+    meanLine.setAttribute('stroke', '#1D4ED8');
+    meanDot.setAttribute('fill', '#1D4ED8');
+    badge.setAttribute('fill', '#1D4ED8');
+
+    var pts = [], maxY = 1 / (Math.sqrt(2 * Math.PI) * Math.max(sd, 0.08));
+    var scaleH = (ph - 12) / maxY;
+    var n = 120;
+    for (var i = 0; i <= n; i++) {
+      var xVal = xMin + (xMax - xMin) * (i / n);
+      var z = (xVal - mu) / sd;
+      var dens = Math.exp(-0.5 * z * z) / (Math.sqrt(2 * Math.PI) * sd);
+      var py = oy - Math.min(ph - 10, dens * scaleH);
+      pts.push(sx(xVal).toFixed(1) + ' ' + py.toFixed(1));
+    }
+    curve.setAttribute('d', 'M' + pts.join(' L'));
+    area.setAttribute('d', 'M' + sx(xMin).toFixed(1) + ' ' + oy + ' L' + pts.join(' L') + ' L' + sx(xMax).toFixed(1) + ' ' + oy + ' Z');
+  }
+
+  [cIn, smIn, seIn].forEach(function (inp) { inp.addEventListener('input', draw); });
+  draw();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,577 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ML-AUTOC：前提のある多段階の処置への AUTOC の拡張（論文解説）</title>
+<meta name="description" content="Precedence-Aware Resource Allocation: Extending the AUTOC Framework to Multi-Level Treatments（arXiv 2026）の非公式の解説。上の段階が下の段階を前提とする多段階の処置で、予算ごとの配分方策を評価する ML-AUTOC と、前提を守る方策 PAG・PAO を比べる。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE — template v0 (to become a skill)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Section: kicker label -> one-sentence claim (h2) -> short prose -> one figure.
+   Colour : two semantic accents only, used consistently in text, maths, figures and the teaser.
+            --a  (orange) = nested allocation that never revokes a level once given: one ranking of
+                         (person, level) pairs read top-down (binary top-u, IFP, LFP, PAG)
+            --b  (blue)   = PAO, which re-solves the allocation at every budget (may revoke levels)
+            grey          = PGP, which breaks precedence (not a valid comparison)
+   Lang   : Japanese only (unofficial explainer of someone else's paper). data-lang="ja" is fixed;
+            it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+html[data-lang="en"] .lead { line-height: 1.45; letter-spacing: -0.005em; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-en); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+html[data-lang="ja"] .tb { font-family: var(--font-ja); }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.5rem/1.15 var(--font-en); letter-spacing: -0.02em; }
+html[data-lang="ja"] .points .k { font-family: var(--font-ja); font-size: 1.3rem; letter-spacing: 0; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+html[data-lang="ja"] .kicker { letter-spacing: 0.08em; }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 30ch; }
+html[data-lang="en"] h2 { line-height: 1.2; letter-spacing: -0.018em; }
+html[data-lang="ja"] h2 { max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.75rem; }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- interactive figure (optional; markup in the example page) ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: minmax(14rem, 18rem) 1fr; gap: 1.6rem; background: var(--paper); }
+.ctrl { display: flex; flex-direction: column; gap: 1.1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.ctrl .mix { height: 10px; border-radius: 999px; overflow: hidden; display: flex; background: var(--a); }
+.ctrl .mix i { display: block; background: var(--b); height: 100%; }
+.ctrl .legend { display: flex; justify-content: space-between; font-size: 0.82rem; color: var(--muted); }
+.grid { display: grid; grid-template-columns: auto 1fr 1fr; gap: 0.5rem 0.75rem; align-items: stretch; font-size: 0.92rem; }
+.grid .h { font-weight: 600; color: var(--muted); font-size: 0.82rem; align-self: end; }
+.cell { border: 1px solid var(--hair); border-radius: 10px; padding: 0.65rem 0.75rem; display: flex; flex-direction: column; gap: 0.4rem; }
+.cell .bar { height: 8px; background: var(--panel); border-radius: 999px; overflow: hidden; display: flex; }
+.cell .bar i { display: block; height: 100%; }
+.cell .bar i.fa { background: var(--a); } .cell .bar i.fb { background: var(--b); }
+.cell .nums { display: flex; justify-content: space-between; font: 500 0.85rem var(--font-mono); gap: 0.5rem; }
+.cell.bad { border-color: var(--a); background: var(--a-soft); }
+.rowlab { display: flex; flex-direction: column; justify-content: center; font-weight: 600; font-size: 0.88rem; line-height: 1.35; }
+.rowlab small { font-weight: 400; color: var(--muted); }
+.note { font-size: 0.88rem; color: var(--muted); grid-column: 1 / -1; line-height: 1.6; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+.points .k .katex { font-size: 1.1em; }
+
+/* ---------- tables (this page) ---------- */
+.tblwrap { max-width: var(--prose); overflow-x: auto; }
+.tblwrap.wide { max-width: var(--wide); }
+.tbl { border-collapse: collapse; font: 0.9rem/1.5 var(--font-en); font-variant-numeric: tabular-nums; }
+.tbl th, .tbl td { padding: 0.35rem 0.6rem; text-align: right; border-bottom: 1px solid var(--hair); white-space: nowrap; vertical-align: top; }
+.tbl thead th { font-weight: 600; color: var(--muted); border-bottom: 1.5px solid var(--ink); font-family: var(--font-ja); }
+.tbl tbody th { text-align: left; font-weight: 600; font-family: var(--font-ja); }
+.tbl small { display: block; font-size: 0.75rem; color: var(--muted); font-family: var(--font-ja); }
+.tnote { font-size: 0.9rem; color: var(--muted); line-height: 1.6; }
+.tbl td.A { color: var(--a); font-weight: 600; } .tbl td.B { color: var(--b); font-weight: 600; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  .lab { grid-template-columns: 1fr; padding: 1rem; }
+  .cell .nums { flex-direction: column; gap: 0; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* ---------- this page: toy allocation lab ---------- */
+.lab2 { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: flex; flex-direction: column; gap: 1.2rem; background: var(--paper); }
+.lab2 .ctrl2 { display: flex; flex-wrap: wrap; gap: 0.8rem 1.6rem; align-items: flex-end; }
+.lab2 .ctrl2 label { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.88rem; font-weight: 600; min-width: 8.5rem; }
+.lab2 .ctrl2 .row { display: flex; justify-content: space-between; gap: 0.5rem; }
+.lab2 .ctrl2 output { font: 600 0.95rem var(--font-mono); }
+.lab2 .ctrl2 input[type=range] { width: 100%; accent-color: var(--b); }
+.agrid { display: grid; grid-template-columns: minmax(8.5rem, auto) repeat(4, minmax(4.6rem, 1fr)); gap: 0.45rem 0.6rem; align-items: stretch; font-size: 0.9rem; overflow-x: auto; }
+.agrid .h { font-weight: 600; color: var(--muted); font-size: 0.82rem; align-self: end; text-align: center; }
+.agrid .pl { display: flex; flex-direction: column; justify-content: center; font-weight: 600; font-size: 0.88rem; line-height: 1.35; }
+.agrid .pl small { font-weight: 400; color: var(--muted); font-size: 0.78rem; }
+.agrid .pl.A { color: var(--a); } .agrid .pl.B { color: var(--b); } .agrid .pl.G { color: var(--muted); }
+.ac { border: 1px solid var(--hair); border-radius: 10px; padding: 0.45rem 0.4rem; display: flex; flex-direction: column; align-items: center; gap: 0.3rem; }
+.ac.best { border-color: var(--b); background: var(--b-soft); }
+.ac .gl { display: flex; gap: 0.5rem; align-items: flex-end; }
+.ac .col { display: flex; flex-direction: column-reverse; gap: 2px; align-items: center; }
+.ac .col i { display: block; width: 14px; height: 12px; border-radius: 2px; background: var(--panel); border: 1px solid var(--hair); }
+.ac .col i.on { background: var(--ink); border-color: var(--ink); }
+.ac.oA .col i.on { background: var(--a); border-color: var(--a); }
+.ac.oB .col i.on { background: var(--b); border-color: var(--b); }
+.ac.oG .col i.on { background: #9AA5B4; border-color: #9AA5B4; }
+.ac .col i.bad { background: repeating-linear-gradient(45deg, #9AA5B4 0 3px, #fff 3px 6px); border-color: #5B6676; }
+.ac .col span { font-size: 0.68rem; color: var(--muted); line-height: 1; }
+.ac .v { font: 600 0.9rem var(--font-mono); }
+.ac .tag { font-size: 0.72rem; color: var(--muted); line-height: 1.2; text-align: center; }
+.ac .tag.B { color: var(--b); font-weight: 600; }
+.lab2 .note { font-size: 0.86rem; color: var(--muted); line-height: 1.6; max-width: none; }
+.tbl td.G { color: var(--muted); }
+@media (max-width: 760px) {
+  .lab2 { padding: 1rem; }
+  .agrid { grid-template-columns: 4rem repeat(4, minmax(0, 1fr)); gap: 0.35rem; }
+  .agrid .pl small { display: none; }
+  .ac { padding: 0.35rem 0.15rem; }
+  .ac .gl { gap: 0.3rem; }
+  .ac .col i { width: 10px; height: 9px; }
+  .ac .tag { font-size: 0.64rem; }
+}
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← 予算制約つきアップリフトモデリング 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">arXiv 2026</div>
+  <h1>Precedence-Aware Resource Allocation: Extending the AUTOC Framework to Multi-Level Treatments</h1>
+  <p class="subtitle">前提を考慮した資源配分：AUTOC の枠組みを多段階の処置へ広げる</p>
+
+  <ul class="authors">
+    <li><b>Olin E. Gilster</b><span>Emory University, USA（研究時の所属）</span></li>
+    <li><b>Shengpu Tang</b><span>Emory University, USA</span></li>
+  </ul>
+
+  <p class="lead">二値の処置なら、効果の予測スコアで人を並べて上位から処置すればよく、AUTOC はその並べ方の良さを予算の全範囲で測る。処置に段階があり、上の段階は下の段階を受けた人にしか与えられない場合について、この論文は AUTOC を ML-AUTOC に一般化し、前提を守る配分方策を比べる。段階ごとの限界効果がばらばらな合成データでは、<span class="B">予算ごとに配り直す方策（PAO）</span>が、<span class="A">一度配った段階を取り消さない方策</span>をほぼすべての予算で上回った。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://arxiv.org/pdf/2610.34812">Paper</a>
+    <a class="btn" href="https://arxiv.org/abs/2610.34812">arXiv</a>
+    <a class="btn" href="https://github.com/gilstero/ML-TOC">Code</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。二値の処置で上位から処置する AUTOC の模式図、2人2段階の例で合計のスコアが最初の1単位の配り先を誤ること、予算を1から4へ増やしたときの PAG と PAO の配分と便益の合計、限界効果がランダムな合成データでの ML-AUTOC、タイトルの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">0.210 対 0.141</span><span class="d">限界効果がランダムな合成データでの ML-AUTOC（100 データの平均）。PAO が 0.2096、PAG が 0.1410、IFP が 0.1416。</span></li>
+    <li><span class="k">99.55%</span><span class="d">同じデータで、PAO の得た便益が PAG を上回った予算の割合。IFP に対しては 96.70%。</span></li>
+    <li><span class="k">177 秒 対 0.15 秒</span><span class="d">8,000 人・4 段階で全予算の配分を求める計算時間（PAO と PAG）。PAO の計算量は \(O(n^2L^2)\)。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>二値の処置の AUTOC は、予算を変えながら上位から処置したときの効果の上積みを平均し、優先順位の良さを測る</h2>
+    <p>病床や人手が足りない病院では、誰に集中治療を、誰に通常の治療を回すかを決めなければならない。論文はこのような資源の制約のもとでの配分を出発点にする。条件つき平均処置効果（CATE）の推定誤差を小さくしても、予算のもとでの配分が良くなるとは限らないことが知られており（Kamran ら 2024）、推定の正確さとは別に、並べ方そのものを評価する方法が使われるようになった。その一つが AUTOC（Targeting Operating Characteristic の曲線の下の面積）で、Yadlowsky ら（2025）が広め、Zhao ら（2013）が先に記述している。</p>
+    <p>スコア \(f\) で上位 \(u\) の割合に入る人の集合を \(D_u^S(f)\)、個人の CATE を \(\tau_i\) とする。上位に処置したときの平均効果から全体の平均効果を引いた値が TOC で、AUTOC はこれをすべての予算について平均する。</p>
+    <div class="eq">\[ \mathrm{TOC}_u^S(f) = \frac{1}{|D_u^S(f)|}\sum_{i \in D_u^S(f)} \tau_i \;-\; \frac{1}{|S|}\sum_{i=1}^{|S|} \tau_i, \qquad \mathrm{AUTOC}_S(f) = \frac{1}{|S|}\sum_{i=1}^{|S|} \mathrm{TOC}^S_{i/|S|}(f) \]</div>
+    <p>AUTOC が 0 ならランダムに配るのと同じで、大きいほど効果の大きい人を先に選べている。二値の処置では、ランダムに選んだ人の効果の期待値が全体の平均効果に等しいので、比較の基準は簡単に求まる。このリストでは<a href="../rate/">RATE の論文（Yadlowsky ら）</a>の解説がこの指標を扱っている。</p>
+  </section>
+
+  <section id="problem">
+    <div class="kicker">問題</div>
+    <h2>上の段階が下の段階を前提とすると、人ごとに1つのスコアでは段階をまたいだ優先順位を表せない</h2>
+    <p>処置の強さを段階 \(\ell \in \{0, 1, \dots, L\}\) で表し、段階 \(\ell\) は段階 \(\ell-1\) を受けた人にしか与えられないとする。論文の例では、住居の支援がシェルター、移行住宅、長期の支援と段階的に手厚くなる。人 \(i\) を段階 \(\ell-1\) から \(\ell\) へ上げたときの増分を限界効果と呼ぶ。</p>
+    <div class="eq">\[ \delta_i^{(\ell)} = \mathbb{E}\bigl[Y_i(\ell) - Y_i(\ell-1) \mid x_i\bigr] \]</div>
+    <p>予算は人を1段上げるごとに1単位を使うと数える（単位コスト）。論文の小さな例（論文の Table 1）で問題が分かる。人 1 の限界効果は段階 1 で 1、段階 2 で 5、人 2 は 2 と 3 である。</p>
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead><tr><th></th><th>段階 1 の \(\delta_i^{(1)}\)</th><th>段階 2 の \(\delta_i^{(2)}\)</th><th>合計 \(\sum_\ell \delta_i^{(\ell)}\)</th></tr></thead>
+        <tbody>
+          <tr><th>人 1（\(x_1\)）</th><td>1</td><td>5</td><td>6</td></tr>
+          <tr><th>人 2（\(x_2\)）</th><td class="B">2</td><td>3</td><td>5</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>段階 1 では人 2 のほうが効果が大きい（2 &gt; 1）が、段階 2 では順序が逆になる（3 &lt; 5）。人ごとの合計で並べると人 1 が先になる（6 &gt; 5）ので、予算が1単位しかないと最初の1単位を人 1 に配ってしまう。人 2 の段階 1 に配れば効果は 2 で、人 1 の段階 1 に配ると 1 にとどまる。論文はここから、<strong>1つの全体のスコアでは一般に段階をまたいだ優先順位を正しく表せない</strong>と述べる。</p>
+    <p>二値の処置では、スコア、人の順位、配分方策は実質的に同じものだった。多段階では、スコアは人と段階の組 \((i, \ell)\) ごとに付き（段階ごとのスコア \(f_\ell(x_i)\)）、そこから予算 \(\beta\) ごとの配分 \(\pi(\beta) \subseteq \Delta = \{(i,\ell)\}\) を作る方法が1通りに決まらない。同じスコアから複数の方策が作れ、1本の順位では書けない方策もある。</p>
+  </section>
+
+  <section id="policies">
+    <div class="kicker">配分方策</div>
+    <h2>単純な3つの方策は前提か段階ごとの効果のどちらかを無視し、前提を守る2つの方策は配り直すかどうかで分かれる</h2>
+    <p>論文はスコアから配分を作る方策を5つ比べる。最初の3つは多段階の問題を二値の問題に直す単純な方法で、残りの2つが提案である。括弧内は上の例で配る順である。</p>
+    <ul class="def">
+      <li><strong>PGP</strong>（Pooled Global Policy）：すべての組 \((i,\ell)\) の限界効果をまとめて大きい順に並べる（5, 3, 2, 1）。効果の大きい組を選べるが、段階 1 を受けていない人に段階 2 を配るなど、前提を破る。</li>
+      <li><strong>IFP</strong>（Individual-First Policy）：人ごとに限界効果を合計して並べ、上位の人をすべての段階まで処置してから次の人へ移る（1, 5, 2, 3）。前提は守るが、段階 1 の効果がいくら大きくても、低い段階を多くの人に広く配ることができない。</li>
+      <li><strong>LFP</strong>（Level-First Policy）：全員に段階 1 を配り終えてから段階 2 に進む。段階の中では限界効果の大きい順に並べる（2, 1, 5, 3）。</li>
+      <li><strong>PAG</strong>（Precedence-Aware Greedy）：その時点で前提を満たす組（各人の次の段階）の中から限界効果の最も大きいものを1つずつ選び、一度選んだ組は取り消さない（2, 3, 1, 5）。</li>
+      <li><strong>PAO</strong>（Precedence-Aware Optimal）：予算 \(\beta\) ごとに、前提を守る配分の中で限界効果の合計が最大のものを解き直す。前の予算で配った段階を取り消すことがあり、配分は1本の順位で書けない。</li>
+    </ul>
+    <p>次の図で、上の例の予算 1〜4 の配分を比べられる。値を動かすと、PAO が配り直す予算や方策どうしの差が変わる。</p>
+    <figure>
+      <div class="lab2" id="lab">
+        <div class="ctrl2">
+          <label><span class="row">人 1・段階 1<output id="o11">1</output></span><input type="range" id="d11" min="0" max="9" step="1" value="1"></label>
+          <label><span class="row">人 1・段階 2<output id="o12">5</output></span><input type="range" id="d12" min="0" max="9" step="1" value="5"></label>
+          <label><span class="row">人 2・段階 1<output id="o21">2</output></span><input type="range" id="d21" min="0" max="9" step="1" value="2"></label>
+          <label><span class="row">人 2・段階 2<output id="o22">3</output></span><input type="range" id="d22" min="0" max="9" step="1" value="3"></label>
+          <button type="button" class="tb" id="reset">論文の Table 1 に戻す</button>
+        </div>
+        <div class="agrid" id="agrid" aria-live="polite"></div>
+        <p class="note">各マスの左の柱が人 1、右の柱が人 2 で、下の四角が段階 1、上が段階 2。数字は配った組の限界効果の合計。<span style="color:#5B6676">斜線</span>は前提を破って配った段階。「ランダム」の行は前提を守り予算をちょうど使い切る配分すべての合計の平均で、ML-AUTOC の比較の基準にあたる。青い枠は前提を守る配分の中で合計が最大のマス。同じ値どうしは番号の小さい人・段階を先にし、PAO は前の予算の配分を延長できる解を優先する。</p>
+      </div>
+      <figcaption>図1　2人・2段階の例での5つの方策の配分（解説者が作った計算図。初期値は論文の Table 1）。合計とランダムの平均は、論文の定義に沿って解説者が計算した。</figcaption>
+    </figure>
+    <p>論文の Table 1 の値では、PAO の合計は予算 1〜4 で 2, 6, 8, 11 になる。予算 1 では人 2 の段階 1 に配るが、予算 2 ではそれを取り消して人 1 を段階 2 まで処置する。PAG は 2, 5, 6, 11 で、最初に人 2 に配った段階を取り消せないため途中の予算で PAO に届かない。IFP は 1, 6, 8, 11 で、予算 2 以降は PAO と同じになる。論文はこの例の TOC 曲線（論文の Figure 1）について、PAG は最小の予算では PAO と同じだが途中の予算で遅れ、IFP は 2 番目の予算から PAO と一致し、PGP は最も良く見えるが前提を 2 回破っているので見かけだけだと説明している。</p>
+  </section>
+
+  <section id="ml-autoc">
+    <div class="kicker">評価指標</div>
+    <h2>ML-AUTOC は予算を段階1つ分の単位で数え、前提を守る配分から一様に選んだ配分を比較の基準にする</h2>
+    <p>多段階では「上位 \(u\) の割合の人」という区切りに意味がないので、予算 \(\beta \in \mathcal{B} = \{1, \dots, nL\}\) を、すべての人と段階にわたって配った処置の単位数で表す。スコア \(f = \{f_\ell\}\) から作った方策が予算 \(\beta\) で選ぶ組の集合を \(D_\beta^S(f) = \pi_f(\beta)\) とし、選んだ組の限界効果の平均を求める。</p>
+    <div class="eq">\[ \mathrm{ATE}_\beta^S(f) = \frac{1}{|D_\beta^S(f)|}\sum_{(i,\ell) \in D_\beta^S(f)} \delta_i^{(\ell)} \]</div>
+    <p>比較の基準も前提を守らなければならない。予算 \(\beta\) で前提を満たす配分の集合を \(\mathcal{F}_\beta\) とし、そこから一様に選んだ配分 \(\widetilde{A}_\beta\) の限界効果の期待値を \(\mathrm{RAND}_\beta\) とする。人数と段階が少なければ数え上げで、多ければモンテカルロ法で近似する。</p>
+    <div class="eq">\[ \mathrm{TOC}_\beta^S(f) = \mathrm{ATE}_\beta^S(f) - \mathrm{RAND}_\beta, \qquad \mathrm{ML\text{-}AUTOC}_S(f) = \frac{1}{|\mathcal{B}|}\sum_{\beta \in \mathcal{B}} \mathrm{TOC}_\beta^S(f) \]</div>
+    <p>論文によると、AUTOC との根本的な違いは、比較の基準が前提を満たす配分の集合の上で定まる点にある。もう一つの違いは横軸で、処置した人数ではなく段階を上げた回数で数える。論文の図では最大の予算 \(nL\) で割った割合を横軸にしている。処置した人数で割る正規化は、同じ人数を違う強さで処置した配分を区別できないので採らないとしている。</p>
+    <p>PGP・IFP・LFP・PAG は組 \((i,\ell)\) を配る順を1本の順位として出すので、ML-AUTOC は二値の AUTOC と同じように解釈できる。PAO は予算ごとに配分を解き直すので入れ子の順位を作らないが、ML-AUTOC は予算ごとの値の累積として同じように計算できる。論文はこれに加えて、予算ごとにどちらの方策が多くの便益を得たかを数える割合（win %）も報告する。</p>
+    <p class="src">論文の式では、\(\mathrm{ATE}_\beta\) は選んだ組の限界効果の平均、\(\mathrm{RAND}_\beta\) は一様に選んだ配分の限界効果の和の期待値として書かれている。平均どうしを比べるなら \(\mathrm{RAND}_\beta\) も \(\beta\) で割るはずだが、論文はこの点を明記していない。図1 の「ランダム」の行は合計で示した。</p>
+  </section>
+
+  <section id="pao">
+    <div class="kicker">PAO の計算</div>
+    <h2>配り直す方策 PAO は、多肢選択ナップザック問題を動的計画法で全予算について一度に解く</h2>
+    <p>人 \(i\) を段階 \(\ell\) まで処置したときの累積の便益を \(V_i(\ell) = \sum_{k=1}^{\ell} \delta_i^{(k)}\) とすると、予算 \(\beta\) での配分は次の問題になる。各人が段階 \(0, \dots, L\) の中から1つを選ぶので、多肢選択ナップザック問題（MCKP）の特別な場合にあたる。</p>
+    <div class="eq">\[ \max_{\ell_i \in \{0,\dots,L\}} \sum_{i=1}^{n} V_i(\ell_i) \quad \text{subject to} \quad \sum_{i=1}^{n} \ell_i \le \beta \]</div>
+    <p>論文が動的計画法（DP）を使う理由は2つある。ML-AUTOC はすべての予算 \(\beta \in \{0, 1, \dots, nL\}\) での最適な配分を必要とし、DP の表1つで全予算の最適値が求まる。予算ごとに整数計画を解くと計算が重複する。また DP は部分問題の解の依存関係を保持するので、予算を1つ増やしたときにどの組が選ばれるかを後ろからたどれる。人ごとに累積和を前計算し、人を1人ずつ加えながら全予算の表を更新するので、計算量は \(O(n^2L^2)\) になる。PAG は各人の次の段階を優先度つきキューに入れ、最大のものを取り出してはその人の次の段階を入れる操作を \(nL\) 回繰り返すので、\(O(nL \log n)\) で済む。</p>
+  </section>
+
+  <section id="experiments">
+    <div class="kicker">実験</div>
+    <h2>実験は限界効果の形が違う4種類の合成データで、限界効果の値をそのまま方策に渡して5つの方策を比べる</h2>
+    <p>実データでは個人の処置効果を段階ごとに観測できないので、論文は Kamran ら（2024）にならって合成データを使う。共変量は模擬せず、スコア関数の出力を直接模擬する。方策の擬似コードも限界効果 \(\delta_i^{(\ell)}\) の値で並べるので、推定誤差のない状態で、スコアを配分に変える方法の違いだけを比べていることになる。段階の数はすべて \(L = 4\) で、段階を1つ上げるごとに予算を1単位使う。</p>
+    <ul class="def">
+      <li><strong>単調増加</strong>：\(z_i \sim \mathcal{N}(\mu\mathbf{1}_L, 0.5^2 I_L)\) を引き、\(\delta_i^{(1)} = \max\{0, z_i^{(1)}\}\)、\(\delta_i^{(\ell)} = \max\{z_i^{(\ell)}, \delta_i^{(\ell-1)} + 1\}\) とする。上の段階ほど 1 以上大きい。</li>
+      <li><strong>ランダム</strong>：同じ \(z_i\) から \(\delta_i^{(\ell)} = \max\{0, z_i^{(\ell)}\}\) とする。非負だが段階の間に順序はない。</li>
+      <li><strong>単調減少</strong>：単調増加のデータの各人の並びを逆にし、下の段階ほど効果が大きくなるようにする。</li>
+      <li><strong>不均一な単調増加</strong>：人ごとの規模 \(s_i \sim \mathrm{LogNormal}(0, \sigma_s^2)\) を引き、\(z_i^{(\ell)} \sim \mathcal{N}(s_i, 0.5^2)\) から単調増加と同じ手順で作る。ある人の低い段階が別の人の高い段階を上回ることがある。</li>
+    </ul>
+    <p>\(\mu\) と \(\sigma_s\) の値と人数 \(n\) は本文に書かれておらず、データ生成のスクリプトで設定されている。ランダムなデータの説明には総予算 4,000 という値が出てくる（\(\beta \approx 1000/4000\)）。結果の図はどれも 100 個のデータの平均である。問いは2つで、RQ1 は PAG と PAO が単純な方策より大きな効果を得るか、RQ2 は配り直しを許す PAO が入れ子の PAG とどう違い、いつ有利になるかである。</p>
+  </section>
+
+  <section id="rq1">
+    <div class="kicker">結果（RQ1）</div>
+    <h2>PAO が大きく勝ったのは限界効果がランダムなときだけで、単調なときは IFP や PAG とほぼ同じ値だった</h2>
+    <div class="tblwrap wide">
+      <table class="tbl">
+        <thead><tr><th>方策</th><th>単調増加</th><th>ランダム</th><th>単調減少</th><th>不均一な単調増加</th></tr></thead>
+        <tbody>
+          <tr><th>PGP<small>前提を破る</small></th><td class="G">1.6664<small>± 0.0037</small></td><td class="G">0.2859<small>± 0.0059</small></td><td class="G">0.3501<small>± 0.0038</small></td><td class="G">1.9017<small>± 0.0196</small></td></tr>
+          <tr><th>IFP</th><td>0.9418<small>± 0.0096</small></td><td class="A">0.1416<small>± 0.0049</small></td><td>−0.3686<small>± 0.0098</small></td><td>1.3945<small>± 0.0286</small></td></tr>
+          <tr><th>LFP</th><td>−0.1545<small>± 0.0032</small></td><td>0.0964<small>± 0.0033</small></td><td>0.3482<small>± 0.0033</small></td><td>0.0035<small>± 0.0089</small></td></tr>
+          <tr><th>PAG</th><td>0.9407<small>± 0.0096</small></td><td class="A">0.1410<small>± 0.0047</small></td><td>0.3501<small>± 0.0038</small></td><td>1.3924<small>± 0.0286</small></td></tr>
+          <tr><th>PAO</th><td>0.9418<small>± 0.0096</small></td><td class="B">0.2096<small>± 0.0042</small></td><td>0.3501<small>± 0.0038</small></td><td>1.3945<small>± 0.0286</small></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="tnote">ML-AUTOC の平均 ± 標準偏差（論文の Table 2〜5。論文は小数第6位まで載せており、ここでは第4位に丸めた）。PGP は前提を破るので、値が大きくても比べられない。</p>
+    <p><strong>単調増加</strong>では、上の段階を早く配る方策ほど値が大きい。前提を守る方策の中では IFP・PAG・PAO がほぼ同じで、平均の曲線もすべての予算で重なる。最適な配分は本来入れ子になっていて、IFP でも達成できるので、配り直しを許しても得がない。LFP は早い予算を最も小さい段階 1 の効果に使うので、ランダムより悪い（−0.1545）。</p>
+    <p><strong>ランダム</strong>では、予算が増えるにつれて方策の差が開き、PAO が前提を守るほかの方策をほぼ一貫して上回る（0.2096）。<span class="A">PAG</span> は最初 <span class="A">IFP</span> より良いが、総予算のおよそ 25%（\(\beta \approx 1000/4000\)）で曲線が交わり、その先は IFP が上回る。早い予算での PAG の有利と遅い予算での IFP の有利が打ち消し合い、ML-AUTOC はほぼ同じ（0.1410 と 0.1416）になった。論文は、予算が小さく限界効果がばらばらなときは PAG のほうがよい可能性があるとしている。</p>
+    <p><strong>単調減少</strong>では、PGP・LFP・PAG・PAO がほぼ同じ値になる。低い段階の大きな効果を多くの人に配り切ることが最適で、配り直しの余地が小さい。IFP は1人をすべての段階まで処置しなければならないので、早い段階の大きな効果を活かせない（−0.3686）。<strong>不均一な単調増加</strong>では人によって規模が違い、段階をまたいだ順位は入れ替わるが、IFP・PAG・PAO の曲線は見分けられないほど重なった。論文は入れ子の配分でも得られる便益の大部分を取れると解釈している。</p>
+  </section>
+
+  <section id="rq2">
+    <div class="kicker">結果（RQ2）</div>
+    <h2>予算ごとに比べると、PAO はランダムなデータで PAG を 99.55% の予算で上回ったが、単調増加のデータでは IFP に対して一貫した差にならなかった</h2>
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead><tr><th>データ</th><th>PAO &gt; IFP の予算の割合</th><th>PAO &gt; PAG の予算の割合</th></tr></thead>
+        <tbody>
+          <tr><th>単調増加</th><td>45.41%<small>± 31.32</small></td><td>87.65%<small>± 7.82</small></td></tr>
+          <tr><th>ランダム</th><td class="B">96.70%<small>± 3.15</small></td><td class="B">99.55%<small>± 0.26</small></td></tr>
+          <tr><th>単調減少</th><td>99.94%<small>± 0.02</small></td><td>44.44%<small>± 29.59</small></td></tr>
+          <tr><th>不均一な単調増加</th><td>47.92%<small>± 26.15</small></td><td>94.17%<small>± 3.83</small></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="tnote">PAO の便益が相手の方策を厳密に上回った予算の割合（論文の Table 6）。</p>
+    <p>単調増加の2種類では、配り直しを許すと多くの予算で PAG を上回るが、IFP に対しては一貫した差にならない。ランダムでは、最適な段階の増やし方が単純な入れ子の形にならないので、人と段階をまたいで配り直せることが効き、PAO は IFP と PAG をほぼすべての予算で上回る。単調減少では PAO は IFP をほぼ常に上回るが、PAG に対して系統的な差はない。論文は、この設定では最適な配分が自然に入れ子になるからだと説明している。</p>
+    <p>論文はこの結果から、PAO は PAG と違い、配分から解釈できる順位を作れないことを強調する。予算 \(\beta\) で方策に従っても、\(\beta + 1\) での配分が前の配分を延長する保証はない。便益を最大にするには、途中まで処置した人から予算を引き上げ、別の人の処置を始める必要がありうる。</p>
+    <p class="src">単調減少のデータでは、PAG と PAO の ML-AUTOC が小数第6位まで一致する（0.350069）一方で、PAO が PAG を厳密に上回った予算が 44.44% あったと報告されている。論文はこの食い違いを説明していない。限界効果が段階とともに減る場合は、1段ずつ最大の限界効果を選ぶ貪欲法が各予算で最適になることが知られている（解説者の注）。</p>
+  </section>
+
+  <section id="runtime">
+    <div class="kicker">計算時間</div>
+    <h2>PAO の計算時間は人数の2乗で増え、8,000 人では PAG の 1,000 倍以上かかった</h2>
+    <div class="tblwrap wide">
+      <table class="tbl">
+        <thead><tr><th>人数 \(n\)</th><th>PGP</th><th>IFP</th><th>LFP</th><th>PAG</th><th>PAO</th></tr></thead>
+        <tbody>
+          <tr><th>500</th><td>0.0008</td><td>0.0009</td><td>0.0009</td><td class="A">0.0041</td><td class="B">0.6721</td></tr>
+          <tr><th>1,000</th><td>0.0017</td><td>0.0017</td><td>0.0017</td><td class="A">0.0086</td><td class="B">2.6607</td></tr>
+          <tr><th>2,000</th><td>0.0033</td><td>0.0033</td><td>0.0033</td><td class="A">0.0178</td><td class="B">10.7443</td></tr>
+          <tr><th>4,000</th><td>0.0069</td><td>0.0069</td><td>0.0069</td><td class="A">0.0483</td><td class="B">43.1270</td></tr>
+          <tr><th>8,000</th><td>0.0143</td><td>0.0135</td><td>0.0135</td><td class="A">0.1529</td><td class="B">176.8498</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="tnote">全予算の配分（順位）を作る時間（秒）。単調増加のデータ、\(L = 4\)（論文の付録の Table 8）。</p>
+    <p>単純な3つの方策は並べ替えを高々 \(L\) 回行うだけで、時間はほぼ \(O(n \log n)\) で増える。PAG もそれらと同じ程度に増え、前提を守りながら大規模に順位を作れる。PAO は人数が2倍になると時間がおよそ4倍になり、DP の計算量 \(O(n^2L^2)\) と合う。論文は、計算資源が制約になる場面では PAG が望ましいだろうと結論している。</p>
+    <p>実際の運用でも PAO には難しさがある。病院が今の予算まで処置を配ったあとに予算が1単位増えると、PAO はすでに決めた配分を変えることになりうる。論文は、予算が1単位増えるたびに配り直すのではなく、勤務交代のように資源が確定する時点ごとにまとめて配分を決める運用を提案し、柔軟さと安定性・解釈しやすさの釣り合いを今後の課題としている。</p>
+  </section>
+
+  <section id="limits">
+    <div class="kicker">限界と今後</div>
+    <h2>実データでの検証と、段階ごとに費用が違う場合の検証は今後の課題として残されている</h2>
+    <ul class="def">
+      <li><strong>実データ</strong>：評価には人ごと・段階ごとの限界効果が要るが、実データでは観測できない。推定するには一致性・無交絡・重なりの仮定がすべての段階で要り、特に重なりはどの人もすべての強さの処置を受ける確率が正であることを求めるので厳しい。段階ごとの推定誤差は積み重なるので、方策の性能の差がどこから来たかを切り分けにくくなる。論文は実在の共変量と処置に模擬したアウトカムを組み合わせる半合成データを次の候補に挙げる。</li>
+      <li><strong>段階ごとの費用</strong>：本文はすべて単位コストで分析している。付録では段階 \(\ell\) へ上げる費用を \(c_\ell\) とした前提つきナップザック問題を定式化し、費用が違えば最適な配分は \(\delta_i^{(\ell)} / c_\ell\) に依存し、配り直しを許す方策の有利が単位コストのときより大きくなると仮説を述べる。この仮説は実験で確かめられていない。</li>
+    </ul>
+    <p>結論として論文は、強い性能を得るために配り直す方策（PAO）が必須なわけではなく、限界効果が単調な設定では PAG が単純な方策と同じ程度の性能を得ると述べる。一方、段階ごとの限界効果がばらばらな設定では、入れ子の制約を外した PAO が予算ごとの性能で上回り、単純な方法に頼らず配り直すことが重要だとしている。</p>
+  </section>
+
+  <section id="budget">
+    <div class="kicker">予算制約つきアップリフトの中での位置づけ</div>
+    <h2>段階を1つ上げるごとに1単位の予算を使う多段階の処置について、配分方策の評価指標を定める</h2>
+    <ul class="def">
+      <li><strong>何を推定するか</strong>：効果の推定量は提案しない。段階ごとの限界効果のスコアが与えられたとき、それを予算ごとの配分に変える方策と、その評価指標 ML-AUTOC を提案する。実験では限界効果の値をそのまま方策に渡す。</li>
+      <li><strong>コストの扱い</strong>：人を1段上げるごとに1単位（全員・全段階で同じ）。段階ごとに違う費用 \(c_\ell\) への拡張は付録で定式化だけを示す。</li>
+      <li><strong>処置の種類</strong>：多値。段階 \(0, \dots, L\) が順に並び、上の段階は下の段階を受けた人にしか与えられない。</li>
+      <li><strong>予算制約の扱い</strong>：予算 \(\beta\) は配った段階の総数（単位コストのもとでの総額）。ML-AUTOC は \(\beta = 1, \dots, nL\) のすべてについて平均する。</li>
+    </ul>
+    <p>単位コストのもとでは、組 \((i,\ell)\) の ROI（効果の増分 ÷ コストの増分）は限界効果 \(\delta_i^{(\ell)}\) そのものなので、PAG は「前提を満たす組の中で ROI の最も大きいものを次に配る」規則にあたる。このリストの<a href="../multi-armed-qini/">多値処置の Qini 曲線（Sverdrup ら）</a>も、各人の次の処置を優先度つきキューに入れて増分の費用対効果の大きい順に配り、予算の全範囲の解の経路を求める。ただし Sverdrup らは各人の処置を凸包に乗るものに絞り、多肢選択ナップザック問題の線形緩和として解くので、解の経路は入れ子になる。この論文の PAO は整数の配分を DP で解くので、入れ子にならないことがある（解説者の注。この論文は Sverdrup らを引用していない）。</p>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@misc{gilster2026precedence,
+  title         = {Precedence-Aware Resource Allocation: Extending the {AUTOC} Framework to Multi-Level Treatments},
+  author        = {Gilster, Olin E. and Tang, Shengpu},
+  year          = {2026},
+  eprint        = {2610.34812},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.LG},
+  doi           = {10.48550/arXiv.2610.34812},
+  url           = {https://arxiv.org/abs/2610.34812}
+}</pre>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。数値はすべて arXiv v1（2026 年 10 月 26 日）による。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false
+});
+
+// ---------- figure 1: 2 people x 2 levels, five policies, budgets 1..4 (explainer's calculator) ----------
+(function () {
+  var ids = ['d11', 'd12', 'd21', 'd22'], DEF = [1, 5, 2, 3];
+  var grid = document.getElementById('agrid'); if (!grid) return;
+  function read() { return ids.map(function (k) { return +document.getElementById(k).value; }); }
+  // pairs: index 0 = (p1,l1), 1 = (p1,l2), 2 = (p2,l1), 3 = (p2,l2)
+  function pr(p, l) { return p * 2 + l; }
+  function seqTotals(seq, d) {          // cumulative allocations from an ordered list of pairs
+    var out = [], set = [0, 0, 0, 0];
+    seq.forEach(function (k) { set = set.slice(); set[k] = 1; out.push(set); });
+    return out;
+  }
+  function stableSort(arr, key) {        // descending by key, ties keep the original order
+    return arr.map(function (v, i) { return [v, i]; }).sort(function (a, b) { return key(b[0]) - key(a[0]) || a[1] - b[1]; }).map(function (x) { return x[0]; });
+  }
+  function policies(d) {
+    var P = {};
+    P.PGP = seqTotals(stableSort([0, 1, 2, 3], function (k) { return d[k]; }), d);
+    var ppl = stableSort([0, 1], function (p) { return d[pr(p, 0)] + d[pr(p, 1)]; });
+    P.IFP = seqTotals([pr(ppl[0], 0), pr(ppl[0], 1), pr(ppl[1], 0), pr(ppl[1], 1)], d);
+    var l1 = stableSort([0, 1], function (p) { return d[pr(p, 0)]; }), l2 = stableSort([0, 1], function (p) { return d[pr(p, 1)]; });
+    P.LFP = seqTotals([pr(l1[0], 0), pr(l1[1], 0), pr(l2[0], 1), pr(l2[1], 1)], d);
+    var lev = [0, 0], seq = [];
+    for (var b = 0; b < 4; b++) {
+      var best = -1, bv = -Infinity;
+      for (var p = 0; p < 2; p++) if (lev[p] < 2) { var v = d[pr(p, lev[p])]; if (v > bv) { bv = v; best = p; } }
+      seq.push(pr(best, lev[best])); lev[best]++;
+    }
+    P.PAG = seqTotals(seq, d);
+    P.PAO = []; P.RAND = []; var extBest = false;
+    for (var beta = 1; beta <= 4; beta++) {
+      var opts = [];
+      for (var a = 0; a <= 2; a++) for (var c = 0; c <= 2; c++) if (a + c === beta) opts.push([a, c]);
+      var vals = opts.map(function (o) { return val(levelsToSet(o), d); });
+      var mx = Math.max.apply(null, vals), prev = P.PAO.length ? P.PAO[P.PAO.length - 1] : [0, 0, 0, 0], bi = -1;
+      opts.forEach(function (o, i) {       // ties: prefer extending the previous budget's allocation, then more levels for person 1
+        if (Math.abs(vals[i] - mx) > 1e-9) return;
+        var s = levelsToSet(o), ext = prev.every(function (x, k) { return !x || s[k]; });
+        if (bi < 0 || (ext && !extBest) || (ext === extBest && o[0] > opts[bi][0])) { bi = i; extBest = ext; }
+      });
+      P.PAO.push(levelsToSet(opts[bi]));
+      P.RAND.push(vals.reduce(function (s, v) { return s + v; }, 0) / vals.length);
+    }
+    return P;
+  }
+  function levelsToSet(o) { return [o[0] >= 1 ? 1 : 0, o[0] >= 2 ? 1 : 0, o[1] >= 1 ? 1 : 0, o[1] >= 2 ? 1 : 0]; }
+  function val(s, d) { return s.reduce(function (t, x, k) { return t + x * d[k]; }, 0); }
+  function feasible(s) { return !(s[1] && !s[0]) && !(s[3] && !s[2]); }
+  function glyph(s) {
+    var h = '<div class="gl">';
+    [0, 1].forEach(function (p) {
+      h += '<div class="col"><span>' + (p + 1) + '</span>';
+      [0, 1].forEach(function (l) {
+        var k = pr(p, l), on = s[k] === 1, bad = on && l === 1 && !s[pr(p, 0)];
+        h += '<i class="' + (bad ? 'bad' : on ? 'on' : '') + '"></i>';
+      });
+      h += '</div>';
+    });
+    return h + '</div>';
+  }
+  function fmt(v) { return Math.abs(v - Math.round(v)) < 1e-9 ? String(Math.round(v)) : v.toFixed(2); }
+  var ROWS = [
+    ['PGP', 'G', '前提を無視して並べる'], ['IFP', 'A', '人ごとの合計の順'], ['LFP', 'A', '段階1を配り終えてから'],
+    ['PAG', 'A', '前提を守る貪欲法'], ['PAO', 'B', '予算ごとに解き直す']
+  ];
+  function draw() {
+    var d = read();
+    ids.forEach(function (k, i) { document.getElementById('o' + k.slice(1)).textContent = d[i]; });
+    var P = policies(d);
+    var best = [1, 2, 3, 4].map(function (b) { return val(P.PAO[b - 1], d); });
+    var h = '<div class="h"></div>' + [1, 2, 3, 4].map(function (b) { return '<div class="h">予算 ' + b + '</div>'; }).join('');
+    ROWS.forEach(function (r) {
+      h += '<div class="pl ' + r[1] + '">' + r[0] + '<small>' + r[2] + '</small></div>';
+      P[r[0]].forEach(function (s, b) {
+        var v = val(s, d), ok = feasible(s), cls = 'ac' + (r[1] === 'A' ? ' oA' : r[1] === 'B' ? ' oB' : ' oG');
+        if (ok && Math.abs(v - best[b]) < 1e-9) cls += ' best';
+        var tag = '';
+        if (!ok) tag = '<span class="tag">前提違反</span>';
+        else if (r[0] === 'PAO' && b > 0) {
+          var prev = P.PAO[b - 1], kept = prev.every(function (x, k) { return !x || s[k]; });
+          if (!kept) tag = '<span class="tag B">配り直し</span>';
+        }
+        h += '<div class="' + cls + '">' + glyph(s) + '<span class="v">' + fmt(v) + '</span>' + tag + '</div>';
+      });
+    });
+    h += '<div class="pl G">ランダム<small>前提を守る配分の平均</small></div>';
+    P.RAND.forEach(function (v) { h += '<div class="ac"><span class="v">' + fmt(v) + '</span></div>'; });
+    grid.innerHTML = h;
+  }
+  ids.forEach(function (k) { document.getElementById(k).addEventListener('input', draw); });
+  document.getElementById('reset').addEventListener('click', function () { ids.forEach(function (k, i) { document.getElementById(k).value = DEF[i]; }); draw(); });
+  draw();
+})();
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>
