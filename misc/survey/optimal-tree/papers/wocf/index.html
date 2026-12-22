@@ -1,0 +1,660 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WOCF：重みつき多数決で分類する最適な決定木の森（論文解説）</title>
+<meta name="description" content="Weighted Optimal Classification Forests（Víctor Blanco, Alberto Japón, Justo Puerto, Peter Zhang, INFORMS Journal on Computing 2026、arXiv:2211.10502）の非公式の解説。少数の浅い分類木と各木の票の重みを1つの混合整数線形最適化で同時に決め、重みつき多数決で分類する WOCF を定式化し、UCI の 20 データと 3 つの実データの事例で CART・OCT・ランダムフォレスト・XGBoost と比べる。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE — Japanese-only unofficial explainer (optimal decision tree survey)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Section: kicker label -> one-sentence claim (h2) -> short prose -> one figure.
+   Colour : two semantic accents only, used consistently in text, maths, figures and the teaser.
+            --a  (orange) = existing approaches & limitations (one deep tree whose later splits
+                            depend on earlier ones, large black-box forests, a single tree's errors)
+            --b  (blue)   = proposed WOCF (a few shallow trees + weighted majority vote, one MILP)
+   Lang   : Japanese only (unofficial explainer of someone else's paper). data-lang="ja" is fixed;
+            it stays only because ../../../assets/teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(1.9rem, 4.4vw, 3.1rem); font-weight: 650; line-height: 1.12; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.2rem; line-height: 1.65; max-width: 40rem; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-ja); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.22rem/1.22 var(--font-ja); }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-ja); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 24em; }
+h2, .lead, .subtitle, .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.55rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+svg.fig { display: block; width: 100%; max-width: 58rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+
+/* ---------- interactive WOCF voting lab ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: 1fr; gap: 1.4rem; background: var(--paper); }
+@media (min-width: 761px) {
+  .lab { grid-template-columns: minmax(16.5rem, 20rem) 1fr; }
+}
+.ctrl { display: flex; flex-direction: column; gap: 0.95rem; }
+.ctrl-title { font-size: 0.92rem; font-weight: 650; color: var(--ink); }
+.presets { display: flex; flex-direction: column; gap: 0.45rem; }
+.pbtn {
+  font: 600 0.85rem/1.35 var(--font-ja); padding: 0.5rem 0.85rem; border-radius: 10px; text-align: left;
+  border: 1.5px solid var(--hair); background: var(--panel); color: var(--ink); cursor: pointer;
+}
+.pbtn:hover { border-color: var(--ink); }
+.pbtn.on { border-color: var(--b); background: var(--b-soft); color: var(--b); }
+.chkrow { display: flex; align-items: flex-start; gap: 0.55rem; font-size: 0.86rem; color: var(--ink); line-height: 1.5; background: #FAFBFC; border: 1px solid var(--hair); border-radius: 10px; padding: 0.65rem 0.8rem; cursor: pointer; }
+.chkrow input { margin-top: 0.22rem; accent-color: var(--b); }
+.labnote { font-size: 0.85rem; color: var(--muted); line-height: 1.6; }
+.lab-right { display: flex; flex-direction: column; gap: 0.9rem; }
+.lab-plot { border: 1px solid var(--hair); border-radius: 10px; background: #FAFBFC; padding: 0.45rem; }
+.lab-plot svg { display: block; width: 100%; height: auto; }
+.statgrid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0.7rem; }
+.statcard { border: 1px solid var(--hair); border-radius: 10px; padding: 0.7rem 0.9rem; display: flex; flex-direction: column; gap: 0.18rem; background: var(--paper); }
+.statcard.hi { border-color: var(--b); background: #F8FAFF; }
+.statcard .stag { font-size: 0.78rem; font-weight: 650; color: var(--muted); }
+.statcard.hi .stag { color: var(--b); }
+.statcard .sval { font: 700 1.12rem/1.25 var(--font-en); color: var(--ink); font-variant-numeric: tabular-nums; }
+.statcard.hi .sval { color: var(--b); }
+.statcard .sdesc { font-size: 0.8rem; color: var(--muted); line-height: 1.45; }
+
+/* ---------- results table ---------- */
+.tblwrap { max-width: var(--wide); overflow-x: auto; }
+table.tbl { border-collapse: collapse; font-size: 0.9rem; width: 100%; max-width: var(--wide); }
+table.tbl th, table.tbl td { padding: 0.46rem 0.65rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; white-space: nowrap; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl td.A, table.tbl th.A { color: var(--a); font-weight: 600; }
+table.tbl td.B, table.tbl th.B { color: var(--b); font-weight: 600; }
+table.tbl td.best { font-weight: 700; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; font-family: var(--font-ja); }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .lab { padding: 1rem; }
+  .statgrid { grid-template-columns: 1fr; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← 最適決定木 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">INFORMS Journal on Computing · 2026（arXiv 2022）</div>
+  <h1>Weighted Optimal Classification Forests</h1>
+  <p class="subtitle">重みつき多数決で分類する最適な決定木の森（WOCF）</p>
+
+  <ul class="authors">
+    <li><b>Víctor Blanco</b><span>Institute of Mathematics (IMAG), Universidad de Granada</span></li>
+    <li><b>Alberto Japón</b><span>Institute of Mathematics (IMUS), Universidad de Sevilla / Heinz College, Carnegie Mellon University</span></li>
+    <li><b>Justo Puerto</b><span>Institute of Mathematics (IMUS), Universidad de Sevilla</span></li>
+    <li><b>Peter Zhang</b><span>Heinz College of Information Systems and Public Policy, Carnegie Mellon University</span></li>
+  </ul>
+
+  <p class="lead">1本の分類木は深くするほど<span class="A">後の分岐が前の分岐に縛られ</span>、多数の木の森は精度が高い代わりに読み解けなくなる。この論文は少数の浅い木と各木の票の重みを1つの混合整数線形最適化で同時に決め、重みつき多数決で分類する<span class="B">WOCF（Weighted Optimal Classification Forest）</span>を提案した。UCI の 20 データでは、深さ 2 の木 3 本の WOCF が CART と OCT をおおむね上回り、500 本のランダムフォレストに近い精度を示した。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://doi.org/10.1287/ijoc.2025.1475">Paper</a>
+    <a class="btn" href="https://arxiv.org/abs/2211.10502">arXiv</a>
+    <a class="btn" href="https://doi.org/10.1287/ijoc.2025.1475.cd">Code（DOI）</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。1本の深い木と多数の木の森の課題、1本の木では誤分類が残る模式図、浅い木 3 本がそれぞれ別の点を誤り多数決で誤りが消える WOCF の仕組み、UCI のデータでのテスト精度の比較、論文タイトルの 5 場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">20 データ中 15 で単一の木を上回る</span><span class="d">深さ 2 の木 3 本の 3-WOCF は、深さ 3 の CART と OCT のどちらよりも平均テスト精度が高いデータが 20 中 15 あった（論文 Table 2 から解説者が数えた）。</span></li>
+    <li><span class="k">木 3 本で 500 本の RF に近い精度</span><span class="d">論文は 3-WOCF の精度が 500 本のランダムフォレスト（500-RF）と同程度だとまとめている。20 データ中 8 では 500-RF を上回った（論文 4 節。データ数は Table 2 から解説者が数えた）。</span></li>
+    <li><span class="k">同じ本数の XGBoost に 7 勝 2 敗</span><span class="d">木 3 本どうしでは、精度が 1 ポイントを超えて上回ったデータが 7、下回ったデータが 2 だった。木 5 本どうしでは XGBoost が 5 データで上回った（論文 4 節・Table 3）。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>1本の分類木は解釈しやすいが、深くすると後の分岐が前の分岐に縛られ、多数の木の森は精度が高いが解釈しにくい</h2>
+    <p>二値分類では、\(p\) 個の特徴量を \([0,1]^p\) に正規化した訓練データ \(\mathcal{X}=\{(x_1,y_1),\dots,(x_n,y_n)\}\)、\(y_i\in\{0,1\}\) から、未知の点のラベルを当てる規則を作る。分類木は根から葉まで分岐をたどるだけで予測の理由を読めるが、<span class="A">CART</span> などの貪欲法は各ノードで分岐を1つずつ決めるので、後の分岐を見越した木にはならない。<a href="../oct/">Bertsimas と Dunn（2017）</a>の最適分類木（OCT）は、深さを決めた木全体を混合整数最適化で一度に決める。</p>
+    <p>それでも1本の木で訓練データの精度を上げるには、木を深くするしかない。論文 2 節は、深い木の後ろの分岐は前の分岐に条件づけられるので訓練データの一部にしか効かないことがあり、過学習につながりうると指摘する。一方、ランダムフォレストや XGBoost は多数の木の票を合わせて精度を上げるが、木の本数と深さが増えるほど解釈しにくくなる。論文は木の少ない森なら各木の経路を組み合わせて読むことで反実仮想の説明（どこを変えれば判定が変わるか）もしやすいとし、そのような森を最適化で求める研究は見当たらなかったと述べる（論文 1 節）。</p>
+  </section>
+
+  <section id="idea">
+    <div class="kicker">考え方</div>
+    <h2>木を深くする代わりに浅い木を数本並べ、各木の予測を重みつきの多数決でまとめる</h2>
+    <p>論文は、OCT が木を深くする「縦の」方向で精度を上げるのに対し、木を並べる「横の」方向で精度を上げる <span class="B">\(R\)-WOCF</span> を定義する。\(R\) 本の分類木がそれぞれ訓練データ全体を見て各点のクラスを予測し、重みつきの多数決で最終的な予測を決める。どの木もほかの木の誤りを知ったうえで分岐を選ぶので、1本ずつは誤りが残っていても、各点で誤る木が少数なら多数決では正しく分類できる。森を作る個々の木は、その深さでの最適な木（OCT の意味での最適）である必要はない（論文 2 節）。</p>
+    <p>下の図はこの考え方を確かめるための模式図である（データと木は解説者が作ったもので、論文の例ではない）。3 本の木はどれも訓練データの点を誤るが、誤る点は重ならないので、等しい重みの多数決では誤りがなくなる。1本の木に 0.6 の重みを与えると、その木だけで多数を占めるので、森の予測はその木の予測と同じになる。</p>
+
+    <div class="lab" id="wocf-lab">
+      <div class="ctrl">
+        <div class="ctrl-title">森の予測の決まり方（模式図）</div>
+        <div class="presets" id="lab-modes">
+          <button type="button" class="pbtn" data-mode="0">木 1 だけ（\(x_1\) で分ける）</button>
+          <button type="button" class="pbtn" data-mode="1">木 2 だけ（\(x_2\) で分ける）</button>
+          <button type="button" class="pbtn" data-mode="2">木 3 だけ（深さ 2）</button>
+          <button type="button" class="pbtn on" data-mode="3">3 本の多数決（重み 1/3 ずつ）</button>
+          <button type="button" class="pbtn" data-mode="4">重みを偏らせる（0.6・0.2・0.2）</button>
+        </div>
+        <div class="labnote" id="lab-note"></div>
+      </div>
+      <div class="lab-right">
+        <div class="lab-plot">
+          <svg id="lab-svg" viewBox="0 0 600 300" role="img" aria-label="18 点の二値分類の模式図。選んだ木または森が クラス 1 と予測する領域を塗り、誤分類した点に印を付ける。右に 3 本の木の分岐を示す。"></svg>
+        </div>
+        <div class="statgrid">
+          <div class="statcard hi">
+            <span class="stag">訓練データの誤分類</span>
+            <span class="sval" id="out-err">—</span>
+            <span class="sdesc" id="out-err-sub">—</span>
+          </div>
+          <div class="statcard">
+            <span class="stag">票の重み \((w_1, w_2, w_3)\)</span>
+            <span class="sval" id="out-w">—</span>
+            <span class="sdesc" id="out-w-sub">—</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="formulation">
+    <div class="kicker">定式化</div>
+    <h2>森全体の誤分類と分岐の数を、重みつき多数決の制約と OCT の木の制約で 1 つの混合整数最適化にまとめる</h2>
+    <p>論文 3 節は木の本数 \(R\)（奇数）と各木の最大深さ \(D\) を決めた二値分類の WOCF を定式化する。深さ \(D\) の木のノードは最大 \(T=2^{D+1}-1\) 個で、分岐ノード \(\tau_b\) と葉 \(\tau_l\) に分かれる。森全体の予測を表す二値変数 \(\alpha_i\)（点 \(i\) をクラス 1 と予測すれば 1）と、木 \(r\) がノード \(t\) で分岐するかを表す \(d^r_t\) を使って、OCT と同じく訓練データの誤分類と森全体の分岐の数を最小にする。</p>
+    <div class="eq">\[ \min \quad \frac{1}{n}\sum_{i\in N} \lvert y_i - \color{#1D4ED8}{\alpha_i} \rvert \;+\; C\sum_{r=1}^{R}\sum_{t\in\tau_b} d^r_t \]</div>
+    <p>森の予測 \(\alpha_i\) と各木の予測は、次の制約で結ばれる。\(\theta^r_i\in\{0,1\}\) は木 \(r\) が点 \(i\) をクラス 1 と予測するかを表し、\(w_r\) は木 \(r\) の票の重み、\(\epsilon\) は小さな正の定数である。</p>
+    <div class="eq">\[ \sum_{r=1}^{R} w_r = 1,\quad w_r \ge 0,\qquad \sum_{r=1}^{R} w_r\theta^r_i - \tfrac12 + \epsilon \le \color{#1D4ED8}{\alpha_i},\qquad -\sum_{r=1}^{R} w_r\theta^r_i + \tfrac12 \le 1-\color{#1D4ED8}{\alpha_i} \]</div>
+    <p>クラス 1 への票の重みの合計が 50% を超えれば \(\alpha_i=1\)、50% 以下なら \(\alpha_i=0\) になる。重み \(w_r\) も変数なので \(w_r\theta^r_i\) は積になるが、論文は補助の連続変数（McCormick 包絡など）で線形化できるとしている。</p>
+    <ul class="def">
+      <li>葉のクラスと各木の予測をそろえる制約：葉 \(t\) のクラスを \(\psi^r_t\)、点 \(i\) が木 \(r\) の葉 \(t\) にあるかを \(z^r_{it}\) で表し、\(\psi^r_t-(1-z^r_{it}) \le \theta^r_i \le \psi^r_t+(1-z^r_{it})\) を課す。同じ葉にある点には同じクラスを予測する。</li>
+      <li>各木の形の制約（論文の式 (6<sup>r</sup>)〜(13<sup>r</sup>)）：OCT の定式化をそのまま木ごとに置く。分岐は1つの特徴量を選ぶ単変量（\(a^r_t\in\{0,1\}^p\)、\(\sum_q a^r_{tq}=d^r_t\)）で、親が分岐しなければ子も分岐しない（\(d^r_t\le d^r_{p(t)}\)）。各点は木ごとにちょうど1つの葉に入り、空でない葉には少なくとも \(n_{\min}\) 個の点が入る。葉に入る点は根からその葉までの分岐をすべて満たす。</li>
+    </ul>
+    <p>論文は多変量（斜め）の分岐も制約を少し変えれば入れられるとしたうえで、解釈しやすさのために単変量の分岐を使う。木の形の制約は OCT から引き継いだもので、しきい値を2進数で表す <a href="../binoct/">BinOCT</a> や、二値の特徴量向けのフローにもとづく <a href="../strong-oct/">FlowOCT</a> のような、ほかの OCT の定式化に木ごとに置き換えることもできる。論文は性能、扱えるデータの種類、計算時間のつり合いを理由に OCT の定式化を選んだ（論文 3.1 節）。</p>
+  </section>
+
+  <section id="strengthening">
+    <div class="kicker">定式化の強化</div>
+    <h2>木の番号を入れ替えただけの解を除くため、訓練データでの誤分類が少ない順に木を並べる制約を加える</h2>
+    <p>森の中の木の番号 \(r\) は木を数えるためだけのもので、ある実行可能な森の木の番号を入れ替えた解はどれも目的関数の値が同じになる。このような対称性があると、最適性を示すために分枝限定法の木が深くなり、計算が重くなる。論文 3.1 節は、木 \(r\) の訓練データでの誤分類の数が少ない順に木を並べる制約で、この対称性を取り除く。</p>
+    <div class="eq">\[ \sum_{i=1}^{n}\lambda^1_i \le \sum_{i=1}^{n}\lambda^2_i \le \cdots \le \sum_{i=1}^{n}\lambda^R_i,\qquad \lambda^r_i = \lvert y_i-\theta^r_i\rvert \]</div>
+    <p>絶対値はソルバーでそのまま扱えないので、二値の補助変数 \(\lambda^r_i\) に 4 本の線形不等式 \(y_i-\theta^r_i\le\lambda^r_i\)、\(\theta^r_i-y_i\le\lambda^r_i\)、\(\lambda^r_i\le y_i+\theta^r_i\)、\(\lambda^r_i\le 2-y_i-\theta^r_i\) を課して表す。論文は葉の誤りの最大値、木ごとの分岐の数、しきい値の最大値・最小値の順に並べる案も挙げ、予備実験ではどれも効果が同程度だったと報告している。</p>
+  </section>
+
+  <section id="experiments">
+    <div class="kicker">実験結果</div>
+    <h2>UCI の 20 データでは、深さ 2 の木 3 本の WOCF が CART と OCT をおおむね上回り、500 本のランダムフォレストに近い精度を出した</h2>
+    <p>論文 4 節は UCI Machine Learning Repository の二値分類 20 データ（標本数 208〜3,810、特徴量 6〜60）で 9 手法を比べた。CART と OCT は深さ 3、3-WOCF と 5-WOCF は深さ 2 の木を 3 本と 5 本使う。CART・OCT・WOCF は葉の最小標本数を訓練データの 2.5% とし、複雑さの係数の代わりに分岐の数の上限 \(C\) を検証データで選んだ（CART・OCT は \(C\in\{1,\dots,9\}\)、3-WOCF は森全体で \(C\in\{3,\dots,9\}\)、5-WOCF は \(C\in\{5,7,\dots,15\}\)）。比較には scikit-learn のランダムフォレスト（3 本と 500 本）と XGBoost（3 本・5 本・500 本、\(L_1\)・\(L_2\) 正則化なし）も入れた。</p>
+    <p>データを 4 つに分け、2 つで学習、1 つで検証、1 つでテストする交差検証を 5 回繰り返し、テスト精度の平均と標準偏差を報告している。OCT と WOCF は Python と Gurobi 11.0.1（Intel Xeon E-2146G 3.50GHz、メモリ 64GB）で解き、学習の制限時間は 1 時間とした。ほとんどの例では制限時間に達し、最適性は保証されていない。</p>
+
+    <figure>
+      <svg class="fig" viewBox="0 0 900 498" role="img" aria-label="UCI の 20 データで、3-WOCF の平均テスト精度から CART と OCT の良いほうを引いた差（左）と、500-RF を引いた差（右）を横棒で示した図。左は 15 データで正、右は 8 データで正。">
+<text x="16" y="24" font-size="14.5" font-weight="650" fill="#16202E">3-WOCF の平均テスト精度と比較手法との差（ポイント、論文 Table 2 から解説者が計算）</text>
+<text x="210" y="52" font-size="13" font-weight="650" fill="#16202E" text-anchor="middle">対 CART・OCT の良いほう</text>
+<text x="600" y="52" font-size="13" font-weight="650" fill="#16202E" text-anchor="middle">対 500-RF</text>
+<line x1="132.0" y1="66" x2="132.0" y2="454" stroke="#E5E9F0" stroke-width="1"/>
+<text x="132.0" y="470" font-size="11.5" fill="#5B6676" text-anchor="middle">-3</text>
+<line x1="210.0" y1="66" x2="210.0" y2="454" stroke="#16202E" stroke-width="1"/>
+<text x="210.0" y="470" font-size="11.5" fill="#5B6676" text-anchor="middle">0</text>
+<line x1="288.0" y1="66" x2="288.0" y2="454" stroke="#E5E9F0" stroke-width="1"/>
+<text x="288.0" y="470" font-size="11.5" fill="#5B6676" text-anchor="middle">+3</text>
+<line x1="522.0" y1="66" x2="522.0" y2="454" stroke="#E5E9F0" stroke-width="1"/>
+<text x="522.0" y="470" font-size="11.5" fill="#5B6676" text-anchor="middle">-3</text>
+<line x1="600.0" y1="66" x2="600.0" y2="454" stroke="#16202E" stroke-width="1"/>
+<text x="600.0" y="470" font-size="11.5" fill="#5B6676" text-anchor="middle">0</text>
+<line x1="678.0" y1="66" x2="678.0" y2="454" stroke="#E5E9F0" stroke-width="1"/>
+<text x="678.0" y="470" font-size="11.5" fill="#5B6676" text-anchor="middle">+3</text>
+<line x1="756.0" y1="66" x2="756.0" y2="454" stroke="#E5E9F0" stroke-width="1"/>
+<text x="756.0" y="470" font-size="11.5" fill="#5B6676" text-anchor="middle">+6</text>
+<line x1="834.0" y1="66" x2="834.0" y2="454" stroke="#E5E9F0" stroke-width="1"/>
+<text x="834.0" y="470" font-size="11.5" fill="#5B6676" text-anchor="middle">+9</text>
+<text x="96" y="87" font-size="12" fill="#16202E" text-anchor="end">sonar</text>
+<rect x="210.0" y="77" width="63.4" height="12" rx="2" fill="#1D4ED8"/>
+<text x="278.4" y="87" font-size="11" fill="#5B6676" text-anchor="start">+2.44</text>
+<rect x="600.0" y="77" width="19.8" height="12" rx="2" fill="#1D4ED8"/>
+<text x="624.8" y="87" font-size="11" fill="#5B6676" text-anchor="start">+0.76</text>
+<text x="96" y="106" font-size="12" fill="#16202E" text-anchor="end">parkinson</text>
+<rect x="210.0" y="96" width="22.1" height="12" rx="2" fill="#1D4ED8"/>
+<text x="237.1" y="106" font-size="11" fill="#5B6676" text-anchor="start">+0.85</text>
+<rect x="556.3" y="96" width="43.7" height="12" rx="2" fill="#C2410C"/>
+<text x="551.3" y="106" font-size="11" fill="#5B6676" text-anchor="end">-1.68</text>
+<text x="96" y="125" font-size="12" fill="#16202E" text-anchor="end">heart</text>
+<rect x="210.0" y="115" width="16.1" height="12" rx="2" fill="#1D4ED8"/>
+<text x="231.1" y="125" font-size="11" fill="#5B6676" text-anchor="start">+0.62</text>
+<rect x="531.6" y="115" width="68.4" height="12" rx="2" fill="#C2410C"/>
+<text x="526.6" y="125" font-size="11" fill="#5B6676" text-anchor="end">-2.63</text>
+<text x="96" y="144" font-size="12" fill="#16202E" text-anchor="end">vertebral</text>
+<rect x="210.0" y="134" width="13.5" height="12" rx="2" fill="#1D4ED8"/>
+<text x="228.5" y="144" font-size="11" fill="#5B6676" text-anchor="start">+0.52</text>
+<rect x="566.5" y="134" width="33.5" height="12" rx="2" fill="#C2410C"/>
+<text x="561.5" y="144" font-size="11" fill="#5B6676" text-anchor="end">-1.29</text>
+<text x="96" y="163" font-size="12" fill="#16202E" text-anchor="end">ionosphere</text>
+<rect x="210.0" y="153" width="48.1" height="12" rx="2" fill="#1D4ED8"/>
+<text x="263.1" y="163" font-size="11" fill="#5B6676" text-anchor="start">+1.85</text>
+<rect x="592.7" y="153" width="7.3" height="12" rx="2" fill="#C2410C"/>
+<text x="587.7" y="163" font-size="11" fill="#5B6676" text-anchor="end">-0.28</text>
+<text x="96" y="182" font-size="12" fill="#16202E" text-anchor="end">thoracic</text>
+<rect x="210.0" y="172" width="5.2" height="12" rx="2" fill="#1D4ED8"/>
+<text x="220.2" y="182" font-size="11" fill="#5B6676" text-anchor="start">+0.20</text>
+<rect x="568.8" y="172" width="31.2" height="12" rx="2" fill="#C2410C"/>
+<text x="563.8" y="182" font-size="11" fill="#5B6676" text-anchor="end">-1.20</text>
+<text x="96" y="201" font-size="12" fill="#16202E" text-anchor="end">diabetes</text>
+<rect x="199.1" y="191" width="10.9" height="12" rx="2" fill="#C2410C"/>
+<text x="194.1" y="201" font-size="11" fill="#5B6676" text-anchor="end">-0.42</text>
+<rect x="600.0" y="191" width="46.0" height="12" rx="2" fill="#1D4ED8"/>
+<text x="651.0" y="201" font-size="11" fill="#5B6676" text-anchor="start">+1.77</text>
+<text x="96" y="220" font-size="12" fill="#16202E" text-anchor="end">ildp</text>
+<rect x="173.9" y="210" width="36.1" height="12" rx="2" fill="#C2410C"/>
+<text x="168.9" y="220" font-size="11" fill="#5B6676" text-anchor="end">-1.39</text>
+<rect x="561.3" y="210" width="38.7" height="12" rx="2" fill="#C2410C"/>
+<text x="556.3" y="220" font-size="11" fill="#5B6676" text-anchor="end">-1.49</text>
+<text x="96" y="239" font-size="12" fill="#16202E" text-anchor="end">bcw</text>
+<rect x="210.0" y="229" width="24.4" height="12" rx="2" fill="#1D4ED8"/>
+<text x="239.4" y="239" font-size="11" fill="#5B6676" text-anchor="start">+0.94</text>
+<rect x="573.2" y="229" width="26.8" height="12" rx="2" fill="#C2410C"/>
+<text x="568.2" y="239" font-size="11" fill="#5B6676" text-anchor="end">-1.03</text>
+<text x="96" y="258" font-size="12" fill="#16202E" text-anchor="end">s-heart</text>
+<rect x="210.0" y="248" width="51.2" height="12" rx="2" fill="#1D4ED8"/>
+<text x="266.2" y="258" font-size="11" fill="#5B6676" text-anchor="start">+1.97</text>
+<rect x="600.0" y="248" width="10.1" height="12" rx="2" fill="#1D4ED8"/>
+<text x="615.1" y="258" font-size="11" fill="#5B6676" text-anchor="start">+0.39</text>
+<text x="96" y="277" font-size="12" fill="#16202E" text-anchor="end">australian</text>
+<rect x="210.0" y="267" width="26.8" height="12" rx="2" fill="#1D4ED8"/>
+<text x="241.8" y="277" font-size="11" fill="#5B6676" text-anchor="start">+1.03</text>
+<rect x="600.0" y="267" width="7.0" height="12" rx="2" fill="#1D4ED8"/>
+<text x="612.0" y="277" font-size="11" fill="#5B6676" text-anchor="start">+0.27</text>
+<text x="96" y="296" font-size="12" fill="#16202E" text-anchor="end">mmass</text>
+<rect x="210.0" y="286" width="6.8" height="12" rx="2" fill="#1D4ED8"/>
+<text x="221.8" y="296" font-size="11" fill="#5B6676" text-anchor="start">+0.26</text>
+<rect x="576.9" y="286" width="23.1" height="12" rx="2" fill="#C2410C"/>
+<text x="571.9" y="296" font-size="11" fill="#5B6676" text-anchor="end">-0.89</text>
+<text x="96" y="315" font-size="12" fill="#16202E" text-anchor="end">glioma</text>
+<rect x="210.0" y="305" width="4.7" height="12" rx="2" fill="#1D4ED8"/>
+<text x="219.7" y="315" font-size="11" fill="#5B6676" text-anchor="start">+0.18</text>
+<rect x="600.0" y="305" width="21.3" height="12" rx="2" fill="#1D4ED8"/>
+<text x="626.3" y="315" font-size="11" fill="#5B6676" text-anchor="start">+0.82</text>
+<text x="96" y="334" font-size="12" fill="#16202E" text-anchor="end">raisin</text>
+<rect x="210.0" y="324" width="3.6" height="12" rx="2" fill="#1D4ED8"/>
+<text x="218.6" y="334" font-size="11" fill="#5B6676" text-anchor="start">+0.14</text>
+<rect x="582.8" y="324" width="17.2" height="12" rx="2" fill="#C2410C"/>
+<text x="577.8" y="334" font-size="11" fill="#5B6676" text-anchor="end">-0.66</text>
+<text x="96" y="353" font-size="12" fill="#16202E" text-anchor="end">ttt</text>
+<rect x="210.0" y="343" width="83.7" height="12" rx="2" fill="#1D4ED8"/>
+<text x="298.7" y="353" font-size="11" fill="#5B6676" text-anchor="start">+3.22</text>
+<rect x="600.0" y="343" width="225.4" height="12" rx="2" fill="#1D4ED8"/>
+<text x="830.4" y="353" font-size="11" fill="#5B6676" text-anchor="start">+8.67</text>
+<text x="96" y="372" font-size="12" fill="#16202E" text-anchor="end">german</text>
+<rect x="200.6" y="362" width="9.4" height="12" rx="2" fill="#C2410C"/>
+<text x="195.6" y="372" font-size="11" fill="#5B6676" text-anchor="end">-0.36</text>
+<rect x="573.7" y="362" width="26.3" height="12" rx="2" fill="#C2410C"/>
+<text x="568.7" y="372" font-size="11" fill="#5B6676" text-anchor="end">-1.01</text>
+<text x="96" y="391" font-size="12" fill="#16202E" text-anchor="end">biodeg</text>
+<rect x="193.6" y="381" width="16.4" height="12" rx="2" fill="#C2410C"/>
+<text x="188.6" y="391" font-size="11" fill="#5B6676" text-anchor="end">-0.63</text>
+<rect x="569.8" y="381" width="30.2" height="12" rx="2" fill="#C2410C"/>
+<text x="564.8" y="391" font-size="11" fill="#5B6676" text-anchor="end">-1.16</text>
+<text x="96" y="410" font-size="12" fill="#16202E" text-anchor="end">auction</text>
+<rect x="208.4" y="400" width="1.6" height="12" rx="2" fill="#C2410C"/>
+<text x="203.4" y="410" font-size="11" fill="#5B6676" text-anchor="end">-0.06</text>
+<rect x="600.0" y="400" width="101.1" height="12" rx="2" fill="#1D4ED8"/>
+<text x="706.1" y="410" font-size="11" fill="#5B6676" text-anchor="start">+3.89</text>
+<text x="96" y="429" font-size="12" fill="#16202E" text-anchor="end">chess</text>
+<rect x="210.0" y="419" width="37.2" height="12" rx="2" fill="#1D4ED8"/>
+<text x="252.2" y="429" font-size="11" fill="#5B6676" text-anchor="start">+1.43</text>
+<rect x="562.6" y="419" width="37.4" height="12" rx="2" fill="#C2410C"/>
+<text x="557.6" y="429" font-size="11" fill="#5B6676" text-anchor="end">-1.44</text>
+<text x="96" y="448" font-size="12" fill="#16202E" text-anchor="end">rice</text>
+<rect x="210.0" y="438" width="2.1" height="12" rx="2" fill="#1D4ED8"/>
+<text x="217.1" y="448" font-size="11" fill="#5B6676" text-anchor="start">+0.08</text>
+<rect x="600.0" y="438" width="4.7" height="12" rx="2" fill="#1D4ED8"/>
+<text x="609.7" y="448" font-size="11" fill="#5B6676" text-anchor="start">+0.18</text>
+<text x="884" y="490" font-size="12" fill="#5B6676" text-anchor="end">青は 3-WOCF が上、橙は比較手法が上。左は 15 データ、右は 8 データで 3-WOCF が上</text>
+</svg>
+      <figcaption>図2　3-WOCF の平均テスト精度から、CART と OCT の高いほうを引いた差（左）と 500-RF を引いた差（右）。論文 Table 2 の平均値から解説者が計算して作図した。データは論文の表の順（標本数の少ない順）。</figcaption>
+    </figure>
+
+    <p>論文は、3-WOCF がほとんどのデータでほかの分類木の手法を上回り、500-RF と同程度の結果を出したとまとめ、解釈しやすいモデルより精度が高く、500-RF より解釈しやすいという点でパレート改善だと述べる。解説者が Table 2 から数えると、3-WOCF が CART と OCT の両方を上回ったのは 20 データ中 15、500-RF を上回ったのは 8 だった。逆に ildp、biodeg、german、diabetes、auction では CART か OCT のほうが高い。500-RF との差は、ttt の 8.67 ポイント高いものから heart の 2.63 ポイント低いものまで幅がある。</p>
+
+    <div class="tblwrap">
+      <table class="tbl"><thead><tr><th>データ \((n, p)\)</th><th>CART</th><th>OCT</th><th>3-RF</th><th>500-RF</th><th class="B">3-WOCF</th></tr></thead><tbody>
+<tr><td>sonar (208, 60)</td><td>65.02 ± 5.90</td><td>71.04 ± 7.06</td><td>69.10 ± 9.20</td><td>72.72 ± 6.39</td><td class="B best">73.48 ± 8.23</td></tr>
+<tr><td>parkinson (240, 40)</td><td>72.13 ± 6.66</td><td>75.19 ± 5.97</td><td>75.94 ± 6.60</td><td class="best">77.72 ± 5.09</td><td class="B">76.04 ± 6.35</td></tr>
+<tr><td>heart (270, 13)</td><td>74.36 ± 4.87</td><td>76.91 ± 4.49</td><td>74.45 ± 5.22</td><td class="best">80.16 ± 4.94</td><td class="B">77.53 ± 5.90</td></tr>
+<tr><td>vertebral (310, 6)</td><td>79.75 ± 4.43</td><td>80.13 ± 4.35</td><td>81.15 ± 4.38</td><td class="best">81.94 ± 4.42</td><td class="B">80.65 ± 4.99</td></tr>
+<tr><td>ionosphere (351, 33)</td><td>88.11 ± 3.28</td><td>88.55 ± 3.66</td><td>88.52 ± 4.04</td><td class="best">90.68 ± 3.83</td><td class="B">90.40 ± 3.36</td></tr>
+<tr><td>thoracic (470, 16)</td><td>82.85 ± 3.15</td><td>83.75 ± 2.87</td><td>84.76 ± 2.99</td><td class="best">85.15 ± 2.71</td><td class="B">83.95 ± 2.60</td></tr>
+<tr><td>diabetes (520, 16)</td><td>89.07 ± 3.17</td><td class="best">91.34 ± 2.32</td><td>87.10 ± 3.39</td><td>89.15 ± 2.69</td><td class="B">90.92 ± 2.69</td></tr>
+<tr><td>ildp (552, 10)</td><td>67.19 ± 3.93</td><td>68.15 ± 2.80</td><td>67.31 ± 3.53</td><td class="best">68.25 ± 3.59</td><td class="B">66.76 ± 4.14</td></tr>
+<tr><td>bcw (683, 9)</td><td>92.14 ± 1.81</td><td>94.24 ± 1.89</td><td>94.28 ± 2.21</td><td class="best">96.21 ± 1.50</td><td class="B">95.18 ± 1.77</td></tr>
+<tr><td>s-heart (683, 9)</td><td>75.79 ± 5.38</td><td>76.69 ± 4.57</td><td>76.40 ± 6.19</td><td>78.27 ± 5.57</td><td class="B best">78.66 ± 5.28</td></tr>
+<tr><td>australian (690, 14)</td><td>84.16 ± 1.71</td><td>84.36 ± 2.28</td><td>80.06 ± 4.83</td><td>85.12 ± 2.10</td><td class="B best">85.39 ± 2.46</td></tr>
+<tr><td>mmass (830, 6)</td><td>82.98 ± 2.30</td><td>82.70 ± 2.01</td><td>80.40 ± 2.30</td><td class="best">84.13 ± 2.58</td><td class="B">83.24 ± 2.07</td></tr>
+<tr><td>glioma (862, 21)</td><td>86.85 ± 1.94</td><td>86.24 ± 2.08</td><td>84.38 ± 1.87</td><td>86.21 ± 2.11</td><td class="B best">87.03 ± 1.87</td></tr>
+<tr><td>raisin (900, 7)</td><td>85.01 ± 2.29</td><td>85.14 ± 1.77</td><td>85.38 ± 2.26</td><td class="best">85.94 ± 2.10</td><td class="B">85.28 ± 1.91</td></tr>
+<tr><td>ttt (958, 8)</td><td>69.93 ± 2.92</td><td>72.77 ± 1.97</td><td>69.08 ± 3.17</td><td>67.32 ± 3.62</td><td class="B best">75.99 ± 2.96</td></tr>
+<tr><td>german (1000, 24)</td><td>70.70 ± 3.14</td><td>71.42 ± 3.32</td><td>69.65 ± 3.79</td><td class="best">72.07 ± 2.27</td><td class="B">71.06 ± 2.61</td></tr>
+<tr><td>biodeg (1055, 41)</td><td>78.76 ± 2.59</td><td>78.21 ± 2.28</td><td>77.74 ± 2.76</td><td class="best">79.29 ± 2.40</td><td class="B">78.13 ± 2.90</td></tr>
+<tr><td>auction (2048, 7)</td><td class="best">91.11 ± 1.46</td><td>90.85 ± 1.88</td><td>87.54 ± 1.07</td><td>87.16 ± 1.01</td><td class="B">91.05 ± 1.53</td></tr>
+<tr><td>chess (3195, 37)</td><td>90.46 ± 1.04</td><td>90.68 ± 1.86</td><td>90.21 ± 1.97</td><td class="best">93.55 ± 1.14</td><td class="B">92.11 ± 2.99</td></tr>
+<tr><td>rice (3810, 7)</td><td>92.52 ± 0.70</td><td>92.53 ± 0.67</td><td class="best">92.78 ± 0.70</td><td>92.43 ± 0.52</td><td class="B">92.61 ± 0.74</td></tr>
+</tbody></table>
+    </div>
+    <p class="src">表1　平均テスト精度 ± 標準偏差（%）。論文 Table 2 から転記した。\((n,p)\) は論文 Table 1 の標本数と特徴量の数。太字は解説者が付けたもので、行の中の最高値を示す。論文 Table 1 では s-heart の \((n,p)\) が bcw と同じ (683, 9) になっているが、そのまま転記した。論文の表では thoracic の名前が「thoraric」と綴られている。</p>
+
+    <p>木の重みを持つアンサンブルどうしの比較（論文 Table 3）では、木 3 本の 3-WOCF が 3-XGB より 1 ポイントを超えて高いデータが 7、低いデータが 2 だった。木 5 本では差が小さく、5-XGB が 5 データで、5-WOCF が 2 データで 1 ポイントを超えて上回った。論文は理由として、とても小さなデータでは大きな MIP がほかの手法より過学習しやすい場合があること、5-WOCF は 3-WOCF より解きにくく、大きなデータでは制限時間を延ばせば解が良くなる余地があることを挙げている。500-XGB は 20 データ中 12 で表の最高値だった（同点を含む。解説者が数えた）。論文も、木の少ない WOCF は RF のときと違って 500-XGB の精度には並べなかったと認めたうえで、WOCF は作りの上で RF や XGBoost より説明しやすく解釈しやすいとしている。</p>
+
+    <div class="tblwrap">
+      <table class="tbl"><thead><tr><th>データ</th><th class="B">3-WOCF</th><th>3-XGB</th><th class="B">5-WOCF</th><th>5-XGB</th><th>500-XGB</th></tr></thead><tbody>
+<tr><td>sonar</td><td class="B best">73.48 ± 8.23</td><td>69.20 ± 2.35</td><td class="B">69.23 ± 8.45</td><td class="best">70.47 ± 7.59</td><td>80.11 ± 5.94</td></tr>
+<tr><td>parkinson</td><td class="B">76.04 ± 6.35</td><td>75.25 ± 6.52</td><td class="B">76.53 ± 4.95</td><td>76.70 ± 6.67</td><td>76.70 ± 5.02</td></tr>
+<tr><td>heart</td><td class="B">77.53 ± 5.90</td><td>78.14 ± 5.58</td><td class="B">78.01 ± 4.83</td><td class="best">79.55 ± 5.73</td><td>79.56 ± 4.75</td></tr>
+<tr><td>vertebral</td><td class="B best">80.65 ± 4.99</td><td>78.84 ± 4.82</td><td class="B">80.71 ± 3.98</td><td>80.46 ± 4.83</td><td>80.71 ± 4.78</td></tr>
+<tr><td>ionosphere</td><td class="B best">90.40 ± 3.36</td><td>88.80 ± 3.40</td><td class="B">89.42 ± 4.23</td><td>90.17 ± 3.10</td><td>91.77 ± 2.07</td></tr>
+<tr><td>thoracic</td><td class="B">83.95 ± 2.60</td><td class="best">85.06 ± 2.68</td><td class="B">83.18 ± 2.81</td><td class="best">84.59 ± 4.23</td><td>79.70 ± 3.15</td></tr>
+<tr><td>diabetes</td><td class="B best">90.92 ± 2.69</td><td>88.57 ± 2.10</td><td class="B best">92.51 ± 2.14</td><td>88.53 ± 1.80</td><td>94.48 ± 2.69</td></tr>
+<tr><td>ildp</td><td class="B">66.76 ± 4.14</td><td class="best">69.38 ± 3.40</td><td class="B">67.85 ± 3.63</td><td class="best">68.94 ± 2.92</td><td>67.53 ± 3.87</td></tr>
+<tr><td>bcw</td><td class="B">95.18 ± 1.77</td><td>94.51 ± 1.81</td><td class="B">95.33 ± 1.68</td><td>95.39 ± 1.97</td><td>96.01 ± 1.33</td></tr>
+<tr><td>s-heart</td><td class="B">78.66 ± 5.28</td><td>79.11 ± 4.25</td><td class="B">81.27 ± 3.68</td><td>80.86 ± 5.76</td><td>78.88 ± 4.77</td></tr>
+<tr><td>australian</td><td class="B">85.39 ± 2.46</td><td>85.44 ± 2.35</td><td class="B">85.16 ± 2.41</td><td>85.21 ± 2.41</td><td>85.04 ± 1.77</td></tr>
+<tr><td>mmass</td><td class="B">83.24 ± 2.07</td><td>83.89 ± 2.69</td><td class="B">82.57 ± 1.98</td><td class="best">83.68 ± 2.61</td><td>80.18 ± 1.80</td></tr>
+<tr><td>glioma</td><td class="B">87.03 ± 1.87</td><td>86.91 ± 1.99</td><td class="B">86.54 ± 2.41</td><td>86.98 ± 2.01</td><td>85.24 ± 2.21</td></tr>
+<tr><td>raisin</td><td class="B">85.28 ± 1.91</td><td>85.30 ± 2.40</td><td class="B">84.56 ± 2.23</td><td>85.76 ± 2.09</td><td>83.63 ± 1.80</td></tr>
+<tr><td>ttt</td><td class="B best">75.99 ± 2.96</td><td>69.43 ± 3.02</td><td class="B best">77.76 ± 3.72</td><td>71.93 ± 2.98</td><td>91.19 ± 1.50</td></tr>
+<tr><td>german</td><td class="B">71.06 ± 2.61</td><td>70.72 ± 2.50</td><td class="B">71.82 ± 2.53</td><td>71.72 ± 2.53</td><td>73.70 ± 2.04</td></tr>
+<tr><td>biodeg</td><td class="B">78.13 ± 2.90</td><td>78.72 ± 2.20</td><td class="B">80.10 ± 2.53</td><td>81.02 ± 2.13</td><td>84.97 ± 1.59</td></tr>
+<tr><td>auction</td><td class="B best">91.05 ± 1.53</td><td>88.54 ± 1.75</td><td class="B">89.94 ± 1.93</td><td>89.96 ± 1.27</td><td>98.84 ± 0.82</td></tr>
+<tr><td>chess</td><td class="B best">92.11 ± 2.99</td><td>90.79 ± 1.55</td><td class="B">92.95 ± 1.90</td><td>93.66 ± 1.28</td><td>98.79 ± 0.44</td></tr>
+<tr><td>rice</td><td class="B">92.61 ± 0.74</td><td>92.72 ± 0.76</td><td class="B">92.72 ± 0.83</td><td>92.76 ± 0.75</td><td>91.23 ± 0.95</td></tr>
+</tbody></table>
+    </div>
+    <p class="src">表2　WOCF と XGBoost の平均テスト精度 ± 標準偏差（%）。論文 Table 3 から転記した。太字は論文が緑の太字にした値で、同じ本数の相手より 1 ポイントを超えて高いことを示す。raisin の 5-XGB（85.76）は 5-WOCF（84.56）より 1.20 ポイント高いが、論文の表では強調されていない（解説者の注）。</p>
+  </section>
+
+  <section id="cases">
+    <div class="kicker">事例</div>
+    <h2>3つの実データの事例では、WOCF の木がそれぞれ別の変数を受け持ち、どの条件を変えれば票が動くかを読み取りやすかった</h2>
+    <p>論文 5 節は深さ 3 の OCT と深さ 2 の木 3 本の WOCF（読みやすさのため重みはすべて \(w_r=1/3\) に固定）を、3 つの実データで並べて読み比べる。住宅ローンとホテルの事例ではデータを学習 50%・検証 25%・テスト 25% に分け、検証データで良かったモデルを示している。</p>
+    <ul class="def">
+      <li>住宅ローンの承認（Analytics Vidhya の公開データ、欠損を除いて 480 人、承認が 69%、説明変数 11 個）：テスト精度は OCT が約 78%、WOCF が約 82%。OCT は最初の分岐で申込者の収入を使い（第1四分位 2,899 の近く）、会社が調整できる借入額と返済期間が効くのは顧客の 25% 未満に限られる。WOCF では1本の木に借入額と返済期間だけで決まる枝があるので、会社はどの顧客にもこれらを調整して賛成の票を与えられる。承認には 3 票中 2 票が要るので承認を保証するものではないが、論文はすべての顧客で承認の見込みが上がるとしている。</li>
+      <li>ホテルの予約の取消し（Antonio ら（2019）のリゾートホテルのデータ、40,060 件のうち最も高い部屋タイプ 6 の 966 件、取消しが 45%）：テスト精度はどちらも約 89%。OCT は要望の多い客を最初に見分け、そのあとで料金と予約から到着までの日数を見る。WOCF は料金と日数を別々の木に分け、3 本目の木で要望の多い客を見分けるので、料金を調整できる客の範囲が OCT より広い。</li>
+      <li>航空機の乗客の満足度（Kaggle の公開データ。学習・検証用の 103,904 件の 2/3 で学習、1/3 で検証し、テストには論文の記載で 30,000 件を使う。満足が 44%）：テスト精度はどちらも約 89%。WOCF の 3 本の木は年齢と機内の Wi-Fi・サービス、旅行の目的と搭乗口、オンライン搭乗の評価という別々の観点を受け持つ。OCT では Wi-Fi の変数が別の深さの枝で別のしきい値に何度も現れ、読み取りにくい。</li>
+    </ul>
+    <p>論文はこれらの事例から、WOCF の解は解釈しやすいだけでなく、1本の木の経路をたどるより票の組み合わせ方に融通が利くと結論している。木ごとに異なる変数と特徴空間の異なる部分を受け持つ性質は、著者らにとっても最初は意外だったと述べている（論文 1.2 節）。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">最適決定木の中での位置づけ</div>
+    <h2>最適分類木の定式化を複数の木の森へ広げた最初期の研究で、大きなデータを速く解くことを今後の課題に挙げた</h2>
+    <p>本論文は <a href="../oct/">OCT</a> の木の制約を木ごとに置き、木の重みと多数決の変数を加えて、分類のための最適な森を混合整数最適化で求める。同じ著者らの <a href="../octsvm/">OCTSVM</a> や <a href="../moctsvm/">MOCTSVM</a> は、OCT の枠組みを広げた研究として 3.1 節で挙げられている。1 節では最適分類木を求める方法として、動的計画法の <a href="../murtree/">MurTree</a> や <a href="../gosdt/">GOSDT</a>、SAT・制約プログラミングの手法も挙げたうえで、分類のための木のアンサンブルを最適化で作る研究は見つからなかったとしている。</p>
+    <p>論文は結論で、この手法は大きなデータでよく働く既存の手法を置き換えるものではなく、中規模のデータで高い精度と説明しやすさの両方が要る問題のための道具だとしている。論文 5 節は、2値変数がデータの大きさとともに増える MILP を解く計算の重さを、WOCF の最大の欠点に挙げる。今後の課題は妥当不等式や変数を固定する戦略で計算を速くすること、分解法で大きなデータを短い時間で解くこと、二値やカテゴリの特徴量に特化した定式化を調べることである。</p>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <p class="src">このページの数値・数式は arXiv 版（2211.10502v3、2024 年 11 月 29 日。題名は「A Mathematical Programming Approach to Optimal Classification Forests」）による。INFORMS Journal on Computing の掲載版（題名「Weighted Optimal Classification Forests」）は、INFORMS のサイトが自動取得を受け付けなかったため照合していない。書誌と掲載版の題名は Crossref で確認した。Crossref に巻・号・ページがまだないので、BibTeX では省いた。著者の所属は arXiv 版の表記。arXiv 版のライセンスは CC BY-NC-ND 4.0 だが、このページでは論文の図を使わず、解説者が作った模式図と、論文の表の数値から作った図を使った。</p>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@article{blanco2026weighted,
+  title   = {Weighted Optimal Classification Forests},
+  author  = {Blanco, V{\'i}ctor and Jap{\'o}n, Alberto and Puerto, Justo and Zhang, Peter},
+  journal = {INFORMS Journal on Computing},
+  year    = {2026},
+  doi     = {10.1287/ijoc.2025.1475}
+}</pre>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+
+// ---------- interactive WOCF schematic (toy data made by the explainer, not from the paper) ----------
+(function () {
+  var NS = 'http://www.w3.org/2000/svg';
+  var svg = document.getElementById('lab-svg');
+  if (!svg) return;
+
+  // 18 toy points in [0,1]^2. The label of each point is the majority of the three toy trees,
+  // so every point is misclassified by at most one tree.
+  var PTS = [[0.10,0.15],[0.20,0.60],[0.15,0.85],[0.35,0.10],[0.40,0.40],[0.35,0.70],[0.60,0.15],[0.70,0.35],[0.65,0.65],
+             [0.85,0.80],[0.90,0.10],[0.80,0.55],[0.30,0.90],[0.55,0.30],[0.30,0.30],[0.10,0.40],[0.45,0.20],[0.75,0.90]];
+  var TREES = [
+    function (x) { return x[0] >= 0.5 ? 1 : 0; },                      // tree 1: x1 < 0.5 -> class 0
+    function (x) { return x[1] >= 0.5 ? 1 : 0; },                      // tree 2: x2 < 0.5 -> class 0
+    function (x) { return (x[0] >= 0.25 && x[1] >= 0.25) ? 1 : 0; }    // tree 3: depth 2
+  ];
+  function label(x) { return (TREES[0](x) + TREES[1](x) + TREES[2](x)) >= 2 ? 1 : 0; }
+  var W = [null, null, null, [1 / 3, 1 / 3, 1 / 3], [0.6, 0.2, 0.2]];
+  function predict(mode, x) {
+    if (mode < 3) return TREES[mode](x);
+    var w = W[mode], s = 0;
+    for (var r = 0; r < 3; r++) s += w[r] * TREES[r](x);
+    return s > 0.5 ? 1 : 0;   // alpha = 1 iff the weighted vote for class 1 exceeds 1/2
+  }
+  var mode = 3;
+
+  function el(tag, attrs, parent) {
+    var e = document.createElementNS(NS, tag);
+    for (var k in attrs) e.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(e);
+    return e;
+  }
+  function txt(parent, x, y, str, attrs) {
+    var e = el('text', Object.assign({ x: x, y: y }, attrs || {}), parent);
+    e.textContent = str;
+    return e;
+  }
+  var X0 = 36, Y0 = 262, S = 228;
+  function px(v) { return X0 + v * S; }
+  function py(v) { return Y0 - v * S; }
+
+  function miniTree(g, x, y, title, cond1, cond2, active) {
+    var col = active ? '#16202E' : '#94A3B8';
+    txt(g, x, y, title, { 'font-size': 12.5, 'font-weight': 700, fill: active ? '#1D4ED8' : '#5B6676' });
+    txt(g, x + 54, y, cond1, { 'font-size': 12, fill: col });
+    if (cond2) txt(g, x + 54, y + 18, cond2, { 'font-size': 12, fill: col });
+  }
+
+  function render() {
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+    var forest = mode >= 3;
+    txt(svg, X0, 22, '特徴空間（塗った領域を ● と予測）', { 'font-size': 12.5, 'font-weight': 700, fill: '#16202E' });
+    el('rect', { x: X0, y: Y0 - S, width: S, height: S, fill: '#FFFFFF', stroke: '#D9DEE6' }, svg);
+    // prediction region on a 40x40 grid
+    var n = 40, c = S / n;
+    for (var i = 0; i < n; i++) for (var j = 0; j < n; j++) {
+      var x = [(i + 0.5) / n, (j + 0.5) / n];
+      if (predict(mode, x) === 1)
+        el('rect', { x: (X0 + i * c).toFixed(1), y: (Y0 - (j + 1) * c).toFixed(1), width: (c + 0.3).toFixed(1), height: (c + 0.3).toFixed(1),
+                     fill: forest ? '#E7EEFC' : '#EEF0F3' }, svg);
+    }
+    el('rect', { x: X0, y: Y0 - S, width: S, height: S, fill: 'none', stroke: '#D9DEE6' }, svg);
+    txt(svg, X0 + S / 2, Y0 + 22, 'x₁', { 'font-size': 12.5, fill: '#5B6676', 'text-anchor': 'middle' });
+    txt(svg, X0 - 14, Y0 - S / 2, 'x₂', { 'font-size': 12.5, fill: '#5B6676', 'text-anchor': 'middle' });
+
+    var errs = 0;
+    PTS.forEach(function (p) {
+      var y = label(p), yh = predict(mode, p);
+      var cx = px(p[0]), cy = py(p[1]);
+      if (y !== yh) {
+        errs++;
+        el('circle', { cx: cx, cy: cy, r: 11, fill: 'none', stroke: '#C2410C', 'stroke-width': 2.2, 'stroke-dasharray': '3 2' }, svg);
+      }
+      el('circle', { cx: cx, cy: cy, r: 5.5, fill: y ? '#16202E' : '#FFFFFF', stroke: '#16202E', 'stroke-width': 1.8 }, svg);
+      if (forest) {
+        // which tree (if any) gets this point wrong
+        for (var r = 0; r < 3; r++) if (TREES[r](p) !== y)
+          txt(svg, cx + 8, cy - 7, String(r + 1), { 'font-size': 11, 'font-weight': 700, fill: '#C2410C' });
+      }
+    });
+
+    // right panel: the three trees
+    var gx = 290;
+    txt(svg, gx, 22, '3 本の木（● クラス 1、○ クラス 0）', { 'font-size': 12.5, 'font-weight': 700, fill: '#16202E' });
+    var rows = [
+      ['木 1', 'x₁ < 0.5 なら ○、それ以外は ●', ''],
+      ['木 2', 'x₂ < 0.5 なら ○、それ以外は ●', ''],
+      ['木 3', 'x₁ < 0.25 なら ○、それ以外は', 'x₂ < 0.25 なら ○、それ以外は ●']
+    ];
+    rows.forEach(function (rw, r) {
+      var y0 = 56 + r * 62;
+      var active = forest || mode === r;
+      el('rect', { x: gx, y: y0 - 18, width: 300, height: 50, rx: 8, fill: active ? '#F8FAFF' : '#FAFBFD', stroke: active ? '#1D4ED8' : '#D9DEE6', 'stroke-width': active ? 1.6 : 1 }, svg);
+      miniTree(svg, gx + 10, y0 + 2, rw[0], rw[1], rw[2], active);
+      if (forest) txt(svg, gx + 10, y0 + 22, 'w' + ['₁', '₂', '₃'][r] + ' = ' + (mode === 3 ? '1/3' : ['0.6', '0.2', '0.2'][r]), { 'font-size': 11, fill: '#5B6676' });
+    });
+    txt(svg, gx, 250, forest ? '数字はその点を誤る木の番号' : '破線の円は、この木が誤る点', { 'font-size': 11.5, fill: '#5B6676' });
+    txt(svg, gx, 270, '点と木は解説者が作った例で、論文のデータではない', { 'font-size': 11.5, fill: '#5B6676' });
+
+    document.getElementById('out-err').textContent = errs + ' / ' + PTS.length;
+    document.getElementById('out-err-sub').textContent = forest
+      ? (errs === 0 ? '各点で誤る木は高々 1 本なので、多数決では誤りが残らない' : '木 1 の重みが 0.6 で過半数を占め、森の予測は木 1 と同じになる')
+      : '1 本の木だけでは誤りが残る';
+    document.getElementById('out-w').textContent = mode === 3 ? '(1/3, 1/3, 1/3)' : mode === 4 ? '(0.6, 0.2, 0.2)' : '—';
+    document.getElementById('out-w-sub').textContent = forest ? '● への票の重みの合計が 1/2 を超えれば ● と予測' : '1 本の木だけの予測';
+    var notes = [
+      '木 1 は x₁ だけで分ける。右下と左上の 4 点を誤る。',
+      '木 2 は x₂ だけで分ける。誤る 4 点は木 1 と重ならない。',
+      '木 3 は深さ 2 で、x₁ と x₂ がどちらも小さくない点を ● とする。誤るのは左下寄りの 2 点。',
+      '等しい重みでは 2 本以上が ● と言えば ● になる。どの点も誤る木は 1 本だけなので、訓練データの誤りは 0 になる。',
+      '木 1 の重み 0.6 は単独で 1/2 を超えるので、木 2 と木 3 が反対しても木 1 の予測が通る。WOCF ではこの重みも最適化の変数になる。'
+    ];
+    document.getElementById('lab-note').textContent = notes[mode];
+  }
+
+  document.querySelectorAll('#lab-modes .pbtn').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      mode = +btn.getAttribute('data-mode');
+      document.querySelectorAll('#lab-modes .pbtn').forEach(function (b) { b.classList.toggle('on', b === btn); });
+      render();
+    });
+  });
+  render();
+})();
+</script>
+</body>
+</html>

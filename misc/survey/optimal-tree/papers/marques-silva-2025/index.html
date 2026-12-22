@@ -1,0 +1,536 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>決定木の予測等価を効率よく正しく判定する（論文解説）</title>
+<meta name="description" content="Efficient &amp; Correct Predictive Equivalence for Decision Trees（J. Marques-Silva, A. Ignatiev, arXiv:2509.17774）の非公式の解説。ラショモン集合の予測等価な決定木を Quine-McCluskey 法の最小 DNF で見分ける方法が指数時間になりうること、集合被覆の実行が決定的でないと誤判定しうることを示し、経路の組の整合性検査による多項式時間の判定法をまとめる。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE — Japanese-only unofficial explainer (optimal decision tree survey)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Section: kicker label -> one-sentence claim (h2) -> short prose -> one figure.
+   Colour : two semantic accents only, used consistently in text, maths, figures and the teaser.
+            --a  (orange) = McTavish et al.'s approach: Quine-McCluskey (QM) method, Blake canonical
+                            form (all prime implicants), minimum-size DNF, and its costs / risks
+                            (exponential size and time, non-canonical result)
+            --b  (blue)   = the paper's polynomial-time algorithms: path consistency checks
+                            (ConsistentPath, IsWAXp, FindAXp, PredictivelyEquivalent)
+   Lang   : Japanese only (unofficial explainer of someone else's paper). data-lang="ja" is fixed;
+            it stays only because ../../../assets/teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(1.9rem, 4.4vw, 3rem); font-weight: 650; line-height: 1.12; letter-spacing: -0.022em; max-width: 26ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.2rem; line-height: 1.65; max-width: 40rem; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-ja); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.25rem/1.25 var(--font-ja); }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-ja); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 24em; }
+h2, .lead, .subtitle, .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.55rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+
+/* ---------- self-drawn inline SVG ---------- */
+svg.fig { display: block; width: 100%; max-width: 58rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+
+/* ---------- tables ---------- */
+.tblwrap { max-width: var(--wide); overflow-x: auto; }
+table.tbl { border-collapse: collapse; font-size: 0.9rem; width: 100%; max-width: var(--wide); }
+table.tbl th, table.tbl td { padding: 0.48rem 0.65rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; white-space: nowrap; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl.col2left th:nth-child(2), table.tbl.col2left td:nth-child(2) { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl td.A, table.tbl th.A { color: var(--a); font-weight: 600; }
+table.tbl td.B, table.tbl th.B { color: var(--b); font-weight: 600; }
+table.tbl tr.hl td { background: #F8FAFF; }
+table.tbl tr.subhead td { background: var(--panel); color: var(--muted); font-weight: 600; text-align: left; font-size: 0.84rem; padding-top: 0.4rem; padding-bottom: 0.4rem; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; font-family: var(--font-ja); }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* KaTeX's hidden MathML is absolutely positioned; keep it inside the scrolling boxes so phones get no sideways scroll */
+.eq, .tblwrap { position: relative; }
+
+/* ---------- interactive: Algorithm 5 on the running example ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1rem 1.2rem 1.1rem; display: flex; flex-direction: column; gap: 0.8rem; }
+.lab .ctl { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+.lab .ctl .lbl { font-size: 0.9rem; color: var(--muted); margin-right: 0.3rem; }
+.lab .tb[aria-pressed="true"] { border-color: var(--b); background: var(--b-soft); color: var(--b); }
+table.pe { border-collapse: collapse; font-size: 0.88rem; width: 100%; }
+table.pe th, table.pe td { border: 1px solid var(--hair); padding: 0.45rem 0.55rem; text-align: center; vertical-align: middle; line-height: 1.45; }
+table.pe thead th { background: var(--panel); font-weight: 600; }
+table.pe th.row { text-align: left; background: var(--panel); font-weight: 600; white-space: nowrap; }
+table.pe td.same { color: var(--muted); }
+table.pe td.disj { color: var(--b); }
+table.pe td.hit { color: var(--ink); font-weight: 700; background: #FFF4E5; }
+.lab .verdict { font-weight: 600; }
+.lab .verdict .B { font-weight: 700; }
+@media (max-width: 760px) { table.pe { font-size: 0.8rem; } table.pe th, table.pe td { padding: 0.35rem 0.3rem; } }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← 最適決定木 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">arXiv:2509.17774 · 2025</div>
+  <h1>Efficient &amp; Correct Predictive Equivalence for Decision Trees</h1>
+  <p class="subtitle">決定木の予測等価を効率よく正しく判定する</p>
+
+  <ul class="authors">
+    <li><b>Joao Marques-Silva</b><span>ICREA &amp; University of Lleida</span></li>
+    <li><b>Alexey Ignatiev</b><span>Monash University</span></li>
+  </ul>
+
+  <p class="lead">決定木のラショモン集合には、形が違ってもすべての入力に同じ予測を返す木（予測等価な木）が多く含まれ、特徴量の重要度などの評価を歪める。McTavish ら（ICML 2025）は<span class="A">クワイン・マクラスキー（QM）法で木を最小サイズの DNF に直して比べた</span>が、本論文はこの方法が決定木でも指数時間・指数メモリになりうること、集合被覆の実行が決定的でなければ等価な木を等価でないと判定しうることを示す。そのうえで <span class="B">2 本の木から予測の異なる経路の組を取り出し、同時に満たせる組があるかを調べるだけで、木の大きさの多項式時間で予測等価を判定できる</span>ことを示した。欠測のある入力での予測と説明の計算も同じ考え方で多項式時間になる。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://arxiv.org/abs/2509.17774">arXiv</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。形の違う決定木が同じ分類関数を表す予測等価の例、QM 法で素項をすべて列挙すると最悪ケースの木で素項の数と計算時間が指数的に増えること、予測の異なる経路の組の整合性を調べる提案法、最悪ケースの木での計算時間の比較、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">45 ノードの木で QM 法が 15 万秒超</span><span class="d">Theorem 1 の構成で \(r = 7\)（45 ノード、15 特徴量）の木に対し、McTavish らが使う SymPy の QM 法は 150,000 秒たっても終わらず打ち切られた（論文の Table 1）。</span></li>
+    <li><span class="k">1,203 ノードの木の等価判定が 3.7 秒</span><span class="d">\(r = 200\)（401 特徴量、素項は \(2^{200}\) 個以上）の木で、葉 1 つの予測を変えた同じ大きさの木との予測等価の判定に 3.7 秒、部分割当てが予測の十分条件かどうかの判定に 0.005 秒かかった（論文の Table 2、Python での実装）。</span></li>
+    <li><span class="k">判定は木の大きさの多項式時間</span><span class="d">経路の組を調べる Algorithm 5 の計算量は \(O(|T_1| \times |T_2| \times \min(|T_1|, |T_2|))\) で、\(\Sigma_2^{\mathrm{p}}\) 困難な論理式の最小化を経由しなくてよい。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>ラショモン集合には全入力で同じ予測を返す決定木が多く、McTavish らはそれを最小サイズの DNF に直して見分けた</h2>
+    <p>決定木のラショモン集合は最適な木から一定の範囲内にある木の集まりである（<a href="../treefarms/">Xin ら 2022</a>）。McTavish ら（ICML 2025）はラショモン集合の中に同じ分類関数を表す<b>予測等価</b>な木がかなりの割合で含まれることを観察し、それらを除いて異なる分類関数だけを残すと特徴量の重要度などの推定が良くなると論じた。2 本の決定木 \(T, T'\) が予測等価であるとは、特徴空間 \(\mathbb{F}\) のすべての点で予測が一致することをいう。</p>
+    <div class="eq">\[ \mathrm{PredEquiv}(T, T') \iff \forall x \in \mathbb{F}.\ \kappa_T(x) = \kappa_{T'}(x) \]</div>
+    <p>McTavish らはこの判定に、1950 年代の論理式の最小化法である<span class="A">クワイン・マクラスキー（QM）法</span>を使った。木の各クラス \(c\) について、まず木の経路から得た項どうしにコンセンサスと吸収を繰り返してすべての素項（ブレイクの標準形 \(\mathrm{BCF}_c(T)\)）を求め、次に最小の集合被覆で最小サイズの DNF \(T_{\mathrm{DNF},c}\) を選ぶ。2 本の木の最小 DNF を比べて予測等価を判定し、同じ表現を欠測値のもとでの予測（完全性）と予測の説明（簡潔性）にも使う。実装は Python の SymPy にある QM 法である。</p>
+    <p>図1 の \(T_1\) と \(T_2\) は根で分ける特徴量が違うが、どちらもクラス 1 を \(x_1 \lor x_2\) のときに返すので予測等価である。\(T_1\) のクラス 1 の項 \(x_1\) と \(\lnot x_1 \land x_2\) のコンセンサスから \(x_2\) が得られ、吸収のあと \(\mathrm{BCF}_1(T_1) = \{x_1, x_2\}\)、\(\mathrm{BCF}_0(T_1) = \{\lnot x_1 \land \lnot x_2\}\) になる。\(T_3\) は \(x_1 = 1, x_2 = 0\) などで \(T_1\) と予測が違う。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 880 290" role="img" aria-label="二値の特徴量x1とx2を使う3本の決定木。T1は根でx1を分け、T2とT3は根でx2を分ける。T1とT2はどちらもx1またはx2のときにクラス1を返す予測等価な木で、T3はx2またはx1でないときにクラス1を返すのでT1と等価でない。">
+        <g font-size="13" fill="#16202E">
+          <!-- T1 -->
+          <text x="155" y="28" font-size="14" font-weight="700" text-anchor="middle">T₁（基準の木）</text>
+          <line x1="170" y1="70" x2="100" y2="140" stroke="#5B6676" stroke-width="1.6"/>
+          <line x1="170" y1="70" x2="240" y2="140" stroke="#5B6676" stroke-width="1.6"/>
+          <line x1="100" y1="140" x2="60" y2="215" stroke="#5B6676" stroke-width="1.6"/>
+          <line x1="100" y1="140" x2="140" y2="215" stroke="#5B6676" stroke-width="1.6"/>
+          <text x="124" y="102" text-anchor="end" fill="#5B6676">= 0</text><text x="216" y="102" fill="#5B6676">= 1</text>
+          <text x="72" y="182" text-anchor="end" fill="#5B6676">= 0</text><text x="128" y="182" fill="#5B6676">= 1</text>
+          <circle cx="170" cy="70" r="21" fill="#FFFFFF" stroke="#16202E" stroke-width="1.6"/><text x="170" y="75" text-anchor="middle" font-style="italic">x₁</text>
+          <circle cx="100" cy="140" r="21" fill="#FFFFFF" stroke="#16202E" stroke-width="1.6"/><text x="100" y="145" text-anchor="middle" font-style="italic">x₂</text>
+          <rect x="222" y="125" width="36" height="30" rx="5" fill="#F2F4F7" stroke="#16202E"/><text x="240" y="145" text-anchor="middle" font-weight="700">1</text>
+          <rect x="42" y="200" width="36" height="30" rx="5" fill="#F2F4F7" stroke="#16202E"/><text x="60" y="220" text-anchor="middle" font-weight="700">0</text>
+          <rect x="122" y="200" width="36" height="30" rx="5" fill="#F2F4F7" stroke="#16202E"/><text x="140" y="220" text-anchor="middle" font-weight="700">1</text>
+          <text x="155" y="268" text-anchor="middle">クラス 1 ⇔ x₁ ∨ x₂</text>
+          <!-- T2 -->
+          <text x="445" y="28" font-size="14" font-weight="700" text-anchor="middle">T₂（T₁ と予測等価）</text>
+          <line x1="460" y1="70" x2="390" y2="140" stroke="#5B6676" stroke-width="1.6"/>
+          <line x1="460" y1="70" x2="530" y2="140" stroke="#5B6676" stroke-width="1.6"/>
+          <line x1="390" y1="140" x2="350" y2="215" stroke="#5B6676" stroke-width="1.6"/>
+          <line x1="390" y1="140" x2="430" y2="215" stroke="#5B6676" stroke-width="1.6"/>
+          <text x="414" y="102" text-anchor="end" fill="#5B6676">= 0</text><text x="506" y="102" fill="#5B6676">= 1</text>
+          <text x="362" y="182" text-anchor="end" fill="#5B6676">= 0</text><text x="418" y="182" fill="#5B6676">= 1</text>
+          <circle cx="460" cy="70" r="21" fill="#FFFFFF" stroke="#16202E" stroke-width="1.6"/><text x="460" y="75" text-anchor="middle" font-style="italic">x₂</text>
+          <circle cx="390" cy="140" r="21" fill="#FFFFFF" stroke="#16202E" stroke-width="1.6"/><text x="390" y="145" text-anchor="middle" font-style="italic">x₁</text>
+          <rect x="512" y="125" width="36" height="30" rx="5" fill="#F2F4F7" stroke="#16202E"/><text x="530" y="145" text-anchor="middle" font-weight="700">1</text>
+          <rect x="332" y="200" width="36" height="30" rx="5" fill="#F2F4F7" stroke="#16202E"/><text x="350" y="220" text-anchor="middle" font-weight="700">0</text>
+          <rect x="412" y="200" width="36" height="30" rx="5" fill="#F2F4F7" stroke="#16202E"/><text x="430" y="220" text-anchor="middle" font-weight="700">1</text>
+          <text x="445" y="268" text-anchor="middle">クラス 1 ⇔ x₁ ∨ x₂</text>
+          <!-- T3 -->
+          <text x="735" y="28" font-size="14" font-weight="700" text-anchor="middle">T₃（T₁ と等価でない）</text>
+          <line x1="750" y1="70" x2="680" y2="140" stroke="#5B6676" stroke-width="1.6"/>
+          <line x1="750" y1="70" x2="820" y2="140" stroke="#5B6676" stroke-width="1.6"/>
+          <line x1="680" y1="140" x2="640" y2="215" stroke="#5B6676" stroke-width="1.6"/>
+          <line x1="680" y1="140" x2="720" y2="215" stroke="#5B6676" stroke-width="1.6"/>
+          <text x="704" y="102" text-anchor="end" fill="#5B6676">= 0</text><text x="796" y="102" fill="#5B6676">= 1</text>
+          <text x="652" y="182" text-anchor="end" fill="#5B6676">= 0</text><text x="708" y="182" fill="#5B6676">= 1</text>
+          <circle cx="750" cy="70" r="21" fill="#FFFFFF" stroke="#16202E" stroke-width="1.6"/><text x="750" y="75" text-anchor="middle" font-style="italic">x₂</text>
+          <circle cx="680" cy="140" r="21" fill="#FFFFFF" stroke="#16202E" stroke-width="1.6"/><text x="680" y="145" text-anchor="middle" font-style="italic">x₁</text>
+          <rect x="802" y="125" width="36" height="30" rx="5" fill="#F2F4F7" stroke="#16202E"/><text x="820" y="145" text-anchor="middle" font-weight="700">1</text>
+          <rect x="622" y="200" width="36" height="30" rx="5" fill="#F2F4F7" stroke="#16202E"/><text x="640" y="220" text-anchor="middle" font-weight="700">1</text>
+          <rect x="702" y="200" width="36" height="30" rx="5" fill="#F2F4F7" stroke="#16202E"/><text x="720" y="220" text-anchor="middle" font-weight="700">0</text>
+          <text x="735" y="268" text-anchor="middle">クラス 1 ⇔ x₂ ∨ ¬x₁</text>
+        </g>
+      </svg>
+      <figcaption>図1　論文の例題の 3 本の決定木（論文の Figure 1 の木を解説者が描き直したもの）。丸は分ける特徴量、四角は予測するクラス。\(T_1\) と \(T_2\) は形が違うが予測等価で、\(T_3\) は等価でない。</figcaption>
+    </figure>
+  </section>
+
+  <section id="exponential">
+    <div class="kicker">問題 1：計算量</div>
+    <h2>決定木でも素項は木の大きさの指数個になりうるので、QM 法は指数時間と指数メモリを要する</h2>
+    <p>QM 法の前半はすべての素項を列挙し、後半は NP 困難な集合被覆を、最悪で入力の指数サイズになる中間表現の上で解く。論理式の最小化そのものも \(\Sigma_2^{\mathrm{p}}\) 困難で（Umans 1998）、2 段の量化をもつ QBF と同じ難しさにあたる。一般の論理式で素項が指数個になりうることは知られていたが、本論文は<span class="A">決定木から作った論理式でも \(\mathrm{BCF}_c(T)\) が木の大きさの指数になりうる</span>ことを示した（論文の Theorem 1）。</p>
+    <p>構成は図2 のとおりである。特徴量の組 \((x_{2k-1}, x_{2k})\) ごとに、両方 1 なら次の組へ進み、片方だけ 1 ならクラス 1、両方 0 ならクラス 0 を返す部品（ガジェット）を作り、\(r\) 個つないだ最後に \(x_{2r+1}\) で分ける。木は特徴量 \(2r + 1\) 個、ノード \(6r + 3\) 個で、大きさは \(r\) の多項式である。入力 \((1, \dots, 1)\) の予測はクラス 1 で、予測を変えないには \(x_{2r+1}\) を固定し、各組から片方を 1 に固定すればよい。この選び方はどれも極小なので、アブダクティブ説明（AXp）が \(2^r\) 個あり、どれもクラス 1 の素項である。したがって \(|\mathrm{BCF}_1(T)| \ge 2^r\) になる。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 880 330" role="img" aria-label="Theorem 1 の構成の模式図。左はガジェットkで、x_{2k-1}とx_{2k}が両方1なら次の組へ進み、片方だけ1ならクラス1、両方0ならクラス0の葉へ進む。右はr個のガジェットを直列につなぎ最後にx_{2r+1}で分ける木で、入力がすべて1のときのAXpが2のr乗個あることを示す。">
+        <text x="20" y="26" font-size="14.5" font-weight="650" fill="#16202E">素項が指数個になる決定木の構成（論文の Theorem 1 にもとづく模式図）</text>
+        <!-- left panel: gadget k -->
+        <rect x="20" y="44" width="440" height="272" rx="12" fill="#F2F4F7" stroke="#CBD2DC" stroke-width="1.5"/>
+        <text x="40" y="70" font-size="13.5" font-weight="700" fill="#16202E">ガジェット k（k = 1, …, r）</text>
+        <g font-size="13" fill="#16202E">
+          <line x1="114" y1="130" x2="226" y2="130" stroke="#5B6676" stroke-width="1.6"/>
+          <text x="170" y="122" text-anchor="middle" fill="#5B6676">= 1</text>
+          <line x1="274" y1="130" x2="326" y2="130" stroke="#5B6676" stroke-width="1.6"/>
+          <polygon points="322,125 332,130 322,135" fill="#5B6676"/>
+          <text x="300" y="122" text-anchor="middle" fill="#5B6676">= 1</text>
+          <rect x="334" y="112" width="110" height="36" rx="8" fill="#FFFFFF" stroke="#16202E"/>
+          <text x="389" y="135" text-anchor="middle">次の組へ</text>
+          <line x1="250" y1="154" x2="250" y2="200" stroke="#5B6676" stroke-width="1.6"/>
+          <text x="258" y="182" fill="#5B6676">= 0</text>
+          <rect x="232" y="200" width="36" height="30" rx="5" fill="#FFFFFF" stroke="#16202E"/><text x="250" y="220" text-anchor="middle" font-weight="700">1</text>
+          <line x1="90" y1="154" x2="90" y2="198" stroke="#5B6676" stroke-width="1.6"/>
+          <text x="98" y="180" fill="#5B6676">= 0</text>
+          <line x1="112" y1="222" x2="150" y2="222" stroke="#5B6676" stroke-width="1.6"/>
+          <text x="131" y="214" text-anchor="middle" fill="#5B6676">= 1</text>
+          <rect x="150" y="207" width="36" height="30" rx="5" fill="#FFFFFF" stroke="#16202E"/><text x="168" y="227" text-anchor="middle" font-weight="700">1</text>
+          <line x1="90" y1="244" x2="90" y2="270" stroke="#5B6676" stroke-width="1.6"/>
+          <text x="98" y="262" fill="#5B6676">= 0</text>
+          <rect x="72" y="270" width="36" height="30" rx="5" fill="#FFFFFF" stroke="#16202E"/><text x="90" y="290" text-anchor="middle" font-weight="700">0</text>
+          <circle cx="90" cy="130" r="25" fill="#FFFFFF" stroke="#16202E" stroke-width="1.6"/>
+          <text x="90" y="135" text-anchor="middle" font-style="italic">x<tspan baseline-shift="sub" font-size="10">2k−1</tspan></text>
+          <circle cx="250" cy="130" r="25" fill="#FFFFFF" stroke="#16202E" stroke-width="1.6"/>
+          <text x="250" y="135" text-anchor="middle" font-style="italic">x<tspan baseline-shift="sub" font-size="10">2k</tspan></text>
+          <circle cx="90" cy="222" r="22" fill="#FFFFFF" stroke="#16202E" stroke-width="1.6"/>
+          <text x="90" y="227" text-anchor="middle" font-style="italic">x<tspan baseline-shift="sub" font-size="10">2k</tspan></text>
+          <text x="290" y="256" font-size="12">組が (1, 1) なら次の組へ</text>
+          <text x="290" y="278" font-size="12">片方だけ 1 ならクラス 1</text>
+          <text x="290" y="300" font-size="12">(0, 0) ならクラス 0</text>
+        </g>
+        <!-- right panel: chain -->
+        <rect x="476" y="44" width="384" height="272" rx="12" fill="#FFFFFF" stroke="#CBD2DC" stroke-width="1.5"/>
+        <text x="496" y="70" font-size="13.5" font-weight="700" fill="#16202E">r 個のガジェットを直列につなぐ</text>
+        <g font-size="13" fill="#16202E">
+          <rect x="496" y="95" width="52" height="34" rx="6" fill="#F2F4F7" stroke="#16202E"/><text x="522" y="117" text-anchor="middle">G₁</text>
+          <line x1="548" y1="112" x2="570" y2="112" stroke="#5B6676" stroke-width="1.6"/>
+          <rect x="570" y="95" width="52" height="34" rx="6" fill="#F2F4F7" stroke="#16202E"/><text x="596" y="117" text-anchor="middle">G₂</text>
+          <line x1="622" y1="112" x2="640" y2="112" stroke="#5B6676" stroke-width="1.6"/>
+          <text x="655" y="117" text-anchor="middle">⋯</text>
+          <line x1="670" y1="112" x2="688" y2="112" stroke="#5B6676" stroke-width="1.6"/>
+          <rect x="688" y="95" width="52" height="34" rx="6" fill="#F2F4F7" stroke="#16202E"/><text x="714" y="117" text-anchor="middle">G<tspan baseline-shift="sub" font-size="10">r</tspan></text>
+          <line x1="740" y1="112" x2="770" y2="112" stroke="#5B6676" stroke-width="1.6"/>
+          <line x1="796" y1="128" x2="778" y2="160" stroke="#5B6676" stroke-width="1.6"/>
+          <line x1="804" y1="128" x2="822" y2="160" stroke="#5B6676" stroke-width="1.6"/>
+          <circle cx="796" cy="112" r="24" fill="#FFFFFF" stroke="#16202E" stroke-width="1.6"/>
+          <text x="796" y="117" text-anchor="middle" font-style="italic">x<tspan baseline-shift="sub" font-size="10">2r+1</tspan></text>
+          <rect x="760" y="160" width="36" height="28" rx="5" fill="#FFFFFF" stroke="#16202E"/><text x="778" y="179" text-anchor="middle" font-weight="700">0</text>
+          <rect x="804" y="160" width="36" height="28" rx="5" fill="#FFFFFF" stroke="#16202E"/><text x="822" y="179" text-anchor="middle" font-weight="700">1</text>
+          <text x="762" y="152" font-size="11.5" text-anchor="end" fill="#5B6676">= 0</text>
+          <text x="836" y="152" font-size="11.5" fill="#5B6676">= 1</text>
+          <text x="496" y="222">特徴量 2r+1 個、ノード 6r+3 個</text>
+          <text x="496" y="248">入力 (1, …, 1) の予測はクラス 1</text>
+          <text x="496" y="274">AXp ＝ x<tspan baseline-shift="sub" font-size="10">2r+1</tspan> と各組の片方を固定したもの</text>
+          <text x="496" y="300" font-weight="700" fill="#C2410C">→ AXp は 2ʳ 個で、どれもクラス 1 の素項</text>
+        </g>
+      </svg>
+      <figcaption>図2　論文の Theorem 1 の木の構成。左の部品 \(G_k\) を \(r\) 個つなぎ、最後に \(x_{2r+1}\) で分ける。木の大きさは \(r\) に比例するが、クラス 1 の素項は \(2^r\) 個以上ある（解説者による模式図）。</figcaption>
+    </figure>
+  </section>
+
+  <section id="soundness">
+    <div class="kicker">問題 2：正しさ</div>
+    <h2>最小サイズの DNF は一意に決まらないため、集合被覆の実行が決定的でないと等価な木を等価でないと判定しうる</h2>
+    <p>ブレイクの標準形（すべての素項の集まり）は、同じ論理関数に対して一意に決まる標準形である。一方で<span class="A">最小サイズの DNF は標準形ではなく、同じ関数に複数ありうる</span>。等価でない 2 本の木に対しては、QM 法の実装がどうであっても正しく「等価でない」と答える。しかし等価な 2 本の木に対して、実装が実行のたびに違う最小 DNF を返しうるなら、表現が食い違って「等価でない」と誤って判定しうる。</p>
+    <p>論文の例 3 は、4 変数の関数で最小 DNF が 2 つある例である。下の \(I_1\) と \(I_2\) はどちらも 3 リテラルの項 4 つで 8 つの最小項をすべて覆い、どちらも最小である（表1）。</p>
+    <div class="eq">\[ I_1 = \bar{x}_4\bar{x}_3\bar{x}_2 \lor \bar{x}_4 x_3 x_1 \lor x_4 x_3 x_2 \lor x_4 \bar{x}_3 \bar{x}_1, \qquad I_2 = \bar{x}_3\bar{x}_2\bar{x}_1 \lor \bar{x}_4\bar{x}_2 x_1 \lor x_3 x_2 x_1 \lor x_4 x_2 \bar{x}_1 \]</div>
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead><tr><th>最小項 \(x_4x_3x_2x_1\)</th><th>0000</th><th>0001</th><th>0101</th><th>0111</th><th>1000</th><th>1010</th><th>1110</th><th>1111</th></tr></thead>
+        <tbody>
+          <tr><td>\(I_1\) で覆う項</td><td>\(\bar{x}_4\bar{x}_3\bar{x}_2\)</td><td>\(\bar{x}_4\bar{x}_3\bar{x}_2\)</td><td>\(\bar{x}_4x_3x_1\)</td><td>\(\bar{x}_4x_3x_1\)</td><td>\(x_4\bar{x}_3\bar{x}_1\)</td><td>\(x_4\bar{x}_3\bar{x}_1\)</td><td>\(x_4x_3x_2\)</td><td>\(x_4x_3x_2\)</td></tr>
+          <tr><td>\(I_2\) で覆う項</td><td>\(\bar{x}_3\bar{x}_2\bar{x}_1\)</td><td>\(\bar{x}_4\bar{x}_2x_1\)</td><td>\(\bar{x}_4\bar{x}_2x_1\)</td><td>\(x_3x_2x_1\)</td><td>\(\bar{x}_3\bar{x}_2\bar{x}_1\)</td><td>\(x_4x_2\bar{x}_1\)</td><td>\(x_4x_2\bar{x}_1\)</td><td>\(x_3x_2x_1\)</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表1　論文の例 3 の関数で、8 つの最小項それぞれを \(I_1\) と \(I_2\) のどの項が覆うか（解説者が論文のカルノー図と \(I_1, I_2\) から確かめたもの）。例 3 の本文は最小項の番号を \(\{0, 2, 7, 8, 10, 14, 15\}\) と書いているが、カルノー図の元の LaTeX と \(I_1, I_2\) が覆う最小項は \(\{0, 1, 5, 7, 8, 10, 14, 15\}\) である。</p>
+    <p>McTavish らはこの問題を避けるために、(i) 素項（と最小項の表）を整列しておくこと、(ii) 集合被覆の段階を決定的に実行することの 2 つを条件に置き、その条件のもとで予測等価を正しく判定できることを証明している。本論文はこの 2 つの条件が守られないと誤判定しうること、守られれば正しく判定できることを Proposition 2 にまとめた。そのうえで 2 点を指摘する。1 つは、ブレイクの標準形は一意なので、整列した素項の一覧を比べるだけで予測等価は判定でき、集合被覆の段階は判定には要らないこと（解釈のしやすさのためには意味がある）。もう 1 つは、多くのプログラミング言語は逐次のプログラムでも決定的な実行を保証しておらず、SymPy の実行が決定的であることを形式的に示した分析は著者らの知る限りないことである。McTavish らは、実行が決定的であることを確かめるために SymPy のコードを読み、結果を試したと報告している。</p>
+  </section>
+
+  <section id="completeness">
+    <div class="kicker">提案 1：欠測と説明</div>
+    <h2>欠測のある入力での予測と説明は、ほかのクラスの経路と両立するかを調べるだけで多項式時間で求まる</h2>
+    <p>本論文は欠測のある入力を値の分かっている特徴量だけの<b>部分割当て</b> \(A\) として扱う。基本の部品は、部分割当て \(A\) が木の経路 \(P\) と両立するか（同時に満たす点があるか）を判定する <span class="B">Algorithm 1（ConsistentPath）</span>で、特徴量ごとに \(A\) と経路のリテラルの論理積をとり、どの特徴量でも空でないかを確かめる。整合性の判定が定数時間なら、計算量は \(O(|\mathcal{F}| + |P|)\) である。</p>
+    <p>部分割当て \(A\) がクラス \(c\) の弱いアブダクティブ説明（WAXp）であるとは、\(A\) を満たすすべての点で予測が \(c\) になることをいう。</p>
+    <div class="eq">\[ \forall (x \in \mathbb{F}).\ \Bigl( \textstyle\bigwedge_{(x_i, R_i, \mathrm{op}_i) \in A} x_i\ \mathrm{op}_i\ R_i \Bigr) \rightarrow \bigl(\kappa(x) = c\bigr) \]</div>
+    <p>WAXp はクラス \(c\) を予測するかどうかを表す述語の含意項なので、予測等価な木どうしでは WAXp の集合が一致する（論文の Theorem 3）。欠測のある入力の予測が値の入れ方によらず \(c\) に決まること（完全性）は、\(A\) がクラス \(c\) の WAXp であることと同じである（Theorem 4）。<span class="B">Algorithm 3（IsWAXp）</span>は、予測が \(c\) 以外の経路を順に見て、\(A\) と両立する経路が 1 本でもあれば WAXp でないと答える。説明の簡潔性には、WAXp から特徴量を 1 つずつ外し、外しても WAXp のままなら外したままにする <span class="B">Algorithm 4（FindAXp）</span>で極小の説明（AXp）を求める。どれも木の大きさの多項式時間で動き、QM 法による最小 DNF を作らなくてよい。たとえば図1 の木で \(\{(x_1, 0), (x_2, 1)\}\) から始めると、\(T_1\) と \(T_2\) のどちらを使っても AXp \(\{(x_2, 1)\}\) が得られる。</p>
+  </section>
+
+  <section id="equivalence">
+    <div class="kicker">提案 2：予測等価の判定</div>
+    <h2>予測等価は、予測の異なる経路の組がどれも両立しないことを確かめれば多項式時間で判定できる</h2>
+    <p>2 本の木の予測が違う点が 1 つでもあれば、木は予測等価でない（論文の Theorem 5）。これだけでも判定問題は coNP に入り、QM 法は要らないことが分かる。本論文はさらに判定が P に入ることを示した。<span class="B">Algorithm 5（PredictivelyEquivalent）</span>は、\(T_1\) の各経路 \(P_1\) のリテラルを部分割当て \(A_1\) とし、予測の違う \(T_2\) の各経路 \(P_2\) と両立するかを Algorithm 1 で調べる。両立する組が見つかればその共通部分の点で予測が食い違うので等価でなく、どの組も両立しなければ等価である。</p>
+    <div class="eq">\[ \mathrm{PredEquiv}(T_1, T_2) \iff \forall P_1 \in \mathrm{Paths}(T_1),\ \forall P_2 \in \mathrm{Paths}(T_2):\ c(P_1) \ne c(P_2) \Rightarrow \mathrm{dom}(\mathrm{Literals}(P_1)) \cap \mathrm{dom}(\mathrm{Literals}(P_2)) = \emptyset \]</div>
+    <p>計算時間は 2 本の木の大きさの積の多項式で、外側のループを大きい方の木で回せば \(O(|T_1| \times |T_2| \times \min(|T_1|, |T_2|))\) に収まる。2 つのループはどちらも並列にでき、プロセッサが十分にあれば \(O(\max(|T_1|, |T_2|))\) まで縮む。2 クラス・二分岐の木に限った別の多項式時間の方法は、Zantema の 1998 年の未出版の技術報告にもある。</p>
+    <figure>
+      <div class="lab" id="pelab">
+        <div class="ctl">
+          <span class="lbl">\(T_1\) と比べる木：</span>
+          <button type="button" class="tb" data-tree="T2" aria-pressed="true">\(T_2\)</button>
+          <button type="button" class="tb" data-tree="T3" aria-pressed="false">\(T_3\)</button>
+        </div>
+        <div class="tblwrap"><table class="pe" id="petable"></table></div>
+        <p class="verdict" id="peverdict"></p>
+      </div>
+      <figcaption>図3　図1 の木に Algorithm 5 を当てたときの経路の組の検査。行が \(T_1\) の経路、列が比べる木の経路で、予測が同じ組は調べない。予測が違う組のうち両立する組（色つきのます）が 1 つでもあれば等価でない。表はページ内のスクリプトが図1 の経路から計算している。論文の Figure 6(b) は \(T_1\) と \(T_3\) で両立する組を \((P_1, P_1)\) と \((P_2, P_2)\) としているが、図1 の木から計算すると両立するのは \((P_1, P_1)\) と \((P_3, P_2)\) である（解説者の確認。等価でないという結論は変わらない）。</figcaption>
+    </figure>
+  </section>
+
+  <section id="experiments">
+    <div class="kicker">実験</div>
+    <h2>最悪ケースの木で SymPy の QM 法は 45 ノードでも 15 万秒で終わらず、提案法は 1,203 ノードの木を 3.7 秒で判定した</h2>
+    <p>実験は Theorem 1 の構成の木だけを使う。McTavish らの実装と同じ SymPy の QM 法と、QM 法の前半（素項の列挙）をまねた著者らの Python の試作を、\(r = 3\) から \(9\) の木で走らせた。実行環境は M3 Pro の MacBook である。表2 のとおり、クラス 1 の素項の数 \(|\mathrm{BCF}_1(T)|\) は \(r\) とともに指数的に、クラス 0 の素項の数は線形に増えた。<span class="A">SymPy の QM 法は \(r = 7\)（45 ノード）で 150,000 秒を超えても終わらず打ち切られ</span>、素項の列挙だけでも \(r = 9\)（57 ノード）で 64,458.55 秒かかった。</p>
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead><tr><th>\(r\)</th><th>ノード数</th><th>特徴量の数</th><th class="A">SymPy の QM 法（秒）</th><th>\(|\mathrm{BCF}_0(T)|\)</th><th class="A">\(|\mathrm{BCF}_1(T)|\)</th><th class="A">素項の列挙（秒）</th></tr></thead>
+        <tbody>
+          <tr><td>3</td><td>21</td><td>7</td><td>0.13</td><td>4</td><td>22</td><td>0.01</td></tr>
+          <tr><td>4</td><td>27</td><td>9</td><td>0.57</td><td>5</td><td>46</td><td>0.07</td></tr>
+          <tr><td>5</td><td>33</td><td>11</td><td>39.60</td><td>6</td><td>94</td><td>0.84</td></tr>
+          <tr><td>6</td><td>39</td><td>13</td><td>2,789.45</td><td>7</td><td>190</td><td>11.28</td></tr>
+          <tr><td>7</td><td>45</td><td>15</td><td class="A">&gt; 150,000</td><td>8</td><td>382</td><td>161.25</td></tr>
+          <tr><td>8</td><td>51</td><td>17</td><td>—</td><td>9</td><td>766</td><td>2,264.62</td></tr>
+          <tr><td>9</td><td>57</td><td>19</td><td>—</td><td>10</td><td>1,534</td><td class="A">64,458.55</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表2　Theorem 1 の木での QM 法の計算時間と素項の数（論文の Table 1 より。ノード数 \(6r + 3\) と特徴量の数 \(2r + 1\) は表の説明文の式から計算した。SymPy の QM 法は \(r = 7\) で 150,000 秒の時点で止め、\(r = 8, 9\) は論文の表でも空欄）。</p>
+    <p>提案法は \(r = 200, 500, 1000\) のずっと大きな木で測った（表3）。\(r = 200\) の木は 1,203 ノードで、表2 の最大の木の約 20 倍の大きさである。最も長い経路と両立する部分割当てから AXp を 1 つ求めるのに 1.71 秒、同じ部分割当てが WAXp かどうかの判定に 0.005 秒、葉 1 つの予測を変えた同じ大きさの木との予測等価の判定に 3.7 秒かかった。\(r = 1000\) では等価の判定に 469.0 秒かかり時間は目に見えて増えるが、著者らは Algorithm 5 の並列化や C/C++ での実装で大きく縮められるとしている。</p>
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead><tr><th>\(r\)</th><th>ノード数</th><th>特徴量の数</th><th>\(|\mathrm{BCF}_1(T)|\) の下界</th><th class="B">AXp を 1 つ</th><th class="B">WAXp かどうかの判定</th><th class="B">予測等価の判定</th></tr></thead>
+        <tbody>
+          <tr><td>200</td><td>1,203</td><td>401</td><td>\(2^{200}\)</td><td>1.71 秒</td><td>0.005 秒</td><td class="B">3.7 秒</td></tr>
+          <tr><td>500</td><td>3,003</td><td>1,001</td><td>\(2^{500}\)</td><td>26.98 秒</td><td>0.032 秒</td><td>57.1 秒</td></tr>
+          <tr><td>1000</td><td>6,003</td><td>2,001</td><td>\(2^{1000}\)</td><td>224.62 秒</td><td>0.126 秒</td><td>469.0 秒</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表3　大きな木での提案法の計算時間（論文の Table 2 より。素項の数の欄は Theorem 1 の証明による下界）。</p>
+    <p>著者らは、この実験が QM 法の弱点を見せるための特別な構成の木であることを認めたうえで、精度を重視する分野では大きな木も使われ、20 個の実数値の特徴量で 161 ノードの木を報告した例（Ghiasi ら 2020）を挙げている。SymPy の文書も、ブール変数が 8 個を超える論理式では効率が悪いと述べている。</p>
+  </section>
+
+  <section id="axp">
+    <div class="kicker">追加の結果</div>
+    <h2>予測等価は AXp の集合が一致することと同値で、AXp にもとづく補正 SHAP スコアも等価な木どうしで一致する</h2>
+    <p>論文の 6 節は予測等価と論理にもとづく説明との関係をまとめている。2 つの分類器が予測等価であることは、すべてのクラス \(c\) で AXp の集合 \(\mathbb{A}(C_1, c)\) と \(\mathbb{A}(C_2, c)\) が等しいことと同値である（Theorem 6）。AXp の集合はクラス \(c\) の素項全体、つまりブレイクの標準形で、標準形は一意だからである。WAXp でも同じことが成り立ち、回帰を含む任意の予測モデルにも広げられる（Remark 7、8）。また、2 つのモデルで違うクラスの WAXp \(A_1, A_2\) が両立すれば、2 つのモデルは等価でない（Theorem 9）。</p>
+    <p>重要度との関係では、SHAP スコアの元になる XAI 用のシャープレイ値は、予測に欠かせない特徴量に重要度を与えないなど誤解を招きうることが示されている（Marques-Silva と Huang 2024 など）。そこで論文は特性関数を「特徴量の集合 \(S\) が WAXp なら 1、そうでなければ 0」に替えた Létoffé ら（2025）の補正 SHAP スコアを扱う。予測等価な分類器どうしでは WAXp の集合が同じなので、どの入力でも補正 SHAP スコアが一致する（Theorem 10）。同じことはバンザフ値など他の投票力指数にも言える（Remark 11）。さらに、Algorithm 5 は扱いやすい一部の多変量の決定木にも合わせて使え、標準形をもつ簡約順序つき BDD（ROBDD）や SDD で表した分類器でも予測等価は多項式時間で判定できる（6.3 節）。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">最適決定木の研究の中での位置づけ</div>
+    <h2>ラショモン集合から等価な木を除く処理を多項式時間にしたが、実験は最悪ケースの木に限られる</h2>
+    <ul class="def">
+      <li>扱う問題：2 本の決定木が予測等価かどうかの判定と、欠測のある入力での予測（完全性）と説明（簡潔性）。どれも McTavish ら（<a href="https://openreview.net/forum?id=CdqBQwFG9i">ICML 2025</a>）がラショモン集合を扱うために最小 DNF で解いた問題である。</li>
+      <li>主な成果：素項の数が木の大きさの指数になる決定木の構成（Theorem 1）、最小 DNF の比較が実行の非決定性で誤判定しうることの整理（Proposition 2）、経路の整合性検査だけによる多項式時間のアルゴリズム（Algorithm 1〜5）、予測等価と AXp・補正 SHAP スコアとの関係（Theorem 6、10）。</li>
+      <li>位置づけと限界：<a href="../treefarms/">TreeFARMS</a> のようにほぼ最適な木を列挙して得たラショモン集合から、予測等価な木を除く後処理を速く正しくする研究である。最適な木の学習法そのものは扱わない。実験は Theorem 1 の構成の木だけで、実データのラショモン集合での速さや、McTavish らの実装が実際に誤判定した例は示していない。提案法の計算時間は Python での実装によるもので、並列化は試していない。本論文は McTavish らの研究への批判として書かれており、投稿前に問題点を McTavish らへ伝えたこと、McTavish らから詳しいコメントを受けたことが明記されている。今後の課題には、多項式時間のまま漸近的な計算量を改善することを挙げている。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@misc{marquessilva2025efficient,
+  title         = {Efficient \&amp; Correct Predictive Equivalence for Decision Trees},
+  author        = {Marques-Silva, Joao and Ignatiev, Alexey},
+  year          = {2025},
+  eprint        = {2509.17774},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.AI},
+  url           = {https://arxiv.org/abs/2509.17774}
+}</pre>
+    </div>
+    <p class="src">ページの記述・数式・数値は arXiv:2509.17774v4（2025 年 10 月 16 日）の本文と LaTeX にもとづく（付録はない）。PDF は JMLR の書式で組まれているが、誌名・巻・掲載年は書式の仮の値で、査読つき誌での採録・掲載は確認できていない。PDF の 1 ページ目には書式の既定の CC BY 4.0 の表示があるが、arXiv のライセンスは標準の非排他的配布許諾（non-exclusive license to distribute）なので、論文の図は転載せず、本ページの図はすべて解説者が作った模式図と、論文の表の値から作った表である。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- interactive: Algorithm 5 on the running example (paper's Figure 1 trees) ----------
+(function () {
+  // each path: literals as {feature: value} and the predicted class
+  var TREES = {
+    T1: [{ lit: { 1: 0, 2: 0 }, c: 0 }, { lit: { 1: 0, 2: 1 }, c: 1 }, { lit: { 1: 1 }, c: 1 }],
+    T2: [{ lit: { 2: 0, 1: 0 }, c: 0 }, { lit: { 2: 0, 1: 1 }, c: 1 }, { lit: { 2: 1 }, c: 1 }],
+    T3: [{ lit: { 2: 0, 1: 0 }, c: 1 }, { lit: { 2: 0, 1: 1 }, c: 0 }, { lit: { 2: 1 }, c: 1 }]
+  };
+  var SUB = { 1: '₁', 2: '₂', 3: '₃' };
+  function litText(p, order) {
+    return order.filter(function (f) { return f in p.lit; })
+      .map(function (f) { return 'x' + SUB[f] + '=' + p.lit[f]; }).join(', ') + ' → ' + p.c;
+  }
+  // two paths are consistent iff no feature gets different values
+  function consistent(a, b) {
+    for (var f in a.lit) if (f in b.lit && a.lit[f] !== b.lit[f]) return false;
+    return true;
+  }
+  function draw(name) {
+    var T1 = TREES.T1, Tj = TREES[name], j = name.charAt(1);
+    var rows = ['<thead><tr><th></th>'];
+    Tj.forEach(function (p, k) { rows.push('<th>T' + SUB[j] + ' の P' + SUB[k + 1] + '<br><span style="font-weight:400">' + litText(p, [2, 1]) + '</span></th>'); });
+    rows.push('</tr></thead><tbody>');
+    var hits = [];
+    T1.forEach(function (p, i) {
+      rows.push('<tr><th class="row">T₁ の P' + SUB[i + 1] + '<br><span style="font-weight:400">' + litText(p, [1, 2]) + '</span></th>');
+      Tj.forEach(function (q, k) {
+        if (p.c === q.c) { rows.push('<td class="same">—<br>予測が同じ</td>'); return; }
+        if (consistent(p, q)) {
+          var pt = {}; for (var f in p.lit) pt[f] = p.lit[f]; for (var g in q.lit) pt[g] = q.lit[g];
+          hits.push({ i: i, k: k, pt: pt, c1: p.c, cj: q.c });
+          rows.push('<td class="hit">両立する<br>（反例）</td>');
+        } else rows.push('<td class="disj">両立しない</td>');
+      });
+      rows.push('</tr>');
+    });
+    rows.push('</tbody>');
+    document.getElementById('petable').innerHTML = rows.join('');
+    var v = document.getElementById('peverdict');
+    if (!hits.length) {
+      v.innerHTML = '予測の違う組はどれも両立しないので、<span class="B">T₁ と T' + SUB[j] + ' は予測等価</span>と判定する。';
+    } else {
+      var h = hits[0];
+      var pt = [1, 2].filter(function (f) { return f in h.pt; }).map(function (f) { return 'x' + SUB[f] + '=' + h.pt[f]; }).join(', ');
+      v.innerHTML = '両立する組が ' + hits.length + ' つあるので、<span class="B">T₁ と T' + SUB[j] + ' は予測等価でない</span>と判定する。たとえば点 (' + pt + ') で T₁ はクラス ' + h.c1 + '、T' + SUB[j] + ' はクラス ' + h.cj + ' を予測する（Algorithm 5 は最初の組が見つかった時点で止まる）。';
+    }
+    Array.prototype.forEach.call(document.querySelectorAll('#pelab [data-tree]'), function (b) {
+      b.setAttribute('aria-pressed', b.getAttribute('data-tree') === name ? 'true' : 'false');
+    });
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('#pelab [data-tree]'), function (b) {
+    b.addEventListener('click', function () { draw(b.getAttribute('data-tree')); });
+  });
+  draw('T2');
+})();
+
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

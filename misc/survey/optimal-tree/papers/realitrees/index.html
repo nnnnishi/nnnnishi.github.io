@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>REALITrees：ラショモン集合を委員会にする決定木の能動学習（論文解説）</title>
+<meta name="description" content="REALITrees: Rashomon Ensemble Active Learning for Interpretable Trees（UAI 2026）の非公式の解説。疎な決定木のラショモン集合を能動学習の反復ごとに列挙して Query-by-Committee の委員会にし、ギブス事後分布で重みをつけた投票エントロピーでラベルを付ける点を選ぶ REAL を紹介する。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE — Japanese-only unofficial explainer (optimal decision tree survey)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Section: kicker label -> one-sentence claim (h2) -> short prose -> one figure.
+   Colour : two semantic accents only, used consistently in text, maths, figures and the teaser.
+            --a  (orange) = committees built by random perturbation (QBC with random forests:
+                            bootstrap and random feature subsets) and their weaknesses
+            --b  (blue)   = REAL: the enumerated epsilon-Rashomon set as the committee, Gibbs weights,
+                            weighted vote entropy, and its results
+            Neutral grey  = computing cost and limits reported by the paper
+   Lang   : Japanese only (unofficial explainer of someone else's paper). data-lang="ja" is fixed;
+            it stays only because ../../../assets/teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(1.9rem, 4.4vw, 3rem); font-weight: 650; line-height: 1.12; letter-spacing: -0.022em; max-width: 26ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.2rem; line-height: 1.65; max-width: 40rem; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-ja); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.25rem/1.25 var(--font-ja); }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-ja); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 24em; }
+h2, .lead, .subtitle, .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.55rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.75rem; }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+
+/* ---------- self-drawn inline SVG ---------- */
+svg.fig { display: block; width: 100%; max-width: 58rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+
+/* ---------- tables ---------- */
+.tblwrap { max-width: var(--wide); overflow-x: auto; }
+table.tbl { border-collapse: collapse; font-size: 0.9rem; width: 100%; max-width: var(--wide); }
+table.tbl th, table.tbl td { padding: 0.48rem 0.65rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; white-space: nowrap; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl.col2left th:nth-child(2), table.tbl.col2left td:nth-child(2) { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl td.A, table.tbl th.A { color: var(--a); font-weight: 600; }
+table.tbl td.B, table.tbl th.B { color: var(--b); font-weight: 600; }
+table.tbl tr.hl td { background: #F8FAFF; }
+table.tbl tr.subhead td { background: var(--panel); color: var(--muted); font-weight: 600; text-align: left; font-size: 0.84rem; padding-top: 0.4rem; padding-bottom: 0.4rem; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; font-family: var(--font-ja); }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← 最適決定木 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">UAI 2026 · PMLR 337</div>
+  <h1>REALITrees: Rashomon Ensemble Active Learning for Interpretable Trees</h1>
+  <p class="subtitle">解釈できる決定木のための、ラショモン集合を委員会にする能動学習</p>
+
+  <ul class="authors">
+    <li><b>Simon D. Nguyen</b><span>University of Washington（統計学）</span></li>
+    <li><b>Hayden McTavish</b><span>Duke University（計算機科学）</span></li>
+    <li><b>Kentaro Hoffman</b><span>University of Washington（統計学）</span></li>
+    <li><b>Tyler H. McCormick</b><span>University of Washington（統計学・社会学）</span></li>
+    <li><b>Cynthia Rudin</b><span>Duke University（計算機科学）</span></li>
+  </ul>
+
+  <p class="lead">能動学習でよく使われる Query-by-Committee（QBC）は、委員会の木を<span class="A">ブートストラップや特徴量の無作為な選択で作り</span>、木どうしの予測が食い違う点にラベルを付ける。本論文の <span class="B">REAL</span> は、目的関数の値が最適値の \(1+\epsilon\) 倍以内に入る疎な決定木（ラショモン集合）を反復ごとにすべて列挙して委員会にし、<span class="B">ギブス事後分布で重みをつけた投票エントロピーが最大の点</span>を問い合わせる。合成データと 20 の実データで、無作為に作った委員会より早く精度が上がることを示した。一方で、計算時間は無作為な委員会の約 10 倍かかる。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://proceedings.mlr.press/v337/nguyen26a.html">Paper</a>
+    <a class="btn" href="https://arxiv.org/abs/2603.22750">arXiv</a>
+    <a class="btn" href="https://github.com/thatswhatsimonsaid/RashomonActiveLearning">Code</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。ブートストラップと特徴量の無作為な選択で委員会の木を作る従来のQBC、目的関数が最適値の1+ε倍以内のすべての木を委員会にするREAL、ギブス重みと重みつき投票エントロピーで問い合わせる点を選ぶ仕組み、実データでの実行時間の中央値、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">ラベル数の比の中央値 0.5 未満</span><span class="d">精度の伸びの 70%・80%・90% に届くまでに要るラベル数を、無作為抽出と比べた比。UNREAL と BREAL はどちらも、20 の実データでの比の中央値を 0.5 未満にした（論文の Figure 4）。</span></li>
+    <li><span class="k">精度は最大 +0.045</span><span class="d">Anneal、Hepatitis、Tic-Tac-Toe で BREAL は高い精度に早く達し、精度の差は通常の QBC-RF に対して最大 0.045、ギブス重みをつけた QBC-RF に対して最大 0.031 だった。</span></li>
+    <li><span class="k">計算時間は約 10 倍</span><span class="d">実データ 20 個での実行時間の中央値は BREAL が 4,902.0 秒、特徴量を \(\sqrt{d}\) 個ずつ選ぶ QBC-RF が 495.2 秒（各データ 25 回の中央値、論文の Table 3）。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>QBC の委員会は無作為な摂動で作るので、ほぼ同じくらい良い木どうしの食い違いを直接は表さない</h2>
+    <p>能動学習はラベルのないデータの中から情報の多い点を選んでラベルを付け、少ないラベルで高い精度を得ることを目指す。QBC は競合する仮説の委員会を作り、委員の予測が食い違う点を選ぶ代表的な枠組みである。決定木では、委員会をランダムフォレストやバギングで作ることが多い。</p>
+    <p>論文はこの作り方を「摂動による多様性」と呼ぶ。<span class="A">ブートストラップ</span>は経験リスク最小化の解の標本分散を近似するが、データで説明がつく仮説の空間そのものは表さない。<span class="A">特徴量の無作為な選択</span>はアンサンブルの汎化を良くする手段であり、仮説の空間を調べる仕組みではない。論文は、経験的にほぼ同じくらい良い仮説どうしが予測で食い違うことを、本当のエピステミックな不確かさと考える。Breiman がラショモン効果と呼んだ現象であり、ラベルにノイズがあるとラショモン集合が大きくなることも知られている。</p>
+    <p>そこで論文は委員会をラショモン集合だけで作る。対象を疎な決定木に限る理由は 2 つある。<a href="../treefarms/">TreeFARMS</a> や SORTD によって木のラショモン集合を厳密にすべて列挙できるようになったこと、能動学習が役立つ医療・信用・再犯予測のような分野では解釈できるモデルが求められることである。</p>
+  </section>
+
+  <section id="definition">
+    <div class="kicker">問題設定</div>
+    <h2>誤分類率と葉の数の罰則の和が最適値の 1 + ε 倍以内に入る木をすべて集め、ε-版空間とみなす</h2>
+    <p>プールにもとづく能動学習を考える。ラベル付きの少ないデータ \(\mathcal{D}_{tr}\) と、ラベルのない大きなプール \(\mathcal{U}\) が与えられ、少ない問い合わせで汎化の誤りが小さい木を学ぶ。目的関数は <a href="../osdt/">OSDT</a> と SORTD にならい、訓練データでの誤分類率に葉の数の罰則を足したものである。</p>
+    <div class="eq">\[ \mathcal{L}(h, \mathcal{D}_{tr}) = \frac{1}{n}\sum_{i=1}^{n} \mathbb{I}\big(h(\mathbf{x}_i) \neq y_i\big) + \lambda \cdot \mathrm{Leaves}(h), \qquad h^* = \operatorname*{argmin}_{h \in \mathcal{H}} \mathcal{L}(h, \mathcal{D}_{tr}) \]</div>
+    <p>最適な木 \(h^*\) の値の \(1+\epsilon\) 倍以内に入る木の集合を ε-ラショモン集合と呼ぶ。</p>
+    <div class="eq">\[ \hat{\mathcal{R}}(\epsilon, \mathcal{D}_{tr}) = \big\{ h \in \mathcal{H} : \mathcal{L}(h, \mathcal{D}_{tr}) \le (1+\epsilon)\, \mathcal{L}(h^*, \mathcal{D}_{tr}) \big\} \]</div>
+    <p>\(\epsilon = 0\) なら最適な木だけが残る。論文はこれを Mitchell の版空間（訓練データと矛盾しない仮説の集合）に対応させ、\(\epsilon\) を広げた集合を、ノイズや誤指定があっても使える「ε-版空間」と呼ぶ。</p>
+  </section>
+
+  <section id="method">
+    <div class="kicker">手法</div>
+    <h2>ギブス事後分布で委員の重みを決め、重みつき投票エントロピーが最大の点にラベルを付ける</h2>
+    <p>ラショモン集合のすべての木に同じ重みをつけると、同じ仮説を少しだけ変えた木が多数を占めて投票を支配し、委員会の実質的な多様性が失われる（論文は structural saturation と呼ぶ）。決定木では、複雑な木ほど分岐の並べ替えで同じような木が多くできる。代表の木だけを残して刈り込む方法もあるが、論文はそれでは仮説ごとの経験的な支持の差が消えると述べる。そこで REAL はラショモン集合の上にギブス事後分布を置き、目的関数の値で各木の重みを決める。</p>
+    <div class="eq">\[ w_h = \frac{\exp\!\big(-\beta\, \mathcal{L}(h, \mathcal{D}_{tr})\big)}{\sum_{h' \in \hat{\mathcal{R}}} \exp\!\big(-\beta\, \mathcal{L}(h', \mathcal{D}_{tr})\big)} \]</div>
+    <p>\(\beta \ge 0\) は逆温度で、分布の尖り方を決める。目的関数には葉の数の罰則が入っているので、複雑で重複の多い木の重みは小さくなる。重みを一様（\(w_h = 1/|\hat{\mathcal{R}}|\)）にしたものを <strong>UNREAL</strong>、ギブス重みを使う主な手法を <strong>BREAL</strong> と呼ぶ。問い合わせる点は、重みつき投票エントロピーが最大の点である。</p>
+    <div class="eq">\[ P(y \mid \mathbf{x}, \hat{\mathcal{R}}) = \sum_{h \in \hat{\mathcal{R}}} w_h\, \mathbb{I}\big(h(\mathbf{x}) = y\big), \qquad \mathbf{x}^* = \operatorname*{argmax}_{\mathbf{x} \in \mathcal{U}} \Big[ -\sum_{y \in \mathcal{Y}} P(y \mid \mathbf{x}, \hat{\mathcal{R}}) \log P(y \mid \mathbf{x}, \hat{\mathcal{R}}) \Big] \]</div>
+    <p>委員会の広がりを見る指標として、重みのエントロピーの指数をとった実効委員会サイズ（ECS）も使う。ECS が大きければもっともらしい仮説が数多く残っていて、1 に近づけば 1 つの仮説にまとまったことを表す。</p>
+    <div class="eq">\[ \mathrm{ECS}(\hat{\mathcal{R}}) = \exp\Big\{ -\sum_{h \in \hat{\mathcal{R}}} w_h \ln w_h \Big\} \]</div>
+    <p>ラベルを 1 つ加えるたびに最適な木を求め直し、SORTD でラショモン集合を列挙し直す（図1）。新しいラベルと矛盾する木は集合から外れていき、ε-版空間が狭まる。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 920 330" role="img" aria-label="REAL の 1 回の反復を表す模式図。最適な木を求め、SORTD でラショモン集合を列挙し、ギブス重みか一様な重みをつけ、未ラベルの各点で重みつき投票エントロピーを計算し、最大の点にラベルを付けて訓練データに加え、最初に戻る。下の段は比較相手の QBC-RF で、ブートストラップと特徴量の無作為な選択で作る 100 本の木が投票する。">
+        <defs>
+          <marker id="arB" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1D4ED8"/></marker>
+        </defs>
+        <g font-size="15" fill="#16202E">
+          <rect x="15" y="30" width="200" height="86" rx="10" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="2"/>
+          <text x="115" y="62" text-anchor="middle" font-weight="650" fill="#1D4ED8">① 最適な木 h* を求める</text>
+          <text x="115" y="88" text-anchor="middle" font-size="14" fill="#5B6676">選択用の深さと罰則 λ</text>
+          <rect x="245" y="30" width="200" height="86" rx="10" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="2"/>
+          <text x="345" y="62" text-anchor="middle" font-weight="650" fill="#1D4ED8">② ラショモン集合を列挙</text>
+          <text x="345" y="88" text-anchor="middle" font-size="14" fill="#5B6676">SORTD、L ≤ (1+ε) L(h*)</text>
+          <rect x="475" y="30" width="200" height="86" rx="10" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="2"/>
+          <text x="575" y="62" text-anchor="middle" font-weight="650" fill="#1D4ED8">③ 委員に重みをつける</text>
+          <text x="575" y="88" text-anchor="middle" font-size="14" fill="#5B6676">ギブス重み、または一様</text>
+          <rect x="705" y="30" width="200" height="86" rx="10" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="2"/>
+          <text x="805" y="62" text-anchor="middle" font-weight="650" fill="#1D4ED8">④ 投票エントロピー</text>
+          <text x="805" y="88" text-anchor="middle" font-size="14" fill="#5B6676">未ラベルの各点で計算</text>
+          <line x1="215" y1="73" x2="243" y2="73" stroke="#1D4ED8" stroke-width="2" marker-end="url(#arB)"/>
+          <line x1="445" y1="73" x2="473" y2="73" stroke="#1D4ED8" stroke-width="2" marker-end="url(#arB)"/>
+          <line x1="675" y1="73" x2="703" y2="73" stroke="#1D4ED8" stroke-width="2" marker-end="url(#arB)"/>
+          <rect x="245" y="160" width="660" height="56" rx="10" fill="#fff" stroke="#1D4ED8" stroke-width="2"/>
+          <text x="575" y="194" text-anchor="middle" font-weight="650" fill="#1D4ED8">⑤ エントロピーが最大の点 x* のラベルを問い合わせ、訓練データに加える</text>
+          <path d="M805,116 L805,158" stroke="#1D4ED8" stroke-width="2" fill="none" marker-end="url(#arB)"/>
+          <path d="M245,188 L115,188 L115,118" stroke="#1D4ED8" stroke-width="2" fill="none" marker-end="url(#arB)"/>
+          <text x="125" y="212" font-size="14" fill="#5B6676">次の反復へ</text>
+          <rect x="15" y="252" width="890" height="56" rx="10" fill="#FCEBDF" stroke="#C2410C" stroke-width="2"/>
+          <text x="35" y="286" font-weight="650" fill="#C2410C">比較相手の QBC-RF</text>
+          <text x="200" y="286" font-size="14.5" fill="#16202E">ブートストラップと特徴量の無作為な選択で作る 100 本の木が投票する（重みは一様、またはギブス重み）</text>
+        </g>
+      </svg>
+      <figcaption>図1　REAL の 1 回の反復（論文の Algorithm 1 にもとづく模式図）。青は REAL、橙は比較相手の無作為な委員会。最後のラベルまで集めたら、予測用の設定で最適な木を 1 本学習して返す。</figcaption>
+    </figure>
+  </section>
+
+  <section id="protocol">
+    <div class="kicker">実験の設定</div>
+    <h2>問い合わせる点を選ぶ木と予測に使う木を分け、選択用の設定は最初の 20 件だけで決める</h2>
+    <p>各データで 25 回繰り返し、毎回 20% をテストデータとして取り分ける。残り 80% をプールとし、層別に選んだ 20 件から始める。テストの精度を測る<strong>予測用の木</strong>は深さ 5、\(\lambda = 0.001\) で固定する。ラショモン集合を作る<strong>選択用の木</strong>は、最初の 20 件だけで次のように決める。</p>
+    <ul class="def">
+      <li>深さ \(\{3, 5\}\) と罰則 \(\lambda \in \{0.01, 0.001\}\) を一個抜き交差検証で選ぶ。深さを浅くし罰則を強めて、局所的な食い違いより大きな構造の食い違いを解くようにする。</li>
+      <li>\(\epsilon\) は 0.05 ずつ広げ、ラショモン集合に木が 2 本以上入った所で止める（委員会で食い違いを測るための最低限）。</li>
+      <li>\(\beta\) は \(\{1.0, \dots, 500.0\}\) のグリッドから、投票エントロピーと実際の誤分類の対応を表す適合率・再現率曲線の下の面積（AUPRC）が最大になる値を選ぶ。</li>
+    </ul>
+    <p>比較相手は次の 7 つである。QBC-RF の重みを一様とギブス重みの両方で比べることで、ギブス重みの効果と、委員会をラショモン集合で作る効果を分けて見られる。</p>
+    <div class="tblwrap">
+      <table class="tbl col2left">
+        <thead><tr><th>方法</th><th>委員会のもと</th><th>重み</th></tr></thead>
+        <tbody>
+          <tr><td>Random</td><td>なし（無作為に選ぶ）</td><td>—</td></tr>
+          <tr><td class="A">QBC-RF（\(m = \sqrt{d}\)、\(m = d\)）</td><td>ランダムフォレスト 100 本（特徴量を \(m\) 個ずつ選ぶ。\(m = d\) はブートストラップだけ）</td><td>一様</td></tr>
+          <tr><td class="A">B-QBC-RF（\(m = \sqrt{d}\)、\(m = d\)）</td><td>同上</td><td>ギブス</td></tr>
+          <tr><td>Uncertainty</td><td>最適な疎な木 1 本（最小確信度）</td><td>—</td></tr>
+          <tr><td>Coreset</td><td>最適な疎な木 1 本（ユークリッド距離の貪欲な k-center）</td><td>—</td></tr>
+          <tr class="hl"><td class="B">UNREAL</td><td>ラショモン集合</td><td>一様</td></tr>
+          <tr class="hl"><td class="B">BREAL</td><td>ラショモン集合</td><td>ギブス</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表1　比べた方法（論文の Table 1 をもとに解説者がまとめたもの。\(d\) は特徴量の数）。</p>
+  </section>
+
+  <section id="synthetic">
+    <div class="kicker">合成データの結果</div>
+    <h2>誤指定が小さいときと中程度のラベルノイズのときに REAL の利点が大きく、ノイズが極端になると差は消える</h2>
+    <p>合成データは、二値の特徴量 20 個のうち最初の 2 個の XOR でラベルが決まる木の構造と、すべての特徴量に \(\mathcal{N}(0,1)\) の重みをつけた線形のしきい値を混ぜて作る。各例は確率 \(\alpha\) で線形のラベル、確率 \(1-\alpha\) で XOR のラベルをとるので、\(\alpha\) が大きいほど軸に平行な分岐の木では表しにくい（誤指定）。別の実験では、ラベルを割合 \(\phi \in \{0.05, 0.10, 0.25, 0.45\}\) で反転させる。意味のある特徴量が 2 個だけで残り 18 個は無関係なので、論文は「干し草の山から針を探す」問題と呼ぶ。<span class="A">特徴量を無作為に選ぶ QBC-RF</span> では、信号の特徴量を含まない木がたまたま委員に入りやすい。</p>
+    <ul class="def">
+      <li><strong>誤指定</strong>：\(\alpha = 0.25\) では UNREAL と BREAL がどちらも比較相手より高い精度に達した。\(\alpha\) を 0.50、0.75、1.00 と大きくすると差は縮む。\(\alpha = 1.0\) では木にもとづく QBC がすべて無作為抽出を下回ったが、REAL はほかの QBC を上回り、学習の早い段階で安定した決定境界を見つけた。論文は、QBC-RF の無作為さが誤指定の混乱を平均でならす緩衝の役割をするとも述べる。</li>
+      <li><strong>ラベルノイズ</strong>：ノイズが増えるほど REAL の利点は広がった。\(\phi = 0.25\) では無作為な委員会が大きく揺れたのに対し、REAL は精度の頭打ちにほぼ 100 反復早く達した。\(\phi = 0.45\) では信号がノイズと区別できなくなり、どの方法も同じになった。論文は、ノイズでラショモン集合が広がると委員会の多様性が増し、ギブス重みが外れ値に合わせた木の影響を抑えると説明する。</li>
+      <li><strong>パリティ（付録 C）</strong>：最初の 3 個の特徴量のパリティに無関係な特徴量を 0、6、16、26 個加え、プールを 100 件に絞った。木にもとづく方法はすべて、はじめは Coreset、Uncertainty、無作為抽出より悪く、REAL は QBC-RF よりも遅れた。無関係な特徴量を増やすと QBC-RF の混乱が大きくなり、REAL は最終的にほかの方法の精度に追いついた。</li>
+    </ul>
+  </section>
+
+  <section id="benchmarks">
+    <div class="kicker">実データの結果</div>
+    <h2>20 の実データで BREAL は無作為抽出と Uncertainty を上回り、要るラベル数の比も大きく外れるデータがなかった</h2>
+    <p>実データは UCI の Anneal、Hepatitis、MONK-2、Tic-Tac-Toe など、COMPAS、FICO、SORTD の配布データ（Bar-7、Coffee House など）を合わせた 20 個である。学習の早い段階の差を見るため、予算の最初の 70% までの学習曲線の下の面積（台形公式）を BREAL の値で割った比 \(\rho\) で比べる。\(\rho < 1\) なら BREAL のほうが曲線の下の面積が大きい。</p>
+    <div class="eq">\[ \mathrm{AUC}_{m,K} = \sum_{t=1}^{T-1} \frac{A_m(t) + A_m(t+1)}{2}, \quad T = \lfloor K N \rfloor, \qquad \rho_m = \frac{\mathrm{AUC}_{m,K}}{\mathrm{AUC}_{\mathrm{BREAL},K}}, \quad K = 0.7 \]</div>
+    <p>BREAL はさまざまな形のデータで無作為抽出と Uncertainty を一貫して上回った（図2）。論文によれば、この差はラショモン集合の大きい Tic-Tac-Toe や Hepatitis で特に目立つ。ギブス重みは QBC-RF にも効き、重みをつけた QBC-RF は一様な重みの QBC-RF より効率が良かった。それでも大きな改善は委員会をラショモン集合に替えたときに得られた。Anneal、Hepatitis、Tic-Tac-Toe では BREAL が QBC-RF より数反復早く高い精度に達し、精度の差は通常の QBC-RF に対して最大 0.045、重みつきの QBC-RF に対して最大 0.031 だった。</p>
+    <figure>
+      <img src="assets/fig1_efficiency_heatmap.png" alt="Heatmap of the efficiency ratio of each method relative to BREAL at K equals 0.7, with rows BREAL, UNREAL, four QBC-RF variants, Uncertainty, Coreset and Random, and columns for nine synthetic settings and twenty real datasets. Each cell prints the ratio; green cells are below 1 and red cells are above 1." loading="lazy">
+      <figcaption>図2　予算の最初の 70% での学習曲線の下の面積の比 \(\rho\)（BREAL を 1 とする）。緑のセル（1 未満）は BREAL のほうが効率が良いことを表す（論文の Figure 3。arXiv 版 v1 の Figure 2 と同じ図、CC BY 4.0。図中の色は論文のもので、このページの色の意味とは対応しない）。</figcaption>
+    </figure>
+    <p>ラベルの節約は、精度の伸び（予算全体で増えた精度）の 70%、80%、90% に届くまでに要るラベル数を、無作為抽出の何倍かで測る（\(N_{rel}\)、図3）。BREAL はしばしば 70% の到達点に無作為抽出の半分未満のラベルで達し、UNREAL と BREAL はどちらも中央値を 0.5 未満にした。BREAL の中央値は 90% の到達点でもあまり変わらなかった。QBC-RF と Uncertainty は、データによっては 0.1 近くまで効率が良い一方で、右のひげや外れ値が 2.0 を超え、無作為抽出の 2 倍のラベルを要するデータもあった。論文は、REAL の分布は狭く、大きく右に外れる値がないと述べている。</p>
+    <figure>
+      <img src="assets/fig2_label_efficiency.png" alt="Horizontal box plots of labels required relative to random sampling, clipped at 2.5, for BREAL, UNREAL, four QBC-RF variants, Uncertainty and Coreset, at 70, 80 and 90 percent accuracy growth targets. A dashed red line marks 1.0. The BREAL and UNREAL boxes lie left of the line, while the Uncertainty and several QBC-RF boxes or whiskers extend past 1.0, some to 2.5." loading="lazy">
+      <figcaption>図3　精度の伸びの 70%・80%・90% に届くまでのラベル数の、無作為抽出に対する比（2.5 で打ち切り）。点線の左（1.0 未満）は無作為抽出より少ないラベルで済んだことを表す（論文の Figure 4。arXiv 版 v1 の Figure 3 と同じ図、CC BY 4.0。図中の色は論文のもので、このページの色の意味とは対応しない）。</figcaption>
+    </figure>
+    <p>データ全体で求めたラショモン集合の大きさと ECS は、データによって大きく異なる（表2）。Anneal や Congressional Vote では 2 本しかない一方、FICO では 10 万本を超える。</p>
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead><tr><th>データ</th><th>\(N\)</th><th>\(d\)</th><th>\(|\hat{\mathcal{R}}|\)</th><th>ECS</th></tr></thead>
+        <tbody>
+          <tr><td>Anneal</td><td>812</td><td>44</td><td>2</td><td>2.0</td></tr>
+          <tr><td>Bank Marketing</td><td>4,521</td><td>23</td><td>505</td><td>505.0</td></tr>
+          <tr><td>Bar-7</td><td>1,913</td><td>14</td><td>24</td><td>24.0</td></tr>
+          <tr><td>Breast Cancer WI</td><td>699</td><td>10</td><td>67</td><td>67.0</td></tr>
+          <tr><td>Car Evaluation</td><td>1,728</td><td>15</td><td>264</td><td>263.6</td></tr>
+          <tr><td>Cheap Restaurant</td><td>2,653</td><td>15</td><td>4</td><td>4.0</td></tr>
+          <tr><td>Coffee House</td><td>3,816</td><td>15</td><td>1,633</td><td>1,631.6</td></tr>
+          <tr><td>COMPAS</td><td>6,907</td><td>12</td><td>30,943</td><td>30,850.4</td></tr>
+          <tr><td>Expensive Restaurant</td><td>1,417</td><td>15</td><td>3,869</td><td>3,868.8</td></tr>
+          <tr><td>FICO（HELOC）</td><td>10,459</td><td>17</td><td>100,106</td><td>100,049.1</td></tr>
+          <tr><td>Haberman</td><td>306</td><td>92</td><td>7</td><td>7.0</td></tr>
+          <tr class="hl"><td>Hepatitis</td><td>137</td><td>34</td><td>9,469</td><td>9,463.1</td></tr>
+          <tr><td>Hypothyroid</td><td>3,247</td><td>39</td><td>1</td><td>1.0</td></tr>
+          <tr><td>Lymphography</td><td>148</td><td>47</td><td>104</td><td>104.0</td></tr>
+          <tr><td>MONK-2</td><td>169</td><td>11</td><td>1,229</td><td>1,225.1</td></tr>
+          <tr><td>Primary Tumor</td><td>336</td><td>17</td><td>4,022</td><td>4,019.9</td></tr>
+          <tr class="hl"><td>Tic-Tac-Toe</td><td>958</td><td>18</td><td>311</td><td>310.7</td></tr>
+          <tr><td>Congressional Vote</td><td>435</td><td>48</td><td>2</td><td>2.0</td></tr>
+          <tr><td>Yeast</td><td>1,484</td><td>46</td><td>1,046</td><td>1,045.9</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表2　実データの大きさと、データ全体で求めたラショモン集合の大きさ \(|\hat{\mathcal{R}}|\)・ECS（論文の Table 2 より転載。\(d\) は特徴量の数）。論文の表には 19 個しか載っておらず、図と実行時間の表にある Kr-vs-Kp の行がない。網かけは、本文で利点が目立つと書かれたデータ。</p>
+  </section>
+
+  <section id="cost">
+    <div class="kicker">しきい値の感度と計算時間</div>
+    <h2>ギブス重みは ε を広げても実効委員会サイズを抑えるが、毎回の列挙のため計算時間は無作為な委員会の約 10 倍になる</h2>
+    <p>付録 D では、3 ビットと 2 ビットのパリティを混ぜた合成データで \(\epsilon \in \{0.05, 0.20, 0.50, 1.0\}\) を比べた。どの \(\epsilon\) でもラショモン集合はすぐに \(10^4\) 本以上に達し、<span class="A">一様な重みの UNREAL</span> では ECS が 15,000 を超えて、重複した木の数が投票エントロピーを支配した。<span class="B">BREAL</span> の ECS は最初に少し上がったあと急に下がり、UNREAL より桁違いに小さい値で落ち着いた。テストの精度も、BREAL は \(\epsilon\) によらずまとまって高かった。論文は、ギブス重みが \(\epsilon\) の決め方の誤りに対するフィルタになると述べている。</p>
+    <p>代償は計算時間である。反復ごとに SORTD でラショモン集合を列挙するので、UNREAL と BREAL は無作為な委員会よりはるかに遅い（表3）。論文は、医療の診断や信用の審査のように専門家のラベル 1 件の費用が計算機の時間より高い場面では、この交換は妥当だと述べている。</p>
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead><tr><th>方法</th><th>合成データ 9 個</th><th>実データ 20 個</th></tr></thead>
+        <tbody>
+          <tr><td>Random</td><td>225.1</td><td>394.2</td></tr>
+          <tr><td>Uncertainty</td><td>176.0</td><td>251.5</td></tr>
+          <tr><td>Coreset</td><td>177.6</td><td>246.4</td></tr>
+          <tr><td class="A">QBC-RF（\(m = \sqrt{d}\)）</td><td>277.1</td><td>495.2</td></tr>
+          <tr><td class="A">QBC-RF（\(m = d\)）</td><td>286.5</td><td>508.6</td></tr>
+          <tr><td class="A">B-QBC-RF（\(m = \sqrt{d}\)）</td><td>257.9</td><td>438.9</td></tr>
+          <tr><td class="A">B-QBC-RF（\(m = d\)）</td><td>263.3</td><td>448.9</td></tr>
+          <tr class="hl"><td class="B">UNREAL</td><td>2,940.8</td><td>4,862.3</td></tr>
+          <tr class="hl"><td class="B">BREAL</td><td>2,875.1</td><td>4,902.0</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表3　実行時間（秒）。各データで 25 回の中央値をとり、さらにデータの間で中央値をとった値（論文の Table 3 より転載。列名 F=Sqrt を \(m = \sqrt{d}\)、F=All を \(m = d\) と読んだ。論文の表には本文に説明のない QBC-RF の F=3 の列もあるが、ここでは省いた）。データごとでは FICO の BREAL が 69,284.3 秒、UNREAL が 104,613.6 秒と最も長い。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">最適決定木の研究の中での位置づけ</div>
+    <h2>REAL はラショモン集合の列挙を、能動学習で次にラベルを付ける点を選ぶ道具に使った</h2>
+    <ul class="def">
+      <li><strong>解き方</strong>：反復ごとに最適な疎な木を求め、SORTD で ε-ラショモン集合を列挙し直す。集合の上のギブス事後分布で重みをつけた投票エントロピーで、問い合わせる点を選ぶ。</li>
+      <li><strong>目的と制約</strong>：木の目的関数は誤分類率 ＋ \(\lambda\) × 葉の数。委員会は、その値が最適値の \(1 + \epsilon\) 倍以内のすべての木である。</li>
+      <li><strong>関連</strong>：ラショモン集合を列挙する方法は <a href="../treefarms/">TreeFARMS</a> が確立した。論文は、能動学習では集合を何度も計算し直すので、より速い SORTD を使い、TreeFARMS のような分析を反復の設定に広げたと位置づける。目的関数は <a href="../osdt/">OSDT</a> の定式化にならう。</li>
+      <li><strong>限界</strong>：計算時間は無作為な委員会の約 10 倍かかる。誤指定が大きい場合（\(\alpha = 1.0\)）や、標本が少なく無関係な特徴量が多いパリティの問題では、木にもとづく QBC はすべて無作為抽出を下回った。論文は今後の課題として、ラショモン分割やプロトタイプ部品ネットワークなど木以外のモデルへの拡張と、厳密な列挙の代わりに PRAXIS のような任意時間の近似を組み合わせることを挙げる。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@inproceedings{pmlr-v337-nguyen26a,
+  title     = {{REALITrees}: {Rashomon} Ensemble Active Learning for Interpretable Trees},
+  author    = {Nguyen, Simon Dovan and McTavish, Hayden and Hoffman, Kentaro and McCormick, Tyler and Rudin, Cynthia},
+  booktitle = {Proceedings of the 42nd Conference on Uncertainty in Artificial Intelligence},
+  pages     = {4832--4854},
+  year      = {2026},
+  editor    = {Perković, Emilija and Malinsky, Daniel},
+  volume    = {337},
+  series    = {Proceedings of Machine Learning Research},
+  publisher = {PMLR},
+  url       = {https://proceedings.mlr.press/v337/nguyen26a.html}
+}</pre>
+    </div>
+    <p class="src">本文の記述・数式・数値は PMLR の出版版（UAI 2026、PMLR 337: 4832–4854）による。書誌は PMLR のページで確認した。arXiv 版 v1（2026 年 3 月 24 日）とは著者の順（出版版では McCormick が Rudin の前）、付録の構成、データの表の値が異なり、出版版には ε の感度の付録 D と REAL の概要図が加わっている。図2・図3 は arXiv 版 v1（CC BY 4.0）の図を縮小して転載したもので、出版版の同じ図と内容が一致することを確かめた。出版版だけにある図は、PMLR のページに再利用の許諾が示されていないので使っていない。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>学習済みの決定木を最適化に組み込むタイトな MIO 定式化（Biggs, Perakis 2025、論文解説）</title>
+<meta name="description" content="Tight mixed-integer optimization formulations for prescriptive trees（Max Biggs, Georgia Perakis, Machine Learning 2025, arXiv:2302.14744）の非公式の解説。学習済みの決定木の入力と予測の関係を混合整数最適化で表す定式化として、木1本なら ideal になる和集合の射影の定式化と、Mišić の定式化を強める expset・elbow の制約をまとめる。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE — Japanese-only unofficial explainer (optimal decision tree survey)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Section: kicker label -> one-sentence claim (h2) -> short prose -> one figure.
+   Colour : two semantic accents only, used consistently in text, maths, figures and the teaser.
+            --a  (orange) = existing formulations of a trained tree (Mišić 2020, big-M of Biggs et al. 2022,
+                         multilinear of Kim et al. 2022) and what they cost (fractional extreme points,
+                         many constraints, long solve times)
+            --b  (blue)   = this paper's formulations (projected union of polyhedra, expset, elbow) and
+                         what they buy (ideal / integral extreme points, few constraints, tighter bounds)
+   Lang   : Japanese only (unofficial explainer of someone else's paper). data-lang="ja" is fixed;
+            it stays only because ../../../assets/teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(1.9rem, 4.4vw, 3rem); font-weight: 650; line-height: 1.12; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.2rem; line-height: 1.65; max-width: 40rem; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-ja); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.22rem/1.25 var(--font-ja); }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-ja); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 24em; }
+h2, .lead, .subtitle, .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.55rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+figure.narrow { max-width: 34rem; }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; max-width: 46rem; align-items: start; }
+.pair figure { margin: 0; }
+p.src { font-size: 0.9rem; color: var(--muted); }
+
+/* ---------- results table ---------- */
+.tblwrap { max-width: var(--wide); overflow-x: auto; }
+table.tbl { border-collapse: collapse; font-size: 0.9rem; width: 100%; max-width: var(--wide); }
+table.tbl th, table.tbl td { padding: 0.42rem 0.65rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; white-space: nowrap; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl tr.sub td { background: var(--panel); font-weight: 600; text-align: left; color: var(--muted); font-size: 0.84rem; }
+table.tbl td.A, table.tbl th.A { color: var(--a); font-weight: 600; }
+table.tbl td.B, table.tbl th.B { color: var(--b); font-weight: 600; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; font-family: var(--font-ja); }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← 最適決定木 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">Machine Learning · Vol. 114 · 2025</div>
+  <h1>Tight Mixed-Integer Optimization Formulations for Prescriptive Trees</h1>
+  <p class="subtitle">処方に使う決定木のためのタイトな混合整数最適化の定式化</p>
+
+  <ul class="authors">
+    <li><b>Max Biggs</b><span>Darden School of Business, University of Virginia</span></li>
+    <li><b>Georgia Perakis</b><span>Sloan School of Management, Massachusetts Institute of Technology</span></li>
+  </ul>
+
+  <p class="lead">学習済みの決定木やランダムフォレストの予測を目的関数に入れて最適な入力を探すとき、<span class="A">これまでの混合整数最適化（MIO）の定式化</span>は、木が1本で特徴量が1つでも LP 緩和に端数の端点が残るか、制約が非常に多くなる。この論文は木の葉を超直方体の和集合とみて射影した定式化を示し、<span class="B">木1本なら ideal（LP 緩和の端点がすべて整数）で、制約は \(2d+2\) 本で済む</span>ことを証明する。分岐ごとの二値変数を使う定式化を強める制約も2種類示し、そのうち expset は特徴量が1つなら木が何本あっても ideal になる。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://doi.org/10.1007/s10994-025-06771-8">Paper</a>
+    <a class="btn" href="https://arxiv.org/abs/2302.14744">arXiv</a>
+    <a class="btn" href="https://anonymous.4open.science/r/Tightness-of-Prescriptive-Tree-Based-Mixed-Integer-Optimization-4D13">Code（論文に記載）</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。既存の定式化が1本の木でも端数の端点をもつ例、定式化ごとの制約の数、葉の上下限を z で重みづける射影した定式化の仕組み、深さ20の木16本での平均求解時間、使い分けの指針と題名の5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">木1本なら ideal</span><span class="d">葉の和集合の拡張定式化を Fourier–Motzkin 消去で射影すると、変数 \(p+d+1\) 個・制約 \(2d+2\) 本（二値制約を除く）の定式化になり、ideal のまま残る（定理1）。\(p\) は葉の数、\(d\) は特徴量の数。</span></li>
+    <li><span class="k">特徴量1つなら木が何本でも ideal</span><span class="d">Mišić（2020）の二値変数を使ったまま制約を強めた expset は、\(d=1\) のとき木のアンサンブル全体で ideal になる（定理4）。制約行列が完全単模であることを示して証明する。</span></li>
+    <li><span class="k">木16本で 103 秒 対 1,111 秒</span><span class="d">深さ20の木のランダムフォレスト（合成データ）で、射影した定式化の平均求解時間は 103.30 秒、Mišić の定式化は 1,111.25 秒だった。木32本で 1,800 秒以内に解けなかった割合は 32% 対 76%（論文 Table 3）。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>学習済みの木の予測を目的関数に入れた最適化は MIO で解かれ、定式化の強さが求解時間を左右する</h2>
+    <p>過去の意思決定とその結果から機械学習で結果を予測し、その予測が最も良くなる決定を探す、という使い方が広がっている。論文は木のアンサンブルで化合物の活性や利益を予測して最適化する Mišić（2020）の例、新築住宅の設計や陪審員の選び方を扱う Biggs ら（2022）の例、強化学習で行動の価値を木で近似する場合などを挙げる。行動の候補が多く制約もあるときは列挙できないので、木と制約を合わせて混合整数最適化（MIO）で解く。</p>
+    <p>MIO の解きやすさは定式化の強さ（tightness）で大きく変わる。分枝限定法は整数条件を外した LP 緩和を解き、解が端数なら分枝する。端数の解が少ない定式化ほど速く解けやすく、LP 緩和の端点がすべて整数になる定式化を <strong>ideal</strong> という。LP 緩和の値は最適値の上界（双対の限界）にもなるので、発見的な解の質を測るときや、入力を少し動かしたときの予測の変化の上限を求める頑健性の検証でも、強い定式化が役に立つ。</p>
+    <p>なお、この論文が扱うのは<strong>学習済みの木に対して最適な入力を探す問題</strong>で、この文献リストの多くの論文が扱う、木そのものを最適に学習する問題（<a href="../oct/">Bertsimas と Dunn 2017</a>、<a href="../strong-oct/">Aghaei ら 2024</a> など）とは別の問題だと論文自身が断っている。</p>
+  </section>
+
+  <section id="problem">
+    <div class="kicker">問題</div>
+    <h2>既存の定式化は木が1本で特徴量が1つでも LP 緩和に端数の端点をもつ</h2>
+    <p>葉が \(p\) 個ある決定木 \(f(w)\) は区分的に定数の関数で、入力 \(w \in \mathbb{R}^d\) が葉 \(\mathcal{L}_l\) に入れば \(s_l\) を予測する。軸に平行な分岐でできる葉は、特徴量ごとの下限 \(b_{li}\) と上限 \(u_{li}\) で決まる超直方体 \(\{w : b_{li} \le w_i \le u_{li}\ \forall i\}\) である（MIO では開集合を表せないので、論文はしきい値ちょうどの点をどちらの葉にも入れる）。目標はグラフ \(\{(w, y) : y = f(w)\}\) を補助変数つきの多面体と二値条件で正しく表し、しかも LP 緩和をできるだけ締めることである。</p>
+    <p>比較の基準は次の3つである。<span class="A">Mišić（2020）</span>は、入力が各しきい値以下かどうかを表す二値変数 \(x_{ij}\)（\(x_{ij} \le x_{i,j+1}\)）と葉の変数 \(z_l\) を使う。<span class="A">Biggs ら（2022）</span>は big-M の制約で分岐をつなぐ。<span class="A">Kim ら（2022）</span>は多重線形最適化との対応から木1本なら ideal な定式化を作るが、制約がおよそ \(\sum_i K_i^2\) 本（\(K_i\) は特徴量 \(i\) のしきい値の数）と多い。</p>
+    <p>論文の Example 1 は \(w \le 5\) で分けてから \(w \le 2\) で分ける1次元の木である（葉は \(z_1\)：\(w \le 2\)、\(z_2\)：\(2 \le w \le 5\)、\(z_3\)：\(w \ge 5\)）。Mišić の定式化の LP 緩和は次の制約を満たす \((x, z)\) の集合である。</p>
+    <div class="eq">\[ \begin{aligned} & z_1 \le x_{12},\quad z_2 \le 1 - x_{12},\quad z_1 + z_2 \le x_{11},\quad z_3 \le 1 - x_{11}, \\ & x_{12} \le x_{11},\quad z_1 + z_2 + z_3 = 1,\quad 0 \le x \le 1,\quad z \ge 0 \end{aligned} \]</div>
+    <p>この集合は <span class="A">\(z = (0, 0.5, 0.5),\ x_{11} = x_{12} = 0.5\) という端数の端点</span>をもつ。Example 2 では同じ木を \(0 \le w \le 10\)、\(M = 15\) の big-M で書くと \(x_{11} = 1/3,\ x_{12} = 2/3,\ x_{21} = 1/3,\ x_{22} = 0,\ w = 0\) という端点が現れ、これは \(M\) の選び方によらず起きると論文は述べる。</p>
+  </section>
+
+  <section id="projected">
+    <div class="kicker">提案手法 1　和集合の射影</div>
+    <h2>葉の超直方体の和集合を拡張定式化で書いて射影すると、木1本で ideal な小さい定式化になる</h2>
+    <p>木を葉の超直方体の和集合 \(\bigcup_l \mathcal{L}_l\) とみると、Balas（1985）や Jeroslow（1987）の拡張定式化（葉ごとに \(w\) と \(y\) の複製 \(\bar w_l, \bar y_l\) を置き、\(b_{li} z_l \le \bar w_{li} \le u_{li} z_l\)、\(w = \sum_l \bar w_l\) とする）で書ける。これは ideal だが、変数が \((p+1)(d+2)\) 個、制約が \(2pd + 3p + d + 1\) 本と多く、0 に固定される補助変数が多いために退化しやすい。そこで葉ごとの制約を足し合わせて複製を消すと、元の変数と葉の選択変数だけの定式化になる。次の制約を満たす \((w, y, z)\) の集合を \(Q^{\mathrm{proj}}\) とする。</p>
+    <div class="eq">\[ \begin{aligned} \textstyle\sum_{l=1}^{p} b_{li} z_l \;\le\; w_i &\;\le\; \textstyle\sum_{l=1}^{p} u_{li} z_l \qquad (\forall i \in [d]) \\ y &= \textstyle\sum_{l=1}^{p} s_l z_l \\ \textstyle\sum_{l=1}^{p} z_l &= 1, \qquad z \in [0,1]^p \end{aligned} \]</div>
+    <p>足し合わせは本来は緩和だが、論文はこれが拡張定式化を Fourier–Motzkin 消去で \((w, y, z)\) に射影したものと一致することを示す（<strong>定理1</strong>）。ideal な多面体の射影は ideal なので、<span class="B">\(Q^{\mathrm{proj}}\) は木1本に対して ideal</span>である。一般に射影は指数個の制約を生みうるが、この場合は制約が \(2d+2\) 本（二値制約を除く）、変数が \(p+d+1\) 個で済む。Mišić の定式化はしきい値ごとにおよそ3本の制約が必要で、木1本でおよそ \(3p\) 本の制約と \(2p\) 個の変数になる。多くの応用では \(d \ll p\) なので、射影した定式化のほうがずっと小さい。</p>
+    <p>\(z_p = 1 - \sum_{l \lt p} z_l\) で変数を1つ消した形では、すべての葉が空でなく \(d\) 次元をもつという仮定のもとで、上下限の制約がファセットを定める（<strong>補題1</strong>）。冗長な制約がないということである。また、Mišić や Kim らの定式化は入力を二値で表すが、射影した定式化は入力 \(w\) を直接もつので、\(w\) に線形の制約を足しやすいと論文は利点を挙げる。</p>
+  </section>
+
+  <section id="limits">
+    <div class="kicker">限界</div>
+    <h2>木を何本も重ねたり入力に制約を足したりすると、ideal ではなくなる</h2>
+    <p>木のアンサンブルでは木ごとに \(Q^{\mathrm{proj}}\) を作って交わりをとるが、この交わりは一般に ideal ではない。さらに弱い性質として、射影が元の変数のグラフの凸包に一致することを sharp というが、それも成り立たない。論文の Example 3 は1次元の木2本の平均（\(f^{(1)}\)：\(w \le 1\) で 1、それ以外で 4。\(f^{(2)}\)：\(w \le 2\) で 2、それ以外で 3）で、\(w = 1\)、\(z^{(1)} = (0, 1)\)、\(z^{(2)} = (0.5, 0.5)\)、\(y = 3.25\) が基底解になる（論文の添字を木ごとの葉の変数のベクトルに書き直した）。点 \((w, y) = (1, 3.25)\) はグラフの凸包の外にある（図1）。</p>
+    <figure class="narrow">
+      <img src="assets/fig3c_ensemble_not_sharp.png" alt="横軸 w（0 から 3）、縦軸 f(w) のグラフ。木1は w=1 で 1 から 4 に、木2は w=2 で 2 から 3 に跳ぶ。2本の平均は 1.5、3、3.5 の階段になり、その凸包が紫で塗られている。白丸で示した射影した定式化の端点のうち2つが凸包の外にある。">
+      <figcaption>図1　2本の木の平均（破線）のグラフの凸包（紫）と、射影した定式化の端点（白丸）。凸包の外に出る端点がある（論文の Figure 3 (c)、CC BY 4.0）。</figcaption>
+    </figure>
+    <p>入力に制約を足した場合も同様で、Example 4 では2次元の木に \(w_1 + w_2 \le 3\)（\(0 \le w_1, w_2 \le 3\)）を足すと、\(w_1 = 2/3,\ w_2 = 7/3,\ z = (2/3, 0, 1/3)\) という端数の解が現れる。それでも木ごとの端数の端点は消えるので、Mišić や big-M の定式化より多くの端数の解を除けると論文は述べ、実験で確かめている。</p>
+  </section>
+
+  <section id="expset-elbow">
+    <div class="kicker">提案手法 2　二値の分岐変数を使う定式化の強化</div>
+    <h2>同じ特徴量の分岐が重なるところで Mišić の制約を強めると、特徴量1つなら木が何本でも ideal になる</h2>
+    <p>Mišić の二値変数 \(x_{ij}\) には、\(x_{ij} = 1\) と決めると上のしきい値の変数もすべて 1 に決まるという、分枝のしやすさがある。論文はこの変数を残したまま、制約を2通りに強める。どちらも二値の解の集合は変えず、LP 緩和だけを縮める（命題2・命題5）。</p>
+    <ul class="def">
+      <li><span class="B">expset（式 8）</span>：Mišić の制約は「分岐 \(s\) を満たさなければ \(s\) の左の葉は 0」だが、\(x\) は 0 が続いてから 1 が続く形なので、\(s\) より小さいしきい値の分岐の左の葉もまとめて 0 にできる。\(s\) と同じ特徴量でしきい値が \(s\) 以下の分岐の左の葉の集合を \(\mathrm{below}(s)\)、しきい値が \(s\) 以上の分岐の右の葉の集合を \(\mathrm{above}(s)\) として、\(\sum_{l \in \mathrm{below}(s)} z_l \le x_{V(s)C(s)}\)、\(\sum_{l \in \mathrm{above}(s)} z_l \le 1 - x_{V(s)C(s)}\) に置き換える。同じ特徴量の分岐が2つあると LP 緩和が真に小さくなる（命題3）。</li>
+      <li><span class="B">elbow（式 9）</span>：経路の上で同じ特徴量について「\(\le\)」の後に「\(\ge\)」が来る（またはその逆の）入れ子の分岐に、\(\sum_{l \in \mathrm{right}(s)} z_l \le x_{V(s')C(s')} - x_{V(s)C(s)}\) のような切除を足す。Example 5 では、Mišić の \(\{z \le x_1,\ z \le 1 - x_2,\ x_2 \le x_1\}\) にある端点 \(z = x_1 = x_2 = 0.5\) が、\(z \le x_1 - x_2\) で消える（図2）。</li>
+    </ul>
+    <div class="pair">
+      <figure>
+        <img src="assets/fig5b_misic_fractional.png" alt="x1、x2、z の3次元の図。制約 z ≤ x1、z ≤ 1 − x2、x2 ≤ x1 と 0 から 1 の範囲で決まる多面体で、整数の頂点のほかに z = 0.5 付近の端点がある。">
+        <figcaption>図2(a)　Mišić の制約 \(z \le x_1,\ z \le 1 - x_2,\ x_2 \le x_1\) の多面体。端数の端点が残る（論文の Figure 5 (b)、CC BY 4.0）。</figcaption>
+      </figure>
+      <figure>
+        <img src="assets/fig5c_elbow_integer.png" alt="同じ3次元の座標で、制約 z ≤ x1 − x2 による多面体。端点はすべて整数の点になっている。">
+        <figcaption>図2(b)　入れ子の分岐の切除 \(z \le x_1 - x_2\) を使った多面体。端点はすべて整数（論文の Figure 5 (c)、CC BY 4.0）。</figcaption>
+      </figure>
+    </div>
+    <p>特徴量が1つ（\(d = 1\)）なら、expset の \(\mathrm{below}(s)\) と \(\mathrm{above}(s)\) が葉全体を2つに分けるので、制約が \(\sum_{l \in \mathrm{below}(s)} z_l = x_{V(s)C(s)}\) という等式になる。論文はこのときの制約行列が、列を2つの組に分けると行和の差が \(\{-1, 0, 1\}\) に収まる（Ghouila-Houri の条件）ことから完全単模であることを示し、<span class="B">木のアンサンブル全体の expset が ideal である</span>ことを証明する（<strong>定理4</strong>）。Mišić（2020）、Chen と Mišić（2021）、Kim ら（2022）の定式化にはこの性質がない。一方、elbow は特徴量1つでも ideal にならないことがシミュレーションで観察されている。</p>
+    <p>expset と elbow はどちらが常に強いわけでもない。同じ特徴量の分岐が別の枝にあるとき（論文の Figure 4a）は expset だけが端数の解を除き（Example 6）、入れ子の分岐より上に別の特徴量の分岐があるとき（Figure 4b）は elbow だけが除く（Example 7）。両方を入れると最も強くなる。定理1と定理4から論文は、<span class="B">木が少なく特徴量が多いときは射影した定式化（または Kim らの定式化）が、木が多く特徴量が少ないときは expset が強くなりやすい</span>という目安を示す。</p>
+  </section>
+
+  <section id="experiments">
+    <div class="kicker">実験</div>
+    <h2>深さ20の木16本で、射影した定式化の平均求解時間は Mišić の約10分の1だった</h2>
+    <p>合成データでは、報酬 \(r_i = \sum_{j=1}^{d} (1 - |w_{ij}|) + d \cdot \epsilon_i\)（\(w_i \sim U(-1,1)^d\)、\(\epsilon_i \sim U(0,1)\)）から scikit-learn でランダムフォレストを学習し、予測の最大化を Gurobi 11.0.1 で解いた（制限時間 1,800 秒、ほかは既定値）。入力には木を表す以外の制約を置いていない。比較したのは、射影した定式化（projected、式 4）、elbow（式 2 ＋ 式 9）、<span class="A">Mišić（式 2）</span>、<span class="A">Biggs ら（2022）の big-M</span>、<span class="A">Kim ら（2022）の multilinear</span> である。</p>
+    <p>深さ8（木1本あたり平均 189 葉）・特徴量5つでの問題の大きさ（論文 Table 2）を見ると、木8本で制約の数は projected が 88 本、Mišić が 4,546 本、big-M が 9,036 本、elbow が 4,888 本で、<span class="A">multilinear は 1,839,109 本</span>（非ゼロ係数は 2 億を超える）に達する。論文によると、ほかの定式化で約1秒で解ける問題を multilinear は 30 分以内に解けず、より大きな森ではどの問題も制限時間内に解けなかった（遅延制約生成などで速くなる余地はあると論文は断っている）。</p>
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead>
+          <tr><th>木の本数</th><th>1</th><th>2</th><th>4</th><th>8</th><th>16</th><th>32</th></tr>
+        </thead>
+        <tbody>
+          <tr class="sub"><td colspan="7">最適解までの平均時間（秒、1,800 秒で打ち切った試行は 1,800 秒として平均）</td></tr>
+          <tr><td class="B">projected（射影、式 4）</td><td class="B">0.47</td><td class="B">0.92</td><td class="B">2.16</td><td class="B">8.50</td><td class="B">103.30</td><td class="B">983.29</td></tr>
+          <tr><td>elbow（式 2 ＋ 式 9）</td><td>0.75</td><td>1.67</td><td>5.82</td><td>36.82</td><td>914.28</td><td>1,363.65</td></tr>
+          <tr><td class="A">Mišić（式 2）</td><td>0.98</td><td>2.09</td><td>6.83</td><td>49.14</td><td>1,111.25</td><td>1,552.09</td></tr>
+          <tr><td class="A">big-M（Biggs ら 2022）</td><td>1.00</td><td>1.96</td><td>6.15</td><td>56.16</td><td>628.49</td><td>1,477.53</td></tr>
+          <tr class="sub"><td colspan="7">1,800 秒以内に最適解に達しなかった試行の割合（%）</td></tr>
+          <tr><td class="B">projected</td><td>0</td><td>0</td><td>0</td><td>0</td><td class="B">0</td><td class="B">32</td></tr>
+          <tr><td>elbow</td><td>0</td><td>0</td><td>0</td><td>0</td><td>38</td><td>70</td></tr>
+          <tr><td class="A">Mišić</td><td>0</td><td>0</td><td>0</td><td>0</td><td>42</td><td>76</td></tr>
+          <tr><td class="A">big-M</td><td>0</td><td>0</td><td>0</td><td>0</td><td>14</td><td>66</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表1　深さ20（木1本あたり平均 2,761 葉）のランダムフォレストを最大化する問題の求解時間。特徴量1〜5つ × 10 データの 50 試行の平均（論文 Table 3）。</p>
+    <p>表1では、<span class="B">projected</span> がどの本数でも最も速く、1,800 秒以内に解けた割合も最も高い。論文はこれを平均で3〜4倍速いとまとめている。特徴量の数で分けた結果（論文 Figure 7）では、木が少ないときは elbow が速いことが多く、特徴量が1つのときは elbow の改善が大きいと論文は述べる。</p>
+    <p>LP 緩和の強さを、同じ変数を使う expset・elbow・expset＋elbow・Mišić の間で、木 2〜10 本、特徴量 1〜12 個について比べた（図3）。<span class="B">特徴量が1つのとき expset の LP 緩和の値は最適値に一致</span>し（定理4のとおり）、特徴量が少ないほど Mišić との差が大きい。特徴量が多いと差は小さくなり、論文は特徴量あたりの分岐が減るためだろうとみている。単独では expset の効果が elbow より大きく、両方を入れると最も強い。</p>
+    <figure class="narrow">
+      <img src="assets/fig8b_lp_gap_4trees.png" alt="木4本のランダムフォレストで、横軸が特徴量の数（1、2、4、8、12、対数軸）、縦軸が LP 緩和の最適性ギャップの折れ線図。misic（赤）は特徴量1で最も大きく、特徴量が増えると下がる。expset（青）と elbow+expset（緑）は特徴量1でギャップ 0 で、どの特徴量の数でも misic より小さい。elbow（紫）はその中間。">
+      <figcaption>図3　木4本での LP 緩和の最適性ギャップ（LP 緩和の値と最適値の差の割合）と特徴量の数（論文の Figure 8 (b)、CC BY 4.0）。</figcaption>
+    </figure>
+    <p>実データでは、Mišić（2020）がベンチマークに使った concrete（1,030 件、コンクリートの圧縮強度）と winequalityred（1,599 件、ワインの品質）で、10〜160 本の森を最適化した。どちらでも、<span class="B">projected</span> は特徴量が少ないときや木が少ないときに Mišić より相対的に速く、特徴量が多いときは <span class="A">Mišić</span> のほうが速いこともあった。LP 緩和は合成データと同じく、おおむね expset＋elbow、expset、Mišić の順に強かった。付録 I では、elbow や Mišić のように順序のある二値変数を使う定式化は分枝限定木のノードが big-M や projected よりかなり少なく、論文はこれを、分枝1回で多くの変数が決まるためだろうと説明している。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">最適決定木の研究の中での位置づけ</div>
+    <h2>木を学習する問題ではなく、学習済みの木の上で最適化する問題で、強い定式化をつくった研究である</h2>
+    <ul class="def">
+      <li><strong>解く問題</strong>：学習済みの決定木・木のアンサンブル \(\sum_t f^{(t)}(w)\) の予測を目的にもつ最適化で、入力 \(w\) と予測 \(y\) の関係を MIO で表す。入力に多面体の制約を足してもよい。</li>
+      <li><strong>分岐と前提</strong>：軸に平行な分岐の木（葉が超直方体）。入力の範囲は有界とする。斜めの分岐の木には、葉が軸に平行であることを使うこの論文の定式化はそのまま使えない。</li>
+      <li><strong>位置づけ</strong>：<a href="../oct/">OCT</a> や <a href="../strong-oct/">FlowOCT</a> が木の学習を MIO で強く書く研究なのに対し、この論文は木を学習したあとの「予測してから最適化する」段階の定式化を強める。Mišić（2020）、Biggs ら（2022）、Kim ら（2022）の定式化と比べ、木1本で ideal（射影）、特徴量1つの森で ideal（expset）という条件を示した。論文の脚注によれば、結果は Kim ら（2022）とは独立に得たもので、2020 年の前の版にある。</li>
+      <li><strong>限界と今後</strong>：木のアンサンブルや入力の制約を足すと ideal でなくなる。実験の結果が理論や直感と合わないこともあり、論文は市販のソルバーの複雑な動作のためとしている。今後の課題として、制約を足した場合の切除、葉の選択を対数個の二値変数で表す定式化、斜めの分岐の木への拡張を挙げる。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@article{biggs2025tight,
+  title   = {Tight mixed-integer optimization formulations for prescriptive trees},
+  author  = {Biggs, Max and Perakis, Georgia},
+  journal = {Machine Learning},
+  volume  = {114},
+  number  = {7},
+  pages   = {156},
+  year    = {2025},
+  doi     = {10.1007/s10994-025-06771-8}
+}</pre>
+    </div>
+    <p class="src">ページの数値と図は arXiv:2302.14744v2（2025年5月19日、CC BY 4.0）による。Machine Learning の出版版（オープンアクセス、CC BY 4.0）の本文は取得できず確認していない。書誌は Crossref で確認した（pages は論文番号 156）。所属は arXiv 版の表記である。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

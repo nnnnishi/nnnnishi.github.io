@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Literati：AO* による形状一般化木の最適な学習（論文解説）</title>
+<meta name="description" content="Literati: Towards Anytime Optimal Shape Generalized Trees via AO*（N. Upadhya, E. Cohen, NeurIPS 2026, arXiv:2609.09299）の非公式の解説。しきい値の分岐を区分定数の形状関数に広げた形状一般化木（SGT）を、AND/OR グラフと AO* で最適に学習する方法と、24 データでの実験結果をまとめる。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE — Japanese-only unofficial explainer (optimal decision tree survey)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Section: kicker label -> one-sentence claim (h2) -> short prose -> one figure.
+   Colour : two semantic accents only, used consistently in text, maths, figures and the teaser.
+            --a  (orange) = existing approaches: axis-aligned threshold splits, greedy SGT induction,
+                            and the weak spots of plain AO* (blind OR selection, one-sided AND selection)
+            --b  (blue)   = Literati: shape-function splits searched optimally with the AND/OR graph,
+                            CART-lookahead OR selection and round-robin AND selection
+   Lang   : Japanese only (unofficial explainer of someone else's paper). data-lang="ja" is fixed;
+            it stays only because ../../../assets/teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(1.85rem, 4.3vw, 2.95rem); font-weight: 650; line-height: 1.12; letter-spacing: -0.022em; max-width: 26ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.2rem; line-height: 1.65; max-width: 40rem; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-ja); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.25rem/1.25 var(--font-ja); }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-ja); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 24em; }
+h2, .lead, .subtitle, .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; position: relative; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.55rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+figure img.paperfig { display: block; width: 100%; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.75rem; }
+figure img.paperfig.narrow { max-width: 34rem; }
+figure img.paperfig.mid { max-width: 46rem; }
+
+/* ---------- self-drawn inline SVG ---------- */
+svg.fig { display: block; width: 100%; max-width: 58rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+p.src { font-size: 0.9rem; color: var(--muted); }
+
+/* ---------- interactive figure ---------- */
+.lab { max-width: var(--wide); border: 1px solid var(--hair); border-radius: 14px; padding: 1.4rem; display: grid; grid-template-columns: minmax(14rem, 17rem) 1fr; gap: 1.6rem; background: var(--paper); }
+.ctrl { display: flex; flex-direction: column; gap: 1rem; }
+.ctrl label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.92rem; font-weight: 600; }
+.ctrl output { font: 600 0.95rem var(--font-mono); }
+.ctrl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.ctrl input[type=range] { width: 100%; accent-color: var(--b); }
+.kv { display: grid; grid-template-columns: 1fr auto; gap: 0.36rem 0.8rem; font-size: 0.88rem; padding-top: 0.3rem; border-top: 1px solid var(--hair); }
+.kv span { color: var(--muted); }
+.kv output { font: 600 0.9rem var(--font-mono); color: var(--ink); text-align: right; }
+.kv output.B { color: var(--b); }
+.kv output.A { color: var(--a); }
+.lab svg { width: 100%; height: auto; display: block; }
+.note { font-size: 0.86rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- tables ---------- */
+.tblwrap { max-width: var(--wide); overflow-x: auto; position: relative; }
+table.tbl { border-collapse: collapse; font-size: 0.88rem; width: 100%; max-width: var(--wide); }
+table.tbl th, table.tbl td { padding: 0.45rem 0.5rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; white-space: nowrap; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl td.l, table.tbl th.l { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl td.A, table.tbl th.A { color: var(--a); font-weight: 600; }
+table.tbl td.B, table.tbl th.B { color: var(--b); font-weight: 600; }
+table.tbl tr.hl td { background: #F8FAFF; }
+table.tbl tr.grp td { background: var(--panel); color: var(--muted); font-size: 0.82rem; text-align: left; padding: 0.3rem 0.5rem; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; font-family: var(--font-ja); }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .lab { grid-template-columns: 1fr; padding: 1rem; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← 最適決定木 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">NeurIPS 2026 · arXiv:2609.09299</div>
+  <h1>Literati: Towards Anytime Optimal Shape Generalized Trees via AO*</h1>
+  <p class="subtitle">AO* による形状一般化木の最適な学習と、途中で打ち切っても良い木を返す探索</p>
+
+  <ul class="authors">
+    <li><b>Nakul Upadhya</b><span>Department of Mechanical and Industrial Engineering, University of Toronto</span></li>
+    <li><b>Eldan Cohen</b><span>Department of Mechanical and Industrial Engineering, University of Toronto</span></li>
+  </ul>
+
+  <p class="lead">最適決定木の手法はどれも軸に平行なしきい値の分岐 \(x_j \le \theta\) に限られ、<span class="A">非線形な効果を表すには同じ特徴量で何度も分岐する深い木が要る</span>。しきい値を区分定数の形状関数に置き換えた形状一般化木（SGT）は1つの分岐で表せることが増えるが、これまでの学習法は貪欲法で最適性の保証がなかった。本論文の Literati は <span class="B">SGT の学習を AND/OR グラフの探索に書き直して AO* で最適に解き、ノードの選び方を2か所変えて途中で打ち切っても良い木を返せるようにした</span>。24 の実データで、比較したどの木の手法よりも訓練精度とテスト精度の平均が高い。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://arxiv.org/abs/2609.09299">arXiv</a>
+    <a class="btn" href="https://github.com/upadhyan/literati">Code</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。しきい値の分岐では非線形な関係に同じ特徴量での分岐を重ねる必要があること、形状関数の候補が多すぎて既存の学習法が貪欲法にとどまること、形状関数を変化点1つずつ組み立てるAND/ORグラフとAO*の2つの選択規則、深さ6の訓練精度とテスト精度の平均の比較、まとめとタイトルの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">形状一般化木を初めて最適に学習</span><span class="d">形状関数を変化点1つずつ組み立てる AND/OR グラフを作り、木の構造と形状関数の複雑さを同時に最適にする。AO* が終われば、候補の変化点で作れる木の中で最適な木が得られる（論文の Proposition 1・2）。</span></li>
+    <li><span class="k">深さ 6 の訓練精度 92.69%</span><span class="d">24 データ・1 時間の制限で、K = 3 の Literati は深さ 6 で訓練精度の平均 92.69%（K = 1 でも 92.28%）。最適化の手法で次に高い LDS-DL8.5 は 90.50%、最適化でない SGT の ShapeTAO は 89.49% だった（論文の Table 1）。</span></li>
+    <li><span class="k">テスト精度の平均 90.6%</span><span class="d">ハイパーパラメータを調整し、各分割 15 分までの学習で比べると、テスト精度の平均は 90.6% で、論文が2位とする ShapeTAO（89.6%）より 1.0 ポイント高い。平均順位はどのベースラインより統計的に有意に高かった（論文の Table 2・Figure 4）。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景と課題</div>
+    <h2>最適決定木はしきい値の分岐に限られ、形状関数で分岐する木の学習は貪欲法しかなかった</h2>
+    <p>CART のような貪欲法は分岐を1つずつ局所的に決めるので、最良とはいえない複雑な木を作りやすい。そこで誤分類と木の複雑さの和を最小にする最適決定木の研究が進み、<a href="../dl85/">DL8.5</a>、<a href="../gosdt/">GOSDT</a>、<a href="../streed/">STreeD</a> などのキャッシュつき分枝限定法や、連続の特徴量をそのまま扱う <a href="../quant-bnb/">Quant-BnB</a>・<a href="../contree/">ConTree</a> が生まれた。ただし、どれも分岐は <span class="A">軸に平行なしきい値の比較 \(x_j \le \theta\)</span> である。特徴量と目的変数の関係が非線形だと、同じ特徴量で分岐を重ねた深い木が必要になる。</p>
+    <p>同じ著者らの先行研究が提案した形状一般化木（Shape Generalized Tree、SGT）は、しきい値の代わりに <span class="B">1つの特徴量の値を左右の枝に振り分ける区分定数の形状関数 \(f(x_j)\)</span> で分岐する。1つのノードで非線形な関係をとらえられるので、同じ特徴量での分岐の繰り返しが減り、木が小さくなる。分岐は1変数のままなので、形状関数を図にすれば読める（図1）。しかし SGT を学習する既存の方法（主に ShapeCART）は、ジニ不純度やエントロピーをノードごとに改善する貪欲法である。<a href="../tao/">TAO</a> のような後からの改良も、貪欲に作った最初の木の質に縛られる。</p>
+    <figure>
+      <img class="paperfig mid" src="assets/fig1_bean_tree.png" alt="Bean データで Literati が学習した深さ3、K=2 の形状一般化木。各ノードに1つの特徴量（Perimeter、Compactness、MinorAxisLength、ShapeFactor2、Area）のヒストグラムが描かれ、値の区間ごとに左右どちらの枝へ進むかが色分けされている。根の Perimeter は変化点1つ（0.19）、2段目の Compactness は -0.98 と 1.14、MinorAxisLength は 0.33 と 2.46 の2つの変化点を持ち、中央の区間とその外側で行き先が分かれる。葉は HOROZ、SEKER、DERMASON、SIRA、BOMBAY、CALI、BARBUNYA などの豆の品種。">
+      <figcaption>図1　Bean データで学習した深さ 3、\(K = 2\) の SGT。各ノードの横長の箱は分岐に使う特徴量の分布で、区間ごとに進む枝が色で分かれる。変化点が2つあるノードは「中央の区間とその外側」で分かれる（論文の Figure I.10、CC BY 4.0）。</figcaption>
+    </figure>
+  </section>
+
+  <section id="problem">
+    <div class="kicker">定式化</div>
+    <h2>誤分類数に内部ノードと変化点の数の罰則を足し、深さと変化点の上限のもとで最小にする</h2>
+    <p>分類のデータ \(\mathcal{D} = \{(\mathbf{x}_n, y_n)\}_{n=1}^N\)（\(\mathbf{x}_n \in \mathbb{R}^M\)）に対し、Literati は次の正則化つきの問題を解く（論文の Eq. 1）。</p>
+    <div class="eq">\[ \min_{T \in \mathcal{T}} \ \mathrm{Err}(T, \mathcal{D}) + \sum_{v \in I(T)} \bigl[\lambda + \alpha\, \mathbf{K}(f_v)\bigr] \quad \text{s.t.}\ \ \mathbf{K}(f_v) \le K\ \ \forall v \in I(T),\quad \operatorname{depth}(T) \le D \]</div>
+    <p>\(\mathrm{Err}\) は誤分類の数、\(I(T)\) は内部ノードの集合である。各内部ノード \(v\) は特徴量を1つ選び、区分定数の形状関数 \(f_v : \mathbb{R} \to \{0, 1\}\) で左右に振り分ける。\(\mathbf{K}(f_v)\) は、ノードに届いたデータのその特徴量の値を小さい順に並べたとき、行き先が切り替わる箇所（変化点）の数である。<span class="A">\(\mathbf{K}(f_v) = 1\) なら通常のしきい値の分岐</span>になり、<span class="B">\(\mathbf{K}(f_v)\) が大きいほど複雑な形状関数</span>になる。\(\lambda\) は内部ノード1つあたり、\(\alpha\) は変化点1つあたりの罰則で、上限 \(K\) と深さの上限 \(D\) は読みやすさを保ち、過学習を抑える。</p>
+    <p>この目的関数は左右の部分木に分かれるので、深さの残り \(d\) の部分問題の最適値は「葉にする」か「最良の形状関数で分岐する」かの小さいほうになる（論文の Eq. 2）。</p>
+    <div class="eq">\[ L^*_d(\mathcal{D}_v) = \min\Bigl( \mathrm{Err}(\mathcal{D}_v),\ \min_{f_v :\, \mathbf{K}(f_v) \le K} \lambda + \alpha\,\mathbf{K}(f_v) + L^*_{d-1}\bigl(\mathcal{D}_v(f_v)_L\bigr) + L^*_{d-1}\bigl(\mathcal{D}_v(f_v)_R\bigr) \Bigr) \]</div>
+    <p>この漸化式をそのまま探索に移すと、各ノードで条件を満たす形状関数をすべて並べることになり、探索グラフが爆発する。</p>
+  </section>
+
+  <section id="andor">
+    <div class="kicker">提案手法 1：AND/OR グラフ</div>
+    <h2>形状関数を変化点1つずつ組み立てる AND/OR グラフにすれば、AO* は最適でない複雑な形状関数を探索グラフに入れる前に見分けられる</h2>
+    <p>Literati は Eq. 2 をさらに分解し、形状関数を変化点1つずつ組み立てる（論文の Eq. 3・4）。変化点の集合 \(\mathbf{k}\) を持つ形状関数 \(f_j^{\mathbf{k}}\) の段階で、「ここで確定して左右の部分木へ進む」か、「\(\alpha\) を払って変化点を1つ足す」かを選ぶ。</p>
+    <div class="eq">\[ L^*_d(\mathcal{D}_v, j, \mathbf{k}) = \min\Bigl( L^*_{d-1}\bigl(\mathcal{D}_v(f_j^{\mathbf{k}})_L\bigr) + L^*_{d-1}\bigl(\mathcal{D}_v(f_j^{\mathbf{k}})_R\bigr),\ \ \alpha + \min_{\substack{u > \max(\mathbf{k}) \\ |\mathbf{k} \cup \{u\}| \le K}} L^*_d(\mathcal{D}_v, j, \mathbf{k} \cup \{u\}) \Bigr) \]</div>
+    <p>これを状態と行動の AND/OR グラフに対応させる（図2）。</p>
+    <ul class="def">
+      <li><strong>データ状態 \((\mathcal{D}_s, d)\)</strong>：ノードに届いたデータと深さの残り。行動は OR の関係で、<em>Split</em>（特徴量 \(j\) と最初の変化点 \(u\) を選ぶ行動で、費用は \(\lambda + \alpha\)）と <em>Leaf</em>（費用 0 で葉にする）のどれか1つを選べばよい。深さを使い切ったか、全データが同じクラスなら終端になる。</li>
+      <li><strong>形状関数状態 \((\mathcal{D}_s, d, j, \mathbf{k})\)</strong>：組み立て途中の分岐規則。<em>Commit</em> は \(f_j^{\mathbf{k}}\) でデータを左右に分け、2つの子のデータ状態へ進む。2つとも解く必要があるので AND の関係で、費用は 0 である。<em>Refine</em> は費用 \(\alpha\) で変化点 \(u > \max(\mathbf{k})\) を1つ足す。この順序の制約で、同じ変化点の集合を別の順番で作る重複を避ける。</li>
+    </ul>
+    <figure>
+      <img class="paperfig" src="assets/fig2_and_or_graph.png" alt="Literati の AND/OR グラフ。根のデータ状態 (D, d) から、費用 λ+α の Split の矢印が x1 の変化点 {1}、{2}、{3} や x2 の {1} の形状関数状態（長方形）へ伸び、Leaf の矢印が終端（八角形）へ伸びる。形状関数状態 x1:{1} からは、弧で結ばれた2本の Commit の矢印が左右の子のデータ状態（深さ d−1）へ、費用 α の Refinement の矢印が x1:{1,2} と x1:{1,3} の形状関数状態へ伸びる。長方形の中の白い部分は左、斜線の部分は右に振り分ける区間を表す。">
+      <figcaption>図2　Literati の AND/OR グラフ。丸はデータ状態、長方形は形状関数状態で、長方形の中の白と斜線が左右に振り分ける区間を表す。弧で結ばれた矢印は AND、弧のない矢印は OR の関係（論文の Figure 1、CC BY 4.0）。</figcaption>
+    </figure>
+    <p>このグラフのベルマン方程式の最適方策から作った木は Eq. 1 の最適解になる（論文の Proposition 1）。AO* は最適値の下界となる許容ヒューリスティック \(V\) を使い、方策が示すまだ展開していない状態を1つずつ展開する。データ状態と形状関数状態は、それぞれ次の値で初期化する。</p>
+    <div class="eq">\[ V(\mathcal{D}_s, d) = \min\bigl(\mathrm{Err}(\mathcal{D}_s), \lambda + \alpha\bigr), \qquad V(\mathcal{D}_s, d, j, \mathbf{k}) = \min\Bigl(\alpha,\ \sum_{b \in \{L, R\}} \min\bigl(\mathrm{Err}(\mathcal{D}_s(f_j^{\mathbf{k}})_b), \lambda + \alpha\bigr)\Bigr) \]</div>
+    <p>この \(V\) は探索の間ずっと下界のままである（論文の Proposition 2）。さらに \(\mathrm{Err}(\mathcal{D}_s) \le \lambda + \alpha\) なら、どの分岐も葉より良くならないので、展開せずに終端にできる（論文の Corollary 1）。</p>
+    <p><strong>変化点の候補</strong>：変化点の候補をすべて使うと、状態の数は \(O\bigl((MN^K)^{D+1}\bigr)\) まで増える（論文の Appendix A.4）。Literati は DPDT の適応的な離散化を借り、各データ状態で葉が \(B_d + 1\) 個以下の CART を学習して、そのしきい値（合計 \(B_d\) 個以下）を候補にする。状態の数は \(O\bigl(D \prod_{d=1}^{D} B_d^K\bigr)\) に抑えられる。その代わり、最適性が保証されるのはこの候補で作れる SGT の中だけである。論文は、条件をそろえれば Literati の最適値が DPDT 以下で、\(K = 1\) なら等しいことを示している（論文の Proposition 3）。</p>
+  </section>
+
+  <section id="anytime">
+    <div class="kicker">提案手法 2：途中で打ち切っても良い木を返す AO*</div>
+    <h2>OR では CART の先読みで有望な候補を選び、AND では左右の子を交互に展開すると、最適性を保ったまま良い木が早く見つかる</h2>
+    <p>途中で打ち切っても木を返せるように、Literati は各状態でそれまでに見つけた最良の解の値（primal bound）\(\overline{V}\) も持つ。許容ヒューリスティック \(V\) は双対の下界なので、\(Q(s, a) > \overline{V}(s)\) となる行動 \(a\) はその先が最適になりえず、枝刈りできる。ところが素の AO* では良い木がなかなか見つからず、\(\overline{V}\) が緩いので枝刈りもほとんど効かない。論文はその原因を、展開する状態を選ぶ段階の2か所に求める。</p>
+    <p><strong>OR の選択：ヒューリスティックが区別できない</strong>。木の上のほうでは葉の誤分類が \(\lambda, \alpha\) よりずっと大きい。新しい形状関数状態はどれも \(V = \min(2(\lambda + \alpha), \alpha) = \alpha\) で入るので、すべての Split の \(Q\) 値が \(\lambda + 2\alpha\) で並ぶ（図3）。1つを展開するとその \(Q\) 値が上がり、方策は次のまだ試していない候補へ移る。結果として <span class="A">AO* はすべての分岐の候補を1回ずつ展開してからでないと、どの部分木も深く探さない</span>。Literati は選択のためだけに、情報が多いが下界とは限らない（非許容の）2つめのヒューリスティック \(\widetilde{V}\) を持つ。<span class="B">データ状態では深さの残り \(d\) の CART を学習し、その誤分類数に内部ノード1つあたり \(\lambda + \alpha\) を足した値</span>を使う。展開する状態は \(\widetilde{V}\) が示す方策で選ぶ。ただし枝刈りと完了の判定は許容な \(V\) だけで行うので、\(\widetilde{V}\) は展開の順番しか変えず、終了時の方策は最適のままである。</p>
+    <figure>
+      <img class="paperfig narrow" src="assets/fig3_blind_heuristic.png" alt="区別できないヒューリスティックの問題。根のデータ状態の値は λ+2α で、3本の Split の辺の Q 値は、前の反復で展開した左の候補が λ+3α、ほかの2本がどちらも λ+2α。前の反復で展開した形状関数状態（値 2α）の下には、Commit の2つの子（λ+α）と、Q 値 2α の Refine の子（α）が2つある。この反復で選ばれるのは、まだ展開していない中央の候補（値 α）である。">
+      <figcaption>図3　区別できないヒューリスティックの問題。ノードの数字は \(V\)、辺の数字は \(Q\)。赤枠がこの反復で選ばれる状態、橙が前の反復で展開した状態。展開した候補の \(Q\) が \(\lambda + 3\alpha\) に上がり、方策は同じ \(\lambda + 2\alpha\) のほかの候補へ移る（論文の Figure 2、CC BY 4.0）。</figcaption>
+    </figure>
+    <p><strong>AND の選択：片方の子ばかり展開する</strong>。Commit の2つの子のどちらを先に探すかについて、先行研究の <a href="../branches/">Branches</a> は暫定解の値 \(\overline{V}\) が悪いほうを選ぶ。しかし左右の値に大きな差があると、<span class="A">悪いほうの値が十分に下がるまで何反復もその子ばかり展開し、もう片方は手つかずのまま</span>になる。Literati は <span class="B">2つの子がどちらも未解決なら選択のたびに左右を交互に選び（ラウンドロビン）</span>、片方が解ければ残りを選ぶ。</p>
+    <p>実装は Rust で、Python から呼べる。Branches と違い、データの部分集合をキーにした状態のキャッシュは持たない。代わりに、最近探索した 10,000 個のデータ状態の \(V, \overline{V}, \widetilde{V}\) の値だけを残し、枝刈りした状態はメモリから解放する（論文の Appendix B）。</p>
+    <figure>
+      <img class="paperfig mid" src="assets/fig4_ablation.png" alt="Eye-movements と Avila で、最適解までの距離を経過時間（対数軸）に対して描いた折れ線。Literati の組み合わせ（Ṽ で OR を選び、ラウンドロビンで AND を選ぶ青の実線）は最も早く急に下がり、0 に近づく。V で OR を選びラウンドロビンを使う紫の線や、Ṽ で OR を選び Ṽ が悪いほうの子を選ぶ橙の破線はそれより遅れて下がる。AND で値が悪いほうの子を選ぶ残りの3本（赤、緑、茶）は長いあいだ高い距離にとどまり、終盤にようやく下がる。">
+      <figcaption>図4　選択規則のアブレーション。Eye-movements と Avila（深さ 6、\(K = 3\)、1 時間の制限）で、最適解までの距離を経過時間に対して描いた。凡例の括弧は（OR の選び方、AND の選び方）で、RR はラウンドロビン、↑ は値が悪いほうの子を選ぶ規則（論文の Figure 3、CC BY 4.0）。</figcaption>
+    </figure>
+    <p>論文は Eye-movements、Avila、Page、Fault、Rice の5データで選択規則を1つずつ外して比べ、非許容ヒューリスティックとラウンドロビンはどちらも途中の解の質を上げ、両方を組み合わせた Literati が最も良いと報告している（論文の 4.1.1 節・Appendix D）。\(\widetilde{V}\) を暫定解の値や不純度に変えた比較では、CART の先読みは初めの数反復に \(10^{-2}\)〜\(10^{-1}\) 秒ほど余分にかかるが、多くのデータで実行時間を大きく縮め、展開の回数で見ると一貫して少ない展開で最適解に近づいた（論文の Appendix E）。</p>
+  </section>
+
+  <section id="optimization">
+    <div class="kicker">実験 1：最適化の性能（24 データ、深さ 3〜6）</div>
+    <h2>1 時間の制限で深さ 4〜6 の訓練精度が最も高く、\(K = 1\) でも DPDT より高い割合で最適性を証明した</h2>
+    <p>OpenML と UCI の 24 データ（736〜245,057 行。adult、avila、bean、electricity、skin など）を、ShapeCART の論文と同じものを使って比べた。5 分割で訓練・検証・テストを 70/10/20 に分け、深さ \(D \in \{3, \dots, 6\}\)、制限時間 1 時間、メモリ 64 GB で、正則化はすべて切っている。Literati は \(K \in \{1, 2, 3\}\) を変え、ShapeCART と ShapeTAO は最も緩い \(K = 3\) にした。事前に二値化する手法は特徴量を 16 個の分位点で区切り、DPDT と Literati は各深さで候補を \(B_d = 16\) 個とした。</p>
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead>
+          <tr><th>手法</th><th>\(K\)</th><th>\(D = 3\)</th><th>\(D = 4\)</th><th>\(D = 5\)</th><th>\(D = 6\)</th><th>証明率 \(D = 5\)</th><th>証明率 \(D = 6\)</th></tr>
+        </thead>
+        <tbody>
+          <tr class="grp"><td colspan="8">最適化でない手法</td></tr>
+          <tr><td>CART</td><td>1</td><td>79.60</td><td>82.70</td><td>85.65</td><td>87.64</td><td>—</td><td>—</td></tr>
+          <tr><td>AxTAO</td><td>1</td><td>80.25</td><td>84.04</td><td>86.55</td><td>88.46</td><td>—</td><td>—</td></tr>
+          <tr><td>ShapeCART</td><td>3</td><td>80.43</td><td>83.64</td><td>86.34</td><td>88.52</td><td>—</td><td>—</td></tr>
+          <tr><td>ShapeTAO</td><td>3</td><td>81.28</td><td>85.07</td><td>87.33</td><td>89.49</td><td>—</td><td>—</td></tr>
+          <tr class="grp"><td colspan="8">最適化（離散化なし）</td></tr>
+          <tr><td>ConTree</td><td>1</td><td class="A">84.12</td><td>86.68</td><td>86.13</td><td>84.35</td><td>33.3</td><td>25.0</td></tr>
+          <tr class="grp"><td colspan="8">最適化（分位点で事前に二値化）</td></tr>
+          <tr><td>Branches</td><td>1</td><td>81.17</td><td>79.53</td><td>79.11</td><td>79.07</td><td>5.8</td><td>8.3</td></tr>
+          <tr><td>STreeD</td><td>1</td><td>83.50</td><td>86.57</td><td>88.44</td><td>88.26</td><td>65.0</td><td>37.5</td></tr>
+          <tr><td>LDS-DL8.5</td><td>1</td><td>83.50</td><td>86.95</td><td>89.09</td><td>90.50</td><td>8.3</td><td>12.5</td></tr>
+          <tr><td>CADL8.5</td><td>1</td><td>83.50</td><td>86.14</td><td>87.29</td><td>84.12</td><td>38.3</td><td>12.5</td></tr>
+          <tr class="grp"><td colspan="8">最適化（適応的な離散化）</td></tr>
+          <tr><td>DPDT</td><td>1</td><td>83.56</td><td>87.03</td><td class="A">77.16</td><td class="A">71.52</td><td>45.8</td><td>12.5</td></tr>
+          <tr class="hl"><td class="B">Literati</td><td>1</td><td>83.56</td><td>87.28</td><td>89.91</td><td>92.28</td><td class="B">87.5</td><td>36.7</td></tr>
+          <tr class="hl"><td class="B">Literati</td><td>2</td><td>84.03</td><td>87.75</td><td>90.36</td><td>92.58</td><td>33.3</td><td>22.5</td></tr>
+          <tr class="hl"><td class="B">Literati</td><td>3</td><td class="B">84.13</td><td class="B">87.90</td><td class="B">90.46</td><td class="B">92.69</td><td>25.0</td><td>24.2</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表1　24 データの平均の訓練精度（%）と、最適性を証明できた割合（%）（論文の Table 1 から抜粋して転記）。証明率は離散化の方法が違う手法どうしでは直接比べられない、と論文は注意している。</p>
+    <p><strong>最適化そのものの力（\(K = 1\)）</strong>：\(K = 1\) の Literati は軸に平行なしきい値の木を作るので、形状関数の効果を除いて探索の力だけを比べられる。深さ 3〜5 では最適化の手法で最も速い。例外の Branches の平均時間が短いのは、メモリ不足で早く止まることが多いためである。深さ 4〜6 の訓練精度は比べた全手法で最も高い。深さ 3 だけは ConTree（84.12%）が最も高く、深さ 4〜6 では Literati が大きく上回る。DPDT とは \(K = 1\) で同じ探索空間を探すので、深さ 3 の訓練精度は一致し、時間は 46.57 秒から 18.22 秒に縮んだ。最適性を証明できた割合も深さ 5 で 45.8% に対して 87.5% と高い。論文はこれを、AO* で解く部分問題が減ったためとみている。</p>
+    <p><strong>形状関数の効果</strong>：\(K\) を 1 から 2 にするとどの深さでも訓練精度が約 0.4 ポイント上がり、2 から 3 では小さいが一貫して上がる。\(K = 3\) はどの深さでも最も高く、同じ \(K\) の ShapeCART・ShapeTAO と、どの最適決定木の手法も上回った。</p>
+    <p><strong>途中で打ち切ったときの解</strong>：証明率が下がる深い木でも、Literati の訓練精度は深さとともに上がり続ける。STreeD と LDS-DL8.5 も同じ傾向だが、Literati との差は深くなるほど開く。ConTree、CADL8.5、Branches は深くなると精度が落ちる。<span class="A">DPDT は時間切れのとき途中の解を返さない</span>ので、深さ 5・6 で 77.16%・71.52% まで下がる（解を返せなかった試行には葉1つの木の精度を入れている）。</p>
+    <figure>
+      <div class="lab" id="lab">
+        <div class="ctrl">
+          <label>
+            <span class="row"><span>深さの上限 \(D\)</span><output id="dOut">6</output></span>
+            <input type="range" id="labD" min="3" max="6" step="1" value="6">
+          </label>
+          <div class="kv">
+            <span>Literati \(K=3\) の訓練精度</span><output class="B" id="litAcc">—</output>
+            <span>Literati 以外で最高</span><output class="A" id="bestBase">—</output>
+            <span>Literati \(K=1\) の時間</span><output class="B" id="litRt">—</output>
+            <span>DPDT の時間</span><output class="A" id="dpdtRt">—</output>
+            <span>証明率 Literati \(K=1\)</span><output class="B" id="litPr">—</output>
+            <span>証明率 DPDT</span><output class="A" id="dpdtPr">—</output>
+          </div>
+          <p class="note" id="labNote"></p>
+        </div>
+        <div>
+          <svg id="labsvg" viewBox="0 0 560 448" role="img" aria-label="選んだ深さでの各手法の訓練精度の平均を横棒で比べる対話図。棒の右に平均の実行時間と、最適性を証明できた割合を示す。"></svg>
+        </div>
+      </div>
+      <figcaption>図5　深さを変えると、24 データの平均の訓練精度（棒）、平均の実行時間（秒）、最適性を証明できた割合（%）が切り替わる。灰色は最適化でない手法、橙は最適化のベースライン、青は Literati。値はすべて論文の Table 1 から転記した。</figcaption>
+    </figure>
+    <p>付録では、根に近いほど候補を多くする軽い離散化（\(B_D = 16\)、\(B_{D-1} = 8\)、それより下は 4）も試している。実行時間は桁で短くなり、訓練精度は下がる。\(K = 1\) の Literati-L と DPDT-L の訓練精度は深さ 6 以外で一致し、平均時間は Literati-L が短い（深さ 6 で 404.74 秒と 624.28 秒）。深さ 6 では Mini-Boone でどちらも収束しないが、Literati は途中の解を返せる（論文の Appendix G.1・Table 4）。同じ分位点の二値化で STreeD と比べた Literati-PreQuant も、深さ 3 の同点を除いて訓練精度が高い（深さ 6 で 91.74% と 88.26%、論文の Table 5）。</p>
+    <figure>
+      <img class="paperfig" src="assets/fig6_leaves.png" alt="avila、fault、page、rice、eye-movements の5データで、葉の数（横軸）に対する訓練精度（縦軸）を K=1、2、3 で描いた折れ線。どのデータでも K が大きいほど同じ葉の数で訓練精度が高く、差は avila と rice で大きい。K=2 と K=3 の差は K=1 と K=2 の差より小さい。">
+      <figcaption>図6　葉の数と訓練精度の関係（深さ 6、軽い離散化、\(\lambda\) を \(10^{-8}\)〜1 で 100 通り変えた）。誤差棒は分割間の標準偏差（論文の Figure F.7、CC BY 4.0）。</figcaption>
+    </figure>
+    <p>形状関数の利点は葉の数をそろえた比較でも見える（図6）。どのデータでも \(K\) を大きくすると同じ葉の数で訓練精度が上がり、差は Avila と Rice で大きい。Avila では、\(K = 1\) が葉 35 枚で達する訓練精度に \(K = 2\) は 25 枚で届き、Rice では葉 40 枚の \(K = 1\) と同じ精度に \(K = 2\) は 20 枚で届く。\(K = 2\) から 3 への改善は 1 から 2 への改善より常に小さい（論文の Appendix F）。</p>
+  </section>
+
+  <section id="generalization">
+    <div class="kicker">実験 2：汎化の性能</div>
+    <h2>15 分の学習予算でハイパーパラメータを調整しても、テスト精度の平均は 90.6% で最も高い</h2>
+    <p>各手法のハイパーパラメータを 200 回のランダムサーチで調整し、分割間の検証精度の平均が最も高い設定を選んだ。深さは 2〜6 から選び、学習は各分割 15 分までとした。Literati では正則化の係数（実装の lambda_・alpha_）を \(\{1, 2, 4, \dots, 64\}\) から選び（alpha_ ≤ lambda_、データ数で割る）、\(K \in \{2, 3\}\) や各深さの候補の数なども調整している（論文の Appendix C.1）。</p>
+    <div class="tblwrap">
+      <table class="tbl" style="max-width: 34rem;">
+        <thead><tr><th>手法</th><th>テスト精度の平均（%）</th></tr></thead>
+        <tbody>
+          <tr><td>CART</td><td>87.6</td></tr>
+          <tr><td>AxTAO</td><td>88.5</td></tr>
+          <tr><td>ShapeCART</td><td>89.1</td></tr>
+          <tr><td>ShapeTAO</td><td>89.6</td></tr>
+          <tr><td>Branches</td><td class="A">83.7</td></tr>
+          <tr><td>STreeD</td><td>88.5</td></tr>
+          <tr><td>LDS-DL8.5</td><td>89.6</td></tr>
+          <tr><td>CADL8.5</td><td>88.6</td></tr>
+          <tr><td>ConTree</td><td>85.5</td></tr>
+          <tr><td>DPDT</td><td>89.3</td></tr>
+          <tr class="hl"><td class="B">Literati</td><td class="B">90.6</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表2　24 データ・5 分割のテスト精度の平均（論文の Table 2 から転記）。</p>
+    <p>Literati のテスト精度の平均は 90.6% で、論文が2位とする ShapeTAO より 1.0 ポイント高い（表では LDS-DL8.5 も 89.6%）。データと分割にわたる平均順位でも、Literati は比べたどのベースラインより統計的に有意に上だった（論文の Figure 4。Wilcoxon 検定で、\(p \ge 0.05\) の手法どうしを同等とみなす）。データごとの表では、Avila で 79.4%（ShapeTAO 75.1%）、Gas-Drift で 99.0%（LDS-DL8.5 96.3%）、Eye-Movements で 63.5%（LDS-DL8.5・DPDT 59.7%）と差が大きい。一方、Eucalyptus（57.6%、ShapeTAO 60.5%）、Fault（76.5%、LDS-DL8.5 77.0%）、Bank（98.7%、Branches 99.27%）のように他の手法が上回るデータもある（論文の Appendix H・Table 8）。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">最適決定木の研究の中での位置づけ</div>
+    <h2>AO* による最適決定木の探索を、しきい値から形状関数の分岐へ広げた</h2>
+    <ul class="def">
+      <li><strong>解く問題と前提</strong>：連続の特徴量を持つ表形式データの多クラス分類で、誤分類数に内部ノード数と形状関数の変化点の数の罰則を足した目的を、深さと変化点の数の上限のもとで最小にする。分岐は1変数の区分定数の形状関数で、\(K = 1\) ならしきい値の木になる。最適性が保証されるのは、候補の変化点を作る関数 \(\Phi\)（既定では各状態で CART から作る適応的な離散化）で作れる木の中だけで、元の連続の特徴空間全体ではない。この制約は離散化を使う他の手法と同じだと論文は述べている。</li>
+      <li><strong>先行研究との違い</strong>：AND/OR グラフと AO* で最適な木を探す考え方は Martelli と Montanari のコスト考慮の決定木や <a href="../branches/">Branches</a> にもある。Literati は形状関数を変化点1つずつ組み立てる新しい AND/OR グラフと、途中の解を良くする2つの選択規則を加えた。候補しきい値の作り方は DPDT の適応的な離散化に従う。途中で打ち切っても良い解を返す <a href="../blossom/">Blossom</a>、LDS-DL8.5、<a href="../ca-dl85/">CA-DL8.5</a> と同じく、早く良い解を見つけることを狙うが、Literati は最良優先の AO* の中で展開の順番を変える。ShapeCART や ShapeTAO と違い、SGT を最適に学習する初めての手法である。</li>
+      <li><strong>限界と今後の課題</strong>：決定木と同じく主に表形式データ向けである。他の最適決定木の手法と同じく、データ数が多いと短い時間で最適性を証明するのは難しい。ただし途中で打ち切っても良い木を返せるので実用的だと論文は述べる。今後の課題として、この AO* の枠組みの中で別の許容・非許容ヒューリスティックを探すことを挙げている。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <p class="src">このページの数値・数式・表は arXiv:2609.09299v2（2026 年 11 月 2 日）の PDF と LaTeX 原稿にもとづく。付録（A〜I）まで読んだ。PDF は NeurIPS 2026 のカメラレディの体裁（40th Conference on Neural Information Processing Systems）で、会議録の巻・ページは確認できていないので BibTeX には入れていない。arXiv のライセンスは CC BY 4.0 なので、論文の図を出典を明記して転載した（図1〜4・6）。</p>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@inproceedings{upadhya2026literati,
+  title         = {Literati: Towards Anytime Optimal Shape Generalized Trees via {AO*}},
+  author        = {Upadhya, Nakul and Cohen, Eldan},
+  booktitle     = {40th Conference on Neural Information Processing Systems (NeurIPS 2026)},
+  year          = {2026},
+  eprint        = {2609.09299},
+  archivePrefix = {arXiv},
+  url           = {https://arxiv.org/abs/2609.09299}
+}</pre>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。論文の図は CC BY 4.0（Upadhya and Cohen, arXiv:2609.09299）にもとづいて転載しています。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- interactive figure: Table 1 by depth ----------
+(function () {
+  // Table 1 of the paper (train accuracy %, runtime s, proof obtained %), D = 3, 4, 5, 6.
+  var ROWS = [
+    { m: 'CART',      K: 1, g: 'n', acc: [79.60, 82.70, 85.65, 87.64], rt: [0.08, 0.11, 0.13, 0.16], pr: null },
+    { m: 'AxTAO',     K: 1, g: 'n', acc: [80.25, 84.04, 86.55, 88.46], rt: [5.41, 8.05, 10.98, 13.87], pr: null },
+    { m: 'ShapeCART', K: 3, g: 'n', acc: [80.43, 83.64, 86.34, 88.52], rt: [1.82, 1.96, 3.03, 3.84], pr: null },
+    { m: 'ShapeTAO',  K: 3, g: 'n', acc: [81.28, 85.07, 87.33, 89.49], rt: [3.85, 8.07, 17.26, 29.84], pr: null },
+    { m: 'ConTree',   K: 1, g: 'o', acc: [84.12, 86.68, 86.13, 84.35], rt: [388.18, 1869.40, 2542.97, 2700.91], pr: [95.8, 54.2, 33.3, 25.0] },
+    { m: 'Branches',  K: 1, g: 'o', acc: [81.17, 79.53, 79.11, 79.07], rt: [95.30, 155.23, 158.90, 152.59], pr: [62.5, 6.7, 5.8, 8.3] },
+    { m: 'STreeD',    K: 1, g: 'o', acc: [83.50, 86.57, 88.44, 88.26], rt: [169.90, 413.52, 1693.70, 2445.12], pr: [99.2, 91.7, 65.0, 37.5] },
+    { m: 'LDS-DL8.5', K: 1, g: 'o', acc: [83.50, 86.95, 89.09, 90.50], rt: [620.79, 2459.50, 3300.01, 3212.81], pr: [87.5, 37.5, 8.3, 12.5] },
+    { m: 'CADL8.5',   K: 1, g: 'o', acc: [83.50, 86.14, 87.29, 84.12], rt: [315.62, 1179.99, 2481.14, 3154.14], pr: [91.7, 79.2, 38.3, 12.5] },
+    { m: 'DPDT',      K: 1, g: 'o', acc: [83.56, 87.03, 77.16, 71.52], rt: [46.57, 488.23, 2387.41, 3217.40], pr: [100.0, 95.8, 45.8, 12.5] },
+    { m: 'Literati',  K: 1, g: 'l', acc: [83.56, 87.28, 89.91, 92.28], rt: [18.22, 259.14, 1156.29, 2587.19], pr: [100.0, 97.5, 87.5, 36.7] },
+    { m: 'Literati',  K: 2, g: 'l', acc: [84.03, 87.75, 90.36, 92.58], rt: [60.82, 851.76, 2672.71, 2817.87], pr: [100.0, 87.5, 33.3, 22.5] },
+    { m: 'Literati',  K: 3, g: 'l', acc: [84.13, 87.90, 90.46, 92.69], rt: [162.93, 1393.71, 2832.73, 2782.09], pr: [100.0, 82.5, 25.0, 24.2] }
+  ];
+  var COL = { n: '#94A3B8', o: '#C2410C', l: '#1D4ED8' };
+  var NS = 'http://www.w3.org/2000/svg';
+  var svg = document.getElementById('labsvg');
+  function mk(t, a, txt, parent) {
+    var e = document.createElementNS(NS, t);
+    for (var k in a) e.setAttribute(k, a[k]);
+    if (txt != null) e.textContent = txt;
+    (parent || svg).appendChild(e);
+    return e;
+  }
+  var X0 = 132, XW = 250, LO = 70, HI = 95;
+  function xOf(v) { return X0 + (Math.max(LO, Math.min(HI, v)) - LO) / (HI - LO) * XW; }
+  var title = mk('text', { x: 8, y: 20, 'font-size': 14, 'font-weight': 650, fill: '#16202E' }, '');
+  mk('text', { x: 492, y: 44, 'font-size': 11.5, fill: '#5B6676', 'text-anchor': 'end' }, '時間（秒）');
+  mk('text', { x: 552, y: 44, 'font-size': 11.5, fill: '#5B6676', 'text-anchor': 'end' }, '証明率');
+  [70, 75, 80, 85, 90, 95].forEach(function (v) {
+    mk('line', { x1: xOf(v), y1: 52, x2: xOf(v), y2: 52 + ROWS.length * 29, stroke: v === 70 ? '#CBD2DC' : '#EEF0F3', 'stroke-width': 1 });
+    mk('text', { x: xOf(v), y: 52 + ROWS.length * 29 + 16, 'font-size': 11, fill: '#5B6676', 'text-anchor': 'middle' }, v + '%');
+  });
+  mk('text', { x: X0 + XW / 2, y: 52 + ROWS.length * 29 + 34, 'font-size': 11.5, fill: '#5B6676', 'text-anchor': 'middle' }, '訓練精度の平均（横軸は 70% から）');
+  var items = ROWS.map(function (r, i) {
+    var y = 56 + i * 29;
+    var name = r.m + (r.g === 'l' || r.m.indexOf('Shape') === 0 ? '（K=' + r.K + '）' : '');
+    mk('text', { x: X0 - 8, y: y + 15, 'font-size': 12, 'font-weight': r.g === 'l' ? 700 : 500, fill: r.g === 'l' ? '#1D4ED8' : '#16202E', 'text-anchor': 'end' }, name);
+    var bar = mk('rect', { x: X0, y: y + 3, width: 0, height: 16, rx: 3, fill: COL[r.g] });
+    var val = mk('text', { x: X0, y: y + 15, 'font-size': 11.5, 'font-weight': 650, fill: COL[r.g] === '#94A3B8' ? '#5B6676' : COL[r.g] }, '');
+    var rt = mk('text', { x: 492, y: y + 15, 'font-size': 11.5, fill: '#16202E', 'text-anchor': 'end', 'font-family': 'ui-monospace, Menlo, monospace' }, '');
+    var pr = mk('text', { x: 552, y: y + 15, 'font-size': 11.5, fill: '#16202E', 'text-anchor': 'end', 'font-family': 'ui-monospace, Menlo, monospace' }, '');
+    return { r: r, bar: bar, val: val, rt: rt, pr: pr };
+  });
+
+  var dIn = document.getElementById('labD');
+  var out = function (id) { return document.getElementById(id); };
+  function fmtRt(v) { return v < 10 ? v.toFixed(2) : v < 1000 ? v.toFixed(1) : Math.round(v).toLocaleString('en-US'); }
+  function update() {
+    var D = Number(dIn.value), i = D - 3;
+    out('dOut').textContent = String(D);
+    title.textContent = '深さ D = ' + D + ' での 24 データの平均（論文 Table 1）';
+    items.forEach(function (it) {
+      var a = it.r.acc[i], x = xOf(a);
+      it.bar.setAttribute('width', (x - X0).toFixed(1));
+      it.val.setAttribute('x', (x + 5).toFixed(1));
+      it.val.textContent = a.toFixed(2);
+      it.rt.textContent = fmtRt(it.r.rt[i]);
+      it.pr.textContent = it.r.pr ? it.r.pr[i].toFixed(1) + '%' : '—';
+    });
+    var best = null;
+    ROWS.forEach(function (r) { if (r.g !== 'l' && (!best || r.acc[i] > best.acc[i])) best = r; });
+    var lit1 = ROWS[10], lit3 = ROWS[12], dpdt = ROWS[9];
+    out('litAcc').textContent = lit3.acc[i].toFixed(2) + '%';
+    out('bestBase').textContent = best.m + ' ' + best.acc[i].toFixed(2) + '%';
+    out('litRt').textContent = fmtRt(lit1.rt[i]) + ' 秒';
+    out('dpdtRt').textContent = fmtRt(dpdt.rt[i]) + ' 秒';
+    out('litPr').textContent = lit1.pr[i].toFixed(1) + '%';
+    out('dpdtPr').textContent = dpdt.pr[i].toFixed(1) + '%';
+    var notes = {
+      3: '深さ 3 では ConTree が最も高く（84.12%）、K = 1 の Literati は DPDT と同じ 83.56% を半分以下の時間で得る。',
+      4: '深さ 4 から K = 1 の Literati でも全手法で最も高くなり、証明率も 97.5% と最も高い。',
+      5: '深さ 5 では DPDT が時間切れで途中の解を返せず 77.16% に下がる。K = 1 の Literati の証明率は 87.5% と最も高い。',
+      6: '深さ 6 では証明率がどの手法でも 40% を下回るが、K = 1 の Literati でも訓練精度は 92.28% と最も高い。'
+    };
+    out('labNote').textContent = notes[D];
+  }
+  dIn.addEventListener('input', update);
+  update();
+})();
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

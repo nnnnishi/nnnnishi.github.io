@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CEDAR：GPU で解く連続特徴量の最適回帰木（論文解説）</title>
+<meta name="description" content="CEDAR: CUDA-Enabled Decision-Tree Algorithm for Regression（AAAI 2027、arXiv:2612.21706）の非公式の解説。根のしきい値の区間を下界でまとめて刈り込み、残った部分木を GPU でまとめて厳密に解くことで、連続特徴量の最適回帰木を深さ 4 まで証明する。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE — Japanese-only unofficial explainer (optimal decision tree survey)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Section: kicker label -> one-sentence claim (h2) -> short prose -> one figure.
+   Colour : two semantic accents only, used consistently in text, maths, figures and the teaser.
+            --a  (orange) = limitations of existing exact methods (binarized DP losing the optimum or
+                         running out of memory, MIQP growing with n, CPU-bound continuous B&B)
+            --b  (blue)   = CEDAR (gap bounds, best-first search, batched GPU waves, its results)
+   Lang   : Japanese only (unofficial explainer of someone else's paper). data-lang="ja" is fixed;
+            it stays only because ../../../assets/teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-ja); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.3rem/1.15 var(--font-ja); }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-ja); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 24em; }
+h2, .lead, .subtitle, .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+
+/* ---------- self-drawn inline SVG & paper PNG ---------- */
+svg.fig { display: block; width: 100%; max-width: 52rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+.figcard { border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.7rem 0.8rem 0.6rem; }
+.figcard img { display: block; width: 100%; height: auto; border-radius: 6px; }
+.figcard.narrow { max-width: 34rem; }
+p.src { font-size: 0.9rem; color: var(--muted); }
+
+/* ---------- results tables ---------- */
+.tblwrap { max-width: var(--wide); overflow-x: auto; }
+table.tbl { border-collapse: collapse; font-size: 0.88rem; width: 100%; max-width: var(--wide); }
+table.tbl th, table.tbl td { padding: 0.38rem 0.55rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; white-space: nowrap; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl thead tr.grp th { border-bottom: 1px solid var(--hair); text-align: center; }
+table.tbl td.A, table.tbl th.A { color: var(--a); font-weight: 600; }
+table.tbl td.B, table.tbl th.B { color: var(--b); font-weight: 600; }
+table.tbl tr.rs td { background: #F8FAFF; }
+table.tbl td.l, table.tbl th.l { text-align: left; white-space: normal; }
+table.tbl.narrow { max-width: 42rem; }
+
+/* ---------- BibTeX ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; font-family: var(--font-ja); }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。正確な内容は論文本文を確認してください。<a href="../../">← 最適決定木 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">AAAI 2027 · arXiv:2612.21706</div>
+  <h1>CEDAR: CUDA-Enabled Decision-Tree Algorithm for Regression</h1>
+  <p class="subtitle">GPU で解く連続特徴量の最適回帰木</p>
+
+  <ul class="authors">
+    <li><b>Cristobal Heredia Galleguillos</b><span>Department of Industrial and Management Systems Engineering, University of South Florida</span></li>
+    <li><b>Yifan Li</b><span>Department of Computer Science, University of Illinois Urbana-Champaign</span></li>
+    <li><b>Pedro Chumpitaz-Flores</b><span>Department of Industrial and Management Systems Engineering, University of South Florida</span></li>
+    <li><b>Kaixun Hua</b><span>Department of Industrial and Management Systems Engineering, University of South Florida</span></li>
+  </ul>
+
+  <p class="lead">連続特徴量の最適回帰木を求める既存の厳密解法は、<span class="A">二値化して最適性を失うか、すべてのしきい値を符号化して問題を膨らませるか、連続値のまま CPU で浅い木だけを解くか</span>のどれかだった。CEDAR は根のしきい値を区間に分けて分枝限定法で探索し、<span class="B">区間ごとの下界で候補の大半を評価せずに刈り込み、残った候補の部分木を GPU でまとめて厳密に解く</span>。最大 710 万件を含む 43 の公開データで、深さ 2 と 3 では全データ、深さ 4 では 36 データの最適性を証明した。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://arxiv.org/abs/2612.21706">arXiv</a>
+    <a class="btn" href="https://github.com/datalab-hua/CEDAR">Code</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。既存の厳密解法の限界、根のしきい値の区間を下界で刈り込む仕組み、区間をまとめて GPU の wave で解く仕組み、43 データで最適性を証明した数、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">深さ 4 まで連続値のまま証明</span><span class="d">43 データのうち、深さ 2 と 3 では全データ、深さ 4 では 36 データで最適性を証明した。深さ 3 の Quant-BnB は 32 データ、深さ 4 の STreeD（全しきい値の二値化）は 9 データにとどまる。</span></li>
+    <li><span class="k">しきい値の区間をまとめて捨てる</span><span class="d">区間の両端で解いた部分木の値から、区間の中のすべてのしきい値に共通の下界を作る。Auto MPG の深さ 3 の例では根の候補 495 個のうち 347 個を評価せずに刈り込んだ。</span></li>
+    <li><span class="k">候補を束ねて GPU で一度に解く</span><span class="d">根のしきい値を束ねた wave で、部分木の問題を GPU 上で並列に厳密に解く。1 回に 1 個ずつ解くと、深さ 3 で 5 秒以上かかる 17 データでは幾何平均で 11.1 倍遅くなった。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>連続特徴量の最適回帰木は二値化で最適性を失うか、問題が膨らむか、CPU で浅い木しか解けないかのどれかだった</h2>
+    <p>CART などの貪欲法は分岐を 1 つずつ決めるため、できた木の良さを保証できない。論文は「最適」を、最大深さを決めた軸に平行な木すべての中で、二乗誤差と分岐の数への罰則の和を最小にすることと定める。最適な木を求める問題は二値分類でも NP 完全である（<a href="../hyafil-rivest/">Hyafil &amp; Rivest 1976</a>）。</p>
+    <p>厳密解法には 2 つの流れがある。木全体を混合整数最適化（MIP）で表す方法は副制約を入れやすいが、<span class="A">変数がデータ数とともに増える</span>。部分木を独立な部分問題として動的計画法と分枝限定法で解く方法（<a href="../dl85/">DL8.5</a>、<a href="../gosdt/">GOSDT</a>、<a href="../murtree/">MurTree</a>、<a href="../streed/">STreeD</a>）は大きな問題まで解けるが、ほとんどが<span class="A">連続特徴量の事前の二値化</span>を前提にする。元の連続データの最適解を保てるのは、すべてのしきい値を符号化する二値化だけである。二値化せずにしきい値で直接分枝する <a href="../contree/">ConTree</a> や Hua ら（2022）の縮約空間の分枝限定法は分類向けで、CPU で動く。</p>
+    <p>回帰木では、Bertsimas &amp; Dunn（2019）の混合整数二次計画（ORT）、<a href="../osrt/">OSRT</a>、<a href="../piecewise-regression/">van den Bos ら（2024）</a>があるが、後の 2 つは二値化したしきい値の上で最適化する。連続値で分枝して大域最適性を証明できる回帰の手法は、著者らの知る限り <a href="../quant-bnb/">Quant-BnB</a> だけで、<span class="A">CPU で動き、実用になるのは浅い木と中程度のデータ数まで</span>である。一方 GPU は決定木の学習では貪欲法、アンサンブル、確率的なメタヒューリスティクスにしか使われてこなかった。論文は、最適性を証明する決定木の学習に GPU の並列計算を使った先行研究はないと述べている。</p>
+  </section>
+
+  <section id="formulation">
+    <div class="kicker">問題と書き換え</div>
+    <h2>MIQP を木の目的関数に書き換えると、しきい値を隣り合う観測値の中点に限っても最適値は変わらない</h2>
+    <p>\(n\) 件のデータ \(x_i \in \mathbb{R}^p\)、\(y_i \in \mathbb{R}\) から、最大深さ \(D\) で、どの葉にも \(n_{\min}\) 件以上のデータが入る回帰木 \(F\) を学習する。目的関数は分岐しない木の二乗誤差和 \(\hat{L} = \sum_i (y_i - \bar{y})^2\) で割った二乗誤差と、使った分岐の数 \(R(F)\) への罰則の和である。</p>
+    <div class="eq">\[ \mathcal{L}(F) = \frac{1}{\hat{L}} \sum_{i=1}^{n} \bigl(F(x_i) - y_i\bigr)^2 + \lambda\, R(F) \]</div>
+    <p>論文はまず、Bertsimas &amp; Dunn（2019）の形でこの問題を混合整数二次計画（MIQP）に書き、各データの葉への割当て \(z_{it}\) を含むこの MIQP が、木そのものの上で次の \(J(F)\) を最小にする問題と同値であることを示す（Proposition 1）。最適値は \(\hat{L}\) 倍だけ違い、最適解どうしは同じデータの分割を与える。</p>
+    <div class="eq">\[ J(F) = \mathrm{SSE}(F) + \alpha\, \bigl|\mathcal{T}_D^\star(F)\bigr|, \qquad \alpha = \lambda \hat{L} \]</div>
+    <p>ここで \(\mathcal{T}_D^\star(F)\) は実際に分岐している内部ノードの集合である。次に、しきい値の候補を各特徴量の隣り合う異なる値の中点に限っても、データの分割と目的関数の値が同じ木が必ずあり、最小値は変わらない（Lemma 2）。各特徴量の並べ替えの順位表と、\(y\)・\(y^2\) の累積和を前もって持っておけば、葉の誤差</p>
+    <div class="eq">\[ \mathrm{LeafSSE}(S) = \sum_{i \in S} y_i^2 - \frac{1}{|S|}\Bigl(\sum_{i \in S} y_i\Bigr)^2 \]</div>
+    <p>は、\(S\) がその順序で連続していれば定数時間で引ける。そうでなくても、1 回の走査で特徴量のすべての候補しきい値を償却定数時間で評価できる。こうして、分岐 1 回の評価が GPU 向きの単純な足し引きになる。</p>
+  </section>
+
+  <section id="bounds">
+    <div class="kicker">区間の下界</div>
+    <h2>根のしきい値の区間は両端で解いた部分木の値と、間にあるデータの緩和で下から抑えられる</h2>
+    <p>根の特徴量 \(j_1\) と、すでに評価した 2 つのしきい値の位置 \(k_p &lt; k_n\) を決める。その間の位置 \(k\) で根を分けると、並べ替えの順で \(k_p\) 番目までのデータは必ず左、\(k_n + 1\) 番目からは必ず右に入り、間のデータだけが \(k\) によって左右が変わる。論文はこの間のデータを曖昧集合 \(\mathcal{A}\) と呼ぶ（図1）。根で分けた木の目的関数は左右の部分木に分かれるので、位置 \(k\) の最良の木の値は \(J^\star(k) = J^\star_L(k) + J^\star_R(k) + \alpha\) である。</p>
+    <ul class="def">
+      <li><span class="B">区間の刈り込み（Sub-Interval Pruning）</span>：しきい値を右へ動かすと左の部分木にはデータが増えるだけで、右からは減るだけである。\(n_{\min} = 1\) では部分木の最適値はデータを足すと下がらないので、区間の中のすべての \(k\) について次が成り立つ。両端の値は GPU がすでに計算しているので、追加の計算はいらない。<a href="../contree/">ConTree</a> の区間の下界を、罰則つきの回帰に合わせたものである。
+        <div class="eq">\[ J^\star(k) \;\ge\; J^\star_L(k_p) + J^\star_R(k_n) + \alpha \;=:\; \Delta_{\mathrm{SP}} \]</div></li>
+      <li><span class="B">MIQP の緩和（自由葉の下界）</span>：MIQP からデータの経路を決める制約を外すと、曖昧集合の各データは、完全な木の最大 \(L = 2^D\) 枚の葉のどれにでも入れる。このときの \(\mathcal{A}\) の最小の二乗誤差は、並べた目的変数を最大 \(L\) 個の連続した組に分けて厳密に求まる（\(O(n_A L \log n_A)\) 時間、\(n_A = |\mathcal{A}|\)）。これを \(\Delta_{\mathrm{free}}\) とする。区間の中に目印の位置をいくつか置き、手前の部分は左の \(L/2\) 枚、奥の部分は右の \(L/2\) 枚の葉にしか入れないとして強めることもできる。計算はすべて CPU 側で行い、GPU の仕事は増えない。</li>
+    </ul>
+    <div class="eq">\[ \mathrm{Gap}_{\mathrm{LB}}(j_1, k_p, k_n) = \Delta_{\mathrm{SP}} + \Delta_{\mathrm{free}} \]</div>
+    <p>\(\mathrm{Gap}_{\mathrm{LB}}\) がそれまでの最良の木の値 \(U\) 以上なら、区間の中のしきい値はひとつも評価せずに捨ててよい。\(\Delta_{\mathrm{SP}}\) は常に使い、\(\Delta_{\mathrm{free}}\) は使うかどうかを実行ごとに選べる。\(n_{\min} = 1\)、目的変数の幅を \(\omega = \max_i y_i - \min_i y_i\) とすると、区間の中のどの \(k\) でも \(J^\star(k) - |\mathcal{A}|\,\omega^2 \le \mathrm{Gap}_{\mathrm{LB}} \le J^\star(k)\) が成り立つ（Proposition 3）。区間を細かく分けて曖昧集合が小さくなるほど、下界は区間の中の各しきい値の値に近づく。ただし、この命題はどれだけ刈り込めるかを事例によらずに保証するものではない、と論文は断っている。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 820 330" role="img" aria-label="根の特徴量で並べたデータの上に、評価済みのしきい値 k_p と k_n を置いた模式図。k_p より手前のデータは必ず左の部分木、k_n より奥のデータは必ず右の部分木に入り、その間の曖昧集合 A だけが根のしきい値の位置で左右が変わる。下界は左端の部分木の値、右端の部分木の値、根の罰則、曖昧集合を最大 L 個の組に分けたときの誤差の和で、これが暫定解の値 U 以上なら区間の中の候補を評価せずに捨てる。">
+        <text x="20" y="28" font-size="14.5" font-weight="650" fill="#16202E">根のしきい値の区間（ギャップ）と下界の組み立て（模式図）</text>
+        <text x="20" y="62" font-size="12.5" fill="#5B6676">根の特徴量 j₁ で並べたデータ（左ほど小さい値）</text>
+        <!-- left fixed region -->
+        <rect x="30" y="86" width="262" height="52" rx="8" fill="#F2F4F7" stroke="#5B6676" stroke-width="1.2"/>
+        <!-- ambiguous region -->
+        <rect x="300" y="86" width="230" height="52" rx="8" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.6"/>
+        <!-- right fixed region -->
+        <rect x="538" y="86" width="252" height="52" rx="8" fill="#F2F4F7" stroke="#5B6676" stroke-width="1.2"/>
+        <g fill="#5B6676">
+          <circle cx="50" cy="112" r="6"/><circle cx="84" cy="112" r="6"/><circle cx="118" cy="112" r="6"/><circle cx="152" cy="112" r="6"/><circle cx="186" cy="112" r="6"/><circle cx="220" cy="112" r="6"/><circle cx="254" cy="112" r="6"/>
+          <circle cx="572" cy="112" r="6"/><circle cx="606" cy="112" r="6"/><circle cx="640" cy="112" r="6"/><circle cx="674" cy="112" r="6"/><circle cx="708" cy="112" r="6"/><circle cx="742" cy="112" r="6"/><circle cx="772" cy="112" r="6"/>
+        </g>
+        <g fill="#1D4ED8">
+          <circle cx="324" cy="112" r="6"/><circle cx="358" cy="112" r="6"/><circle cx="392" cy="112" r="6"/><circle cx="426" cy="112" r="6"/><circle cx="460" cy="112" r="6"/><circle cx="494" cy="112" r="6"/>
+        </g>
+        <!-- endpoint thresholds -->
+        <line x1="296" y1="74" x2="296" y2="150" stroke="#16202E" stroke-width="2.4"/>
+        <line x1="534" y1="74" x2="534" y2="150" stroke="#16202E" stroke-width="2.4"/>
+        <text x="296" y="168" font-size="13" font-weight="650" fill="#16202E" text-anchor="middle">k_p（評価済み）</text>
+        <text x="534" y="168" font-size="13" font-weight="650" fill="#16202E" text-anchor="middle">k_n（評価済み）</text>
+        <line x1="409" y1="80" x2="409" y2="144" stroke="#1D4ED8" stroke-width="1.6" stroke-dasharray="4 4"/>
+        <text x="409" y="76" font-size="12" fill="#1D4ED8" text-anchor="middle">区間の中の k</text>
+        <!-- labels under regions -->
+        <text x="161" y="196" font-size="13" font-weight="650" fill="#16202E" text-anchor="middle">必ず左の部分木に入る</text>
+        <text x="161" y="216" font-size="12.5" fill="#5B6676" text-anchor="middle">→ 左端で解いた値 J*_L(k_p)</text>
+        <text x="415" y="196" font-size="13" font-weight="650" fill="#1D4ED8" text-anchor="middle">曖昧集合 A</text>
+        <text x="415" y="216" font-size="12.5" fill="#1D4ED8" text-anchor="middle">k によって左右が変わる</text>
+        <text x="664" y="196" font-size="13" font-weight="650" fill="#16202E" text-anchor="middle">必ず右の部分木に入る</text>
+        <text x="664" y="216" font-size="12.5" fill="#5B6676" text-anchor="middle">→ 右端で解いた値 J*_R(k_n)</text>
+        <!-- formula box -->
+        <rect x="30" y="238" width="760" height="76" rx="10" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="1.6"/>
+        <text x="50" y="266" font-size="14" font-weight="700" fill="#1D4ED8">Gap_LB = J*_L(k_p) + J*_R(k_n) + α + Δ_free（A を最大 L 個の組に分けたときの誤差）</text>
+        <text x="50" y="294" font-size="13" fill="#16202E">Gap_LB ≥ U（暫定解の値）なら、区間の中のしきい値をひとつも評価せずに捨てる。そうでなければ区間を分ける</text>
+      </svg>
+      <figcaption>図1　根のしきい値の区間に対する下界の組み立て（論文の 3 節と付録 E・F にもとづく模式図）。点の数は説明のためのもので、データではない。</figcaption>
+    </figure>
+  </section>
+
+  <section id="gpu-search">
+    <div class="kicker">GPU を使う分枝限定法</div>
+    <h2>区間を下界の小さい順に取り出し、残ったしきい値の部分木を GPU の 1 回の wave でまとめて厳密に解く</h2>
+    <p>CPU 側（ホスト）は根のしきい値の区間を分枝限定法で探索し、GPU は深さ \(D-1\) の部分問題を束ごとに厳密に解く（図2）。流れは次のとおりである。</p>
+    <ul class="def">
+      <li><span class="B">初期化</span>：分岐しない木と CART の木の良いほうを暫定解 \(U\) とする。データの大きさと GPU の空きメモリから、1 回の wave で送るしきい値の上限 \(B_{\max}\) を実行時に決める。各特徴量の両端、中央、深さ 1 の発見的手法で選んだ 2 つの計 5 個のしきい値を最初に評価し（偵察）、すべての候補がどこかの区間の内側に入るようにする。</li>
+      <li><span class="B">最良優先の探索</span>：区間を \(\mathrm{Gap}_{\mathrm{LB}}\) の小さい順に優先度つき待ち行列から取り出す。下界が \(U\) 以上なら区間ごと捨てる。中の候補が \(g_0\) 個以下ならすべてを、多ければ 3 等分する 2 点だけを評価に回す。3 等分は 2 等分より曖昧集合が速く小さくなり、下界が早く締まる。</li>
+      <li><span class="B">束ねた wave</span>：取り出した区間の候補を \(B_{\max}\) 個まで集め、1 回の wave として GPU に送る。GPU は各しきい値の左右 2 つの部分問題を厳密に解き、結果で \(U\) と区間の両端の値を更新し、まだ下界が \(U\) 未満の小区間を待ち行列に戻す。同じ wave の中で見つかった良い木は次の wave からしか刈り込みに使えないが、この遅れは高々 1 wave で、根の軸だけに起こる。</li>
+      <li><span class="B">部分木の中でも同じ刈り込み</span>：深さ \(d\) のノードの子のしきい値の軸でも、評価済みの 2 点で挟んだ候補に、左隣の左半分の値と右隣の右半分の値と分岐の罰則の和を下界として使う。\(n_{\min} &gt; 1\) のときは制約つきの値がデータの追加で単調にならないので、\(n_{\min} = 1\) に緩めた値を下界に使う。最も内側の深さ 1 の木は 1 回の走査で解く。実装は深さ 2・3・4 に対応し、深さ 3 は子の軸を GPU のカーネルの中で刈り込み、深さ 4 は子の軸の分枝限定をホストで、孫の軸の刈り込みをカーネルの中で行う。</li>
+      <li><span class="B">途中で止めても使える</span>：待ち行列が空になれば、暫定解が大域最適であることが証明される。時間切れのときは、暫定解と、未探索の候補すべてを考えた下界から計算した最適性ギャップを返す。</li>
+    </ul>
+    <figure>
+      <div class="figcard narrow"><img src="assets/fig1_host_gpu_cycle.png" alt="ホストと GPU の 1 周期の図。上段のホストでは、下界の順に並んだ区間の待ち行列 Q から区間を取り出し、Gap_LB が U 以上なら刈り込み、そうでなければ候補をバッチ W に B_max 個まで集めて wave として送る。下段の GPU では、しきい値ごとに 1 ブロックが左右 2 つの深さ D−1 の部分木を並列に解き、結果で U を更新して小区間を Q に戻す。"></div>
+      <figcaption>図2　ホストと GPU の探索の 1 周期（論文の Figure 1、CC BY 4.0）。上段がホスト（CPU）、下段が GPU。</figcaption>
+    </figure>
+    <p>論文の付録 B は、Auto MPG（訓練データ 274 件、特徴量 7）の深さ 3、\(\lambda = 0\)、\(g_0 = 16\) で、自由葉の下界を使わない実行を最後まで追っている（表1）。根の候補 495 個のうち 148 個を評価し、残る 347 個は評価せずに刈り込んだ。最適な木は偵察の段階で見つかっており、その後の wave は最適性を証明するためだけに使われている。</p>
+    <div class="tblwrap">
+      <table class="tbl narrow">
+        <thead><tr><th>段階</th><th>評価したしきい値</th><th class="l">内容</th></tr></thead>
+        <tbody>
+          <tr><td>初期化</td><td>—</td><td class="l">CART の木で \(U = 2194.77\)、\(B_{\max} = 184\)</td></tr>
+          <tr><td>偵察</td><td>30</td><td class="l">根を model year の 78.5 で分ける木が \(U = 2129.13\) に下げる（これが最適値）。区間は 15 個残る</td></tr>
+          <tr><td>wave 1</td><td>46</td><td class="l">acceleration の 3 区間の 35 候補を評価せずに刈り込む。評価結果で分けた小区間のうち 8 個を戻し、13 個を捨てる</td></tr>
+          <tr><td>wave 2</td><td>58</td><td class="l">さらに 8 個の小区間を捨て、weight の 1 区間（2271.5〜2447、下界 2027.27）だけが残る</td></tr>
+          <tr><td>wave 3</td><td>14</td><td class="l">最良でも 2256.03 で \(U\) を下回らず、待ち行列が空になる</td></tr>
+          <tr class="rs"><td class="B">合計</td><td class="B">148</td><td class="l B">495 候補中 347 個を評価せずに刈り込み、\(J = 2129.13\)（訓練 MSE 7.77）を最適と証明</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表1　Auto MPG の深さ 3 の実行例（論文の付録 B の記述から作成）。</p>
+  </section>
+
+  <section id="exp-optimality">
+    <div class="kicker">実験　最適性の証明</div>
+    <h2>43 データのうち深さ 2 と 3 では全データ、深さ 4 では 36 データの最適性を証明し、どちらも証明したデータでは既存手法より速い</h2>
+    <p>実験には 392 件から 710 万件、特徴量 2〜59 個の連続特徴量を持つ 43 の公開回帰データを使う。各データを訓練 70%・テスト 30% に分け、すべての手法に同じ分割を渡す。罰則や最小の葉の大きさを持たない手法もあるため、主な実験は \(\lambda = 0\)、\(n_{\min} = 1\) とし、訓練 MSE を共通の目的関数にした。制限時間は深さ 2・3・4 でそれぞれ 1 時間・4 時間・12 時間である。比較相手は <a href="../quant-bnb/">Quant-BnB</a>、CPLEX で解く MIQP（ORT）、すべてのしきい値を二値化した <a href="../streed/">STreeD</a>（pystreed）と <a href="../osrt/">OSRT</a>、勾配ブースティングで選んだしきい値（<a href="../guessing-thresholds/">McTavish ら 2022</a> の方法）で二値化した STreeD と OSRT、CART である。最適性ギャップが 0.1% 未満になったデータを「解けた」と数える。</p>
+    <p>計算環境が違う点には注意がいる。<span class="B">CEDAR</span> は NVIDIA A100 80GB 1 枚と CPU 1 コアで動く。<span class="A">Quant-BnB・STreeD・CART</span> は並列実行の機能がなく AMD EPYC 9754 の 1 コアで、<span class="A">OSRT と ORT</span> は 32 コアで動かしている。</p>
+    <div class="tblwrap">
+      <table class="tbl narrow">
+        <thead>
+          <tr class="grp"><th></th><th colspan="2">深さ 2</th><th colspan="2">深さ 3</th><th colspan="2">深さ 4</th></tr>
+          <tr><th>手法</th><th>証明数</th><th>中央値（秒）</th><th>証明数</th><th>中央値（秒）</th><th>証明数</th><th>中央値（秒）</th></tr>
+        </thead>
+        <tbody>
+          <tr class="rs"><td class="B">CEDAR</td><td class="B">43</td><td>0.30</td><td class="B">43</td><td>2.06</td><td class="B">36</td><td>165</td></tr>
+          <tr><td>Quant-BnB</td><td>43</td><td>0.97</td><td class="A">32</td><td>174</td><td>—</td><td>—</td></tr>
+          <tr><td>ORT（MIQP）</td><td class="A">5</td><td>1,685</td><td class="A">0</td><td>—</td><td class="A">0</td><td>—</td></tr>
+          <tr><td>STreeD 全しきい値</td><td class="A">22</td><td>7.80</td><td class="A">17</td><td>65</td><td class="A">9</td><td>335</td></tr>
+          <tr><td>OSRT 全しきい値</td><td class="A">13</td><td>16</td><td class="A">8</td><td>48</td><td class="A">1</td><td>30</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表2　43 データのうちギャップ 0.1% 未満で解けたデータの数と、解けたデータでの実行時間の中央値（論文の Table 1 の数値）。Quant-BnB は深さ 2・3 にだけ対応する（—）。</p>
+    <p>どちらも解けたデータでは、CEDAR は Quant-BnB より深さ 2 で 3.8 倍、深さ 3 で 80 倍速く、深さ 4 では STreeD より 18 倍速い（いずれも幾何平均）。ORT は深さ 2 で 5 データを証明したが、そのうち最も大きいデータでも 1,503 件だった。Quant-BnB は深さ 3 で 11 データを時間切れや実行エラーで落とし、全しきい値の二値化は多くがメモリを使い切って木を返さなかった。解けたデータの数を解くのにかかった時間に対して描くと（図3）、深さ 3 の CEDAR は 88 分で全 43 データを解き終え、Quant-BnB は 2.6 時間かけて 32 データまで解いた。深さ 4 の CEDAR は 12 時間の間ずっとデータを解き続けて 36 データに達し、STreeD と OSRT は 9 と 1 で止まった。</p>
+    <figure>
+      <div class="figcard"><img src="assets/fig2_cactus_d3d4.png" alt="深さ 3（左）と深さ 4（右）で、解くのにかかった時間（対数軸）に対して最適に解けたデータの数を描いた累積の図。深さ 3 では CEDAR の線が最も上にあり全 43 データに達し、Quant-BnB、STreeD 全しきい値、OSRT 全しきい値の順に続く。深さ 4 では CEDAR が 36、STreeD が 9、OSRT が 1 に達する。"></div>
+      <figcaption>図3　解くのにかかった時間に対する、最適に解けたデータの数。左が深さ 3、右が深さ 4（論文の Figure 2、CC BY 4.0）。ギャップ 0.1% 未満で解けたと数える。</figcaption>
+    </figure>
+    <p>10 万件を超える 10 データ（表3）では、深さを上げるにつれて手法の差が開く。Quant-BnB は深さ 2 で 10 データすべて、深さ 3 で 4 データを解いた。全しきい値の二値化は、特徴量の値の種類が少ない Mortgages（STreeD は全深さ）と Electric Vehicle（STreeD の深さ 2）のほかは、どの深さでも解けなかった。CEDAR は深さ 2・3 で 10 データすべて、深さ 4 で 8 データを解いた。CEDAR は二値化した大きな表を作らず元のデータを直接探索するので、常に置くメモリはデータと深さだけで決まり、wave の大きさは GPU の空きメモリに合わせて変わる。ベンチマーク全体でメモリ不足は一度もなく、A40 48GB と Titan RTX 24GB でも同じだった。</p>
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead>
+          <tr class="grp"><th></th><th></th><th></th><th colspan="4">深さ 2</th><th colspan="4">深さ 3</th><th colspan="3">深さ 4</th></tr>
+          <tr><th>データ</th><th>\(n\)</th><th>\(p\)</th><th>CEDAR</th><th>Q-BnB</th><th>STreeD</th><th>OSRT</th><th>CEDAR</th><th>Q-BnB</th><th>STreeD</th><th>OSRT</th><th>CEDAR</th><th>STreeD</th><th>OSRT</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Municipal Debt</td><td>138.5K</td><td>8</td><td class="B">0.3</td><td>7.0</td><td class="A">OoM</td><td class="A">TO</td><td class="B">21.1</td><td class="A">NS</td><td class="A">OoM</td><td class="A">OoM</td><td class="B">24,171</td><td class="A">OoM</td><td class="A">OoM</td></tr>
+          <tr><td>Mortgages</td><td>214.1K</td><td>4</td><td class="B">0.3</td><td>1.0</td><td>0.9</td><td>5.9</td><td class="B">0.5</td><td>59.3</td><td>1.0</td><td>11.6</td><td>11.9</td><td><strong>1.2</strong></td><td class="A">TO</td></tr>
+          <tr><td>Real Estate</td><td>253.3K</td><td>5</td><td class="B">0.5</td><td>7.2</td><td class="A">OoM</td><td class="A">OoM</td><td class="B">33.4</td><td class="A">NS</td><td class="A">OoM</td><td class="A">OoM</td><td class="B">24,214</td><td class="A">OoM</td><td class="A">OoM</td></tr>
+          <tr><td>Electric Vehicle</td><td>264.6K</td><td>9</td><td class="B">0.5</td><td>4.0</td><td>784*</td><td class="A">OoM</td><td class="B">4.1</td><td>409</td><td class="A">OoM</td><td class="A">OoM</td><td class="B">300</td><td class="A">TO*</td><td class="A">OoM</td></tr>
+          <tr><td>Warehouse Sales</td><td>307.5K</td><td>7</td><td class="B">0.3</td><td>10.8</td><td class="A">OoM</td><td class="A">TO</td><td class="B">15.0</td><td class="A">NS</td><td class="A">OoM</td><td class="A">OoM</td><td class="B">12,617</td><td class="A">OoM</td><td class="A">OoM</td></tr>
+          <tr><td>NYC Flights</td><td>327.3K</td><td>12</td><td class="B">0.4</td><td>8.6</td><td class="A">OoM</td><td class="A">TO</td><td class="B">7.9</td><td>883</td><td class="A">OoM</td><td class="A">OoM</td><td class="B">9,919</td><td class="A">OoM</td><td class="A">OoM</td></tr>
+          <tr><td>NAFLD2</td><td>400.1K</td><td>10</td><td class="B">0.4</td><td>20.7</td><td class="A">OoM</td><td class="A">TO</td><td class="B">65.0</td><td class="A">TO</td><td class="A">OoM</td><td class="A">OoM</td><td class="B">17,116</td><td class="A">OoM</td><td class="A">OoM</td></tr>
+          <tr><td>Santiago Taxi</td><td>452.2K</td><td>5</td><td class="B">0.7</td><td>211</td><td class="A">OoM</td><td class="A">OoM</td><td class="B">5,309</td><td class="A">TO</td><td class="A">OoM</td><td class="A">OoM</td><td>TO</td><td class="A">OoM</td><td class="A">OoM</td></tr>
+          <tr><td>Household Power</td><td>2.05M</td><td>5</td><td class="B">1.1</td><td>19.4</td><td class="A">OoM</td><td class="A">OoM</td><td class="B">22.6</td><td>784</td><td class="A">OoM</td><td class="A">OoM</td><td class="B">1,754</td><td class="A">OoM</td><td class="A">OoM</td></tr>
+          <tr><td>Austrian Traffic</td><td>7.10M</td><td>8</td><td class="B">4.5</td><td>1,024</td><td class="A">OoM</td><td class="A">OoM</td><td class="B">2,266</td><td class="A">TO</td><td class="A">OoM</td><td class="A">OoM</td><td>TO</td><td class="A">OoM</td><td class="A">OoM</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表3　10 万件を超える 10 データの実行時間（秒、論文の Table 2 の数値）。青字は各データ・深さで最も速い CEDAR、太字は CEDAR 以外が最も速いもの。TO は時間切れ、OoM はメモリ不足、NS は実行エラーか結果なし。STreeD と OSRT は全しきい値の二値化。* はスケジューラが 128 GB の上限を守らず、それを超えた実行。ORT はどのデータも解けなかったので載せていない。</p>
+    <p>罰則つきの目的関数（\(\lambda = 0.01\)、\(n_{\min}\) は 1 か訓練データの 5%）で、これらのパラメータを持つ厳密解法と比べても、CEDAR は最も多くのデータを証明した（深さ 3 で 42 データと 40 データ。STreeD はどちらも 16 データ）。どちらも証明したデータでの速さの比の中央値は、STreeD に対して深さ 3 で 78 倍と 50 倍である（論文の Table 4）。時間切れで止まったものも含めて、どの比較手法の木も CEDAR より低い目的関数の値には届かなかった。</p>
+  </section>
+
+  <section id="exp-error">
+    <div class="kicker">実験　返す木の誤差と速さの理由</div>
+    <h2>どの比較手法の木も訓練誤差で CEDAR を下回らず、速さは wave でまとめて解くことと区間の刈り込みから来る</h2>
+    <p>時間切れまでに得た暫定解も含めて、訓練誤差で CEDAR の木を下回った手法はどの深さにもない（論文の Table 3）。しきい値を推測して二値化した STreeD と OSRT は、深さ 2 では 39 データと 35 データで CEDAR と 0.1% 以内の差に収まるが、その数は深さ 3 で 25 と 17、深さ 4 で 11 と 4 に減る。CART の木は深さ 2・3・4 のそれぞれ 28・40・42 データで CEDAR より悪い。深さ 4 での訓練 MSE の超過率は、STreeD の推測版で中央値 0.33%、上側四分位 0.9%、最大 173%、OSRT の推測版で上側四分位 12.3%、最大 491% で、CART は中央値だけで 8.9% だった。</p>
+    <p>テスト誤差でも CART より良いデータのほうが多く、テストの \(R^2\) の中央値は深さ 3・4 で CART を上回る（深さ 4 で 0.59 と 0.55）。一方、STreeD の推測版はテスト誤差で CEDAR より良いデータのほうが多い（深さ 4 で 19 対 12）。論文は、粗い候補の集合が正則化として働いた結果と見ている。ただしその \(R^2\) の中央値は CEDAR を超えない。論文は、テスト誤差を決めるのは目的関数と候補の集合であって、決めた目的関数をどれだけ良く解くかではないと述べている。付録では、\(n_{\min}\) を訓練データの 1% にすると CART に負ける差は小さく、負けるのは主に小さなデータだと報告している。</p>
+    <p>論文は速さの理由を、深さ 3 で部品を 1 つずつ切り替えた実験（自由葉の下界は使わない）で確かめている（表4）。1 回の wave に根のしきい値を 1 個しか入れないと、GPU で評価していても逐次の分枝限定法になり、実行に 5 秒以上かかる 17 データで幾何平均 11.1 倍遅くなる（2 データは 4 時間で打ち切りなので、実際の差はこれ以上）。束ねることで、同じ wave の中で先に見つかった木なら刈り込めた候補も評価してしまうが、その割合は深さ 2 で 6.0%、深さ 3 で 2.5% だった。根で区間の刈り込みを使わないと、証明できるデータが 43 から 38 に減り、証明できたデータでも 8.9 倍遅くなる。</p>
+    <div class="tblwrap">
+      <table class="tbl narrow">
+        <thead><tr><th>変えた設定（深さ 3）</th><th>証明数（43 中）</th><th>時間の比</th></tr></thead>
+        <tbody>
+          <tr class="rs"><td class="B">既定（\(B_{\max}\) は自動、\(g_0 = 16\)、偵察は 1 特徴量 5 点）</td><td>43</td><td>1.00×</td></tr>
+          <tr><td>\(B_{\max} = 1\)</td><td class="A">41</td><td class="A">6.25×</td></tr>
+          <tr><td>\(B_{\max} = 4\)</td><td>42</td><td>2.56×</td></tr>
+          <tr><td>\(B_{\max} = 32\)</td><td>43</td><td>1.07×</td></tr>
+          <tr><td>根で区間の刈り込みを使わない</td><td class="A">38</td><td class="A">8.92×</td></tr>
+          <tr><td>内側の軸で区間の刈り込みを使わない</td><td>42</td><td>1.94×</td></tr>
+          <tr><td>両方で区間の刈り込みを使わない</td><td class="A">34</td><td class="A">14×</td></tr>
+          <tr><td>3 等分の代わりに 2 等分</td><td>43</td><td>1.05×</td></tr>
+          <tr><td>偵察を両端だけ ／ 両端と中央</td><td>43 ／ 43</td><td>0.98× ／ 0.96×</td></tr>
+          <tr><td>\(g_0 = 4,\ 8,\ 32,\ 64\)</td><td>すべて 43</td><td>0.88×、0.94×、1.05×、1.23×</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">表4　深さ 3 での部品の切り替え実験（論文の付録 Table S24 の数値）。時間の比は、既定の設定と変えた設定のどちらでも証明できたデータについて実行時間の比をとり、幾何平均したもの。</p>
+    <p>同じ探索を CPU（OpenMP）で動かすと、32 スレッドで深さ 2・3・4 にそれぞれ 43・41・34 データを証明し、実行時間の中央値は A100 の 0.18 倍・8.9 倍・1.92 倍だった。深さ 2 で CPU のほうが速いのは、GPU の時間に約 0.2 秒の CUDA コンテキストの作成が含まれ、1 秒に満たない実行ではそれが大半を占めるためである。定格電力と実行時間から見積もったエネルギーも、深さ 2 の Quant-BnB を除き、どの比較手法より小さかった。自由葉の下界は返す最適解を変えない。深さ 4 での追加の時間は幾何平均で 2% で、時間切れになった 7 データの最適性ギャップを最大 1.5 ポイント縮めた。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">最適決定木の研究の中での位置づけ</div>
+    <h2>連続値で分枝する分枝限定法を GPU に載せ、回帰の最適な木を深さ 4 と数百万件まで広げた</h2>
+    <ul class="def">
+      <li><strong>解く問題</strong>：最大深さ \(D\)、葉ごとの最小データ数 \(n_{\min}\) の回帰木で、二乗誤差と分岐の数への罰則 \(\alpha = \lambda \hat{L}\) の和を最小にする。葉の予測は定数。</li>
+      <li><strong>分岐と前提</strong>：単変量（軸に平行な分岐）。連続特徴量を二値化せず、隣り合う観測値の中点を候補にして、元の連続データの最適解を証明する。実装は深さ 2・3・4 に対応する。</li>
+      <li><strong>先行研究との関係</strong>：区間の下界は <a href="../contree/">ConTree</a> の区間の下界を罰則つきの回帰に広げたもので、曖昧集合を組に分ける緩和は <a href="../osrt/">OSRT</a> の下界に近い（OSRT は部分的な木のまだ分けていない葉にクラスタリングを使う）。論文は ConTree、<a href="../quant-bnb/">Quant-BnB</a>、Hua ら（2022）との違いとして、罰則つきの回帰を目的にすること、根のしきい値の区間を最良優先で探すこと、部分木を GPU の wave でまとめて評価することを挙げる。同じ著者グループの <a href="../rs-ort/">RS-ORT</a> も連続特徴量の最適回帰木を分枝限定法で解くが、この論文は RS-ORT を引用していない。</li>
+      <li><strong>限界</strong>：軸に平行な分岐、定数の葉、二乗誤差の目的関数に限られる。探索の仕組みは深い木にもそのまま使えるが、最大のデータでの深さ 4 の実行時間が GPU 1 枚で実用になる限界だと論文は述べる。今後の課題には、葉に線形回帰を置くこと、複数 GPU での探索、木の深い層での下界の強化が挙がっている。比較は GPU 1 枚と CPU 1〜32 コアの比較である点にも注意がいる（同じ探索を CPU 32 スレッドで動かした結果は上に示した）。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@misc{herediagalleguillos2026cedar,
+  title         = {{CEDAR}: {CUDA}-Enabled Decision-Tree Algorithm for Regression},
+  author        = {Heredia Galleguillos, Cristobal and Li, Yifan and Chumpitaz-Flores, Pedro and Hua, Kaixun},
+  year          = {2026},
+  eprint        = {2612.21706},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.LG},
+  note          = {Extended version of the paper accepted at AAAI 2027},
+  url           = {https://arxiv.org/abs/2612.21706}
+}</pre>
+    </div>
+    <p class="src">ページの数値と数式は arXiv:2612.21706v1（2026 年 12 月 14 日投稿、CC BY 4.0）の本文と付録にもとづく。arXiv のコメントでは AAAI 2027（Main Technical Track）に採録された論文の拡張版とされている。AAAI 2027 の会議録は未刊行のため、出版版とは照合していない。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>
