@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chen（2016）：辺の確率が区間でしかわからないとき、最善との比を保つ種を k 個選ぶ（論文解説）</title>
+<meta name="description" content="Robust Influence Maximization（KDD 2016）の非公式の解説。影響の伝わる確率が信頼区間でしかわからないとき、どの確率が真でも最適な種集合との影響の比が大きくなる k 個の種を選ぶ。区間の下端と上端で貪欲法を行う LUGreedy は、解から計算できる比 α に 1−1/e をかけた下界を、件数を増やさない1つの集合に保証する。区間が広いと比は急に下がるため、標本の追加の仕方も調べている。">
+<link rel="canonical" href="https://nnnnishi.github.io/misc/survey/robust-slate/papers/chen-rim-2016/">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Chen（2016）：辺の確率が区間でしかわからないとき、最善との比を保つ種を k 個選ぶ（論文解説）">
+<meta property="og:description" content="Robust Influence Maximization（KDD 2016）の非公式の解説。影響の伝わる確率が信頼区間でしかわからないとき、どの確率が真でも最適な種集合との影響の比が大きくなる k 個の種を選ぶ。区間の下端と上端で貪欲法を行う LUGreedy は、解から計算できる比 α に 1−1/e をかけた下界を、件数を増やさない1つの集合に保証する。区間が広いと比は急に下がるため、標本の追加の仕方も調べている。">
+<meta property="og:url" content="https://nnnnishi.github.io/misc/survey/robust-slate/papers/chen-rim-2016/">
+<meta property="og:image" content="https://nnnnishi.github.io/assets/og-image.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = the damage from uncertainty (worst-case parameters, lost ratio) and uniform sampling;
+            --b (blue)   = LUGreedy, the seed set it returns, and sampling along information cascades
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+@media (max-width: 760px) { .notice a { white-space: normal; } }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-ja); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.3rem/1.15 var(--font-ja); letter-spacing: 0; }
+.points .k .katex { font-size: 1.1em; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-ja); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { position: relative; max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.4rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl.txt th, table.tbl.txt td { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { max-width: var(--prose); overflow-x: auto; position: relative; }
+
+/* ---------- BibTeX & source note ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+p.src { font-size: 0.9rem; color: var(--muted); overflow-wrap: anywhere; }
+p.src code { overflow-wrap: anywhere; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。読んだのは付録の証明を含む arXiv 版（1601.06551v2、2016年6月、全12ページ）で、KDD の掲載版とは照合していません。正確な内容は論文本文を確認してください。<a href="../../">← 不確実性のもとでの推薦リスト最適化 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">KDD 2016</div>
+  <h1>Robust Influence Maximization</h1>
+  <p class="subtitle">確率の不確実さに備える影響最大化</p>
+
+  <ul class="authors">
+    <li><b>Wei Chen</b><span>Microsoft Research</span></li>
+    <li><b>Tian Lin</b><span>Tsinghua University</span></li>
+    <li><b>Zihan Tan</b><span>IIIS, Tsinghua University</span></li>
+    <li><b>Mingfei Zhao</b><span>IIIS, Tsinghua University</span></li>
+    <li><b>Xuren Zhou</b><span>The Hong Kong University of Science and Technology</span></li>
+  </ul>
+
+  <p class="lead">口コミの起点にする \(k\) 人を選ぶ計算は、人から人へ影響が伝わる確率を使う。その確率は推定値で、<span class="A">真の値は信頼区間のどこかにある</span>としかいえない。論文は、どの値が真でも最善の選び方に近い影響を保つ問題を立て、<span class="B">区間の下端と上端だけを使う方法 LUGreedy</span> に、解ごとに計算できる保証をつけた。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://doi.org/10.1145/2939672.2939745">論文（ACM）</a>
+    <a class="btn" href="https://arxiv.org/abs/1601.06551">arXiv（証明つき）</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。影響の伝わる確率が区間でしかわからないこと、区間が広いほど最悪の比が下がる論文の例、下端と上端で貪欲法を行う LUGreedy、追加の標本の数の比較、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">使うのは区間の両端だけ</span><span class="d">下端の確率と上端の確率で貪欲法を1回ずつ行い、下端で影響が大きいほうの集合を返す。種の数は \(k\) 個のままで増やさない。</span></li>
+    <li><span class="k">保証は \(\alpha(\Theta)(1-1/e)\) 倍</span><span class="d">\(\alpha(\Theta)\) は返された集合から計算できる値で、区間が広いほど小さくなる。定数倍の保証ではない（定理2）。</span></li>
+    <li><span class="k">幅 0.293 で \(\alpha\) は約 0.04</span><span class="d">映画の評価から推定された確率を、1辺あたり平均 318 回の観測で区間にした場合の値。論文はデータがまだ足りないとみている。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>影響の伝わる確率は推定値なのに、選ぶ計算は正しい値として扱ってきた</h2>
+    <p>影響最大化は社会ネットワークで最初に働きかける \(k\) 人（種）を選び、影響を受ける人数の期待値を最大にする問題である。無料の試供品を配って口コミを広げる場面が代表例になる。種を増やすほど追加の効果が小さくなる性質（劣モジュラ性）があるので、効果が最も増える人を1人ずつ足す貪欲法が、最適値の \({1-1/e}\) 倍以上を保証する。</p>
+    <p>この保証は、辺ごとの影響の確率が正確にわかっていることを前提にしている。実際の確率は過去の行動の記録から学習した推定値で、わかるのは真の値が高い確率で入る信頼区間までである。推定のずれが種の選び方にどれだけ響くかは、ほとんど調べられていなかった。</p>
+  </section>
+
+  <section id="problem">
+    <div class="kicker">問題設定</div>
+    <h2>区間の中のどの確率が真でも、最善の種集合に近い影響を保つ \(k\) 個を選ぶ</h2>
+    <p>有向グラフ \(G=(V,E)\) の頂点の数を \(n\)、辺の数を \(m\) とする。辺 \(e\) の真の確率 \(p_e\) は区間 \([l_e,r_e]\) に入り、それ以上はわからない。区間を全部の辺について掛け合わせた集合を \(\Theta\)、その中の1点を \(\theta\) と書く。\(\theta\) のもとで種 \(S\) から影響が届く頂点の数の期待値を \(\sigma_\theta(S)\) とし、\(\sigma_\theta\) を最大にする \(k\) 個を \(S^*_\theta\) とする。論文は次の最悪の比 \(g\)（robust ratio）を最大にする \(k\) 個の集合を求める。</p>
+    <div class="eq">\[ \max_{|S|=k}\ g(\Theta,S),\qquad g(\Theta,S)=\min_{\theta\in\Theta}\frac{\sigma_\theta(S)}{\sigma_\theta(S^*_\theta)} \]</div>
+    <p>分母も \(\theta\) とともに変わる。守るのは影響の人数そのものの最悪値ではなく、真の確率を知っていれば得られた影響に対する割合である。区間の幅が 0 なら通常の影響最大化に戻るので、この問題も NP 困難である。\({1-1/e}\) を定数分でも超える比を達成する集合は、見つけること自体が NP 困難になる（定理1）。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 640 268" role="img" aria-label="模式図。同じ形の星が2つあり、左の中心を種に選ぶ。真の確率が左で下端 0.2、右で上端 0.5 なら、選んだ種の影響は 2.2、最善の種の影響は 4 で、比は 0.55 になる。">
+        <g font-size="16" font-weight="650" text-anchor="middle"><text x="160" y="28" fill="#1D4ED8">選んだ種</text><text x="480" y="28" fill="#C2410C">選ばなかった種</text></g>
+        <g stroke="#1D4ED8" stroke-width="1.6" stroke-dasharray="5 5"><path d="M160 116 L160 58 M160 116 L210 87 M160 116 L210 145 M160 116 L160 174 M160 116 L110 145 M160 116 L110 87"/></g>
+        <g stroke="#C2410C" stroke-width="4"><path d="M480 116 L480 58 M480 116 L530 87 M480 116 L530 145 M480 116 L480 174 M480 116 L430 145 M480 116 L430 87"/></g>
+        <g fill="#fff" stroke="#5B6676" stroke-width="1.8"><circle cx="160" cy="54" r="10"/><circle cx="214" cy="85" r="10"/><circle cx="214" cy="147" r="10"/><circle cx="160" cy="178" r="10"/><circle cx="106" cy="147" r="10"/><circle cx="106" cy="85" r="10"/><circle cx="480" cy="54" r="10"/><circle cx="534" cy="85" r="10"/><circle cx="534" cy="147" r="10"/><circle cx="480" cy="178" r="10"/><circle cx="426" cy="147" r="10"/><circle cx="426" cy="85" r="10"/></g>
+        <circle cx="160" cy="116" r="15" fill="#1D4ED8"/><circle cx="480" cy="116" r="15" fill="#fff" stroke="#C2410C" stroke-width="3"/>
+        <g font-size="15" text-anchor="middle" fill="#16202E"><text x="160" y="218">真の確率が下端 0.2</text><text x="480" y="218">真の確率が上端 0.5</text></g>
+        <g font-size="15" font-weight="650" text-anchor="middle"><text x="160" y="244" fill="#1D4ED8">影響 1 + 6 × 0.2 = 2.2</text><text x="480" y="244" fill="#C2410C">影響 1 + 6 × 0.5 = 4</text></g>
+        <text x="320" y="110" font-size="15" text-anchor="middle" fill="#5B6676">最悪の比</text><text x="320" y="138" font-size="22" font-weight="700" text-anchor="middle" fill="#16202E">0.55</text>
+      </svg>
+      <figcaption>図1　論文の例1 を \(k=1\)、葉の数 \(t=6\)、区間 \([0.2,0.5]\) で描いた模式図（数値は解説者が決めた）。星の形が同じなので選ぶ前には区別できず、どちらを選んでも最悪の比は \((1+tl)/(1+tr)\) になる。</figcaption>
+    </figure>
+  </section>
+
+  <section id="method">
+    <div class="kicker">手法</div>
+    <h2>区間の下端と上端で貪欲法を行い、下端で影響が大きいほうを返す</h2>
+    <p>確率が上がると影響は減らないので、区間の両端が影響の下限と上限を与える。すべての確率を下端にした \(\theta^-\) と、上端にした \(\theta^+\) だけを使うのが LUGreedy（Lower-Upper Greedy）である。</p>
+    <ul class="def">
+      <li><strong>下端の貪欲法</strong>：\(\theta^-\) で貪欲法を行い、\(k\) 個の集合 \(S^g_{\theta^-}\) を得る。</li>
+      <li><strong>上端の貪欲法</strong>：\(\theta^+\) で貪欲法を行い、\(k\) 個の集合 \(S^g_{\theta^+}\) を得る。</li>
+      <li><strong>返す集合</strong>：2つのうち、\(\theta^-\) での影響 \(\sigma_{\theta^-}\) が大きいほうを \(S^{LU}_\Theta\) とする。</li>
+    </ul>
+    <p>同時に、次の比 \(\alpha(\Theta)\)（gap ratio）を計算できる。</p>
+    <div class="eq">\[ \alpha(\Theta)=\frac{\sigma_{\theta^-}(S^{LU}_\Theta)}{\sigma_{\theta^+}(S^g_{\theta^+})} \]</div>
+    <p>分子は返した集合の影響の下限、分母は貪欲法で見積もった影響の上限である。区間の幅が 0 に近づけば、選ぶ集合の影響は貪欲法で得られる影響に近づく。</p>
+  </section>
+
+  <section id="guarantee">
+    <div class="kicker">理論</div>
+    <h2>保証の強さは、返された集合から計算できる比で決まる</h2>
+    <p>LUGreedy が返す \(k\) 個の集合は次を満たす（定理2）。影響 \(\sigma_\theta(S)\) の値を正確に求められることが前提になる。</p>
+    <div class="eq">\[ g(\Theta,S^{LU}_\Theta)\ \ge\ \alpha(\Theta)\Bigl(1-\frac1e\Bigr) \]</div>
+    <ul class="def">
+      <li><strong>何に対する保証か</strong>：\(k\) 個ちょうどの1つの集合に対する、決定的な保証である。比べる相手はそれぞれの \(\theta\) での最適な \(k\) 個になる。</li>
+      <li><strong>成り立つ理由</strong>：どの \(\theta\) でも、返した集合の影響は \(\theta^-\) での影響以上になる。最善の影響は \(\theta^+\) での最適値以下で、それは上端の貪欲法の影響の \(1/(1-1/e)\) 倍以下に収まる。</li>
+      <li><strong>定数倍ではない</strong>：\(\alpha(\Theta)\) が小さければ保証も小さい。解いた後で値を確かめられるが、事前に大きさを約束するものではない。図1の例では \(\alpha(\Theta)\) が最悪の比の最大値に一致し、ほかの方法でもそれより上げられない。</li>
+    </ul>
+    <p>区間が広いと、どんな方法でも高い比を得られないグラフがある。</p>
+    <figure>
+      <div class="tblwrap">
+        <table class="tbl txt" style="min-width: 34rem">
+          <thead><tr><th>種の選び方</th><th>区間の幅</th><th class="A">最善の選び方でも</th></tr></thead>
+          <tbody>
+            <tr><td>1つの集合</td><td>制限なし</td><td class="A">\(O(k/n)\)</td></tr>
+            <tr><td>1つの集合</td><td>\(\Theta(1/n)\) 以下</td><td class="A">\(O(\log n/n)\)</td></tr>
+            <tr><td>集合を確率分布から引く（比の期待値）</td><td>\(\Theta(1/\sqrt n)\) 以下</td><td class="A">\(O(\log n/\sqrt n)\)</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <figcaption>表1　定理3。最悪の比がこの規模にとどまるグラフと区間が存在する。下の2行の証明は \(k=1\) の例による。</figcaption>
+    </figure>
+    <p>幅が \(1/n\) の規模まで狭くても比が下がるのは、ランダムなグラフの辺の確率がしきい値を超えると、大きくつながった部分が急に現れるからである。同じ形の2つの部分の片方がしきい値の少し下、もう片方が少し上にあれば、下にあるほうを選んだときに影響がほとんど広がらない。</p>
+  </section>
+
+  <section id="sampling">
+    <div class="kicker">標本の追加</div>
+    <h2>区間を狭めるには、いまの種から影響が届く辺を優先して調べる</h2>
+    <p>与えられた区間のままでは比を上げられないことがあるので、論文は辺を追加で観測し、区間を狭めてから LUGreedy を使う方法を2通り調べた。</p>
+    <ul class="def">
+      <li><strong>一様に調べる（US-RIM）</strong>：どの辺も同じ回数だけ調べる。十分に調べれば、確率 \(1-\gamma\) 以上で真の確率が区間に入り、返す集合の最悪の比は \((1-1/e)(1-\varepsilon)\) 以上になる（定理6）。必要な標本の総数は次の左の規模で、すべての辺の確率の下限 \(p'\) がわかっていれば右の規模でも足りる。
+        <div class="eq">\[ O\Bigl(\frac{m^3n^2\log(m/\gamma)}{k^2\varepsilon^2}\Bigr),\qquad O\Bigl(\frac{mn^2\log(m/\gamma)}{p'\varepsilon^2}\Bigr) \]</div></li>
+      <li><strong>伝わり方に沿って調べる（ICS-RIM）</strong>：いまの種から影響を実際に広げ、影響を受けた頂点から出る辺を調べる。これを \(\tau\) 回行うごとに区間と LUGreedy の解を更新し、\(\alpha(\Theta)\) がしきい値 \(\kappa\) を超えたら止める。種の影響を左右する辺に標本を集める考え方である。</li>
+    </ul>
+  </section>
+
+  <section id="experiments">
+    <div class="kicker">実験</div>
+    <h2>区間の幅が 0 から 0.1 に広がるだけで保証は急に下がり、標本の集め方で必要な数が変わる</h2>
+    <p>映画の評価サイト Flixster から作った2つのグラフと、論文の共著関係 NetHEPT で、種を \(k=50\) 個選ぶ。計算時間を減らすため、貪欲法の代わりに PMIA という速い近似法を使う。最悪の比そのものは効率よく計算できないので、下界にかかわる \(\alpha\) と、比の上界 \(\bar\alpha\) を報告している。\(\bar\alpha\) は発見的に選んだ不利な確率のもとで貪欲法の解と比べた値である。</p>
+    <p>どのグラフでも、\(\alpha\) は区間の幅が 0 から 0.1 の間で急に下がり、その先の低下は緩やかだった。学習された確率を平均 318 回の観測とみなして区間にすると、次の値になる。</p>
+    <figure>
+      <div class="tblwrap">
+        <table class="tbl" style="min-width: 32rem">
+          <thead><tr><th>グラフ</th><th>頂点</th><th>辺</th><th>平均の幅</th><th class="A">\(\alpha\)</th><th class="A">\(\bar\alpha\)</th></tr></thead>
+          <tbody>
+            <tr><td>Flixster（Topic 8）</td><td>14,473</td><td>23,252</td><td>0.293</td><td class="A">約 0.04</td><td class="A">約 0.12</td></tr>
+            <tr><td>Flixster（Mixed）</td><td>7,118</td><td>64,934</td><td>0.265</td><td class="A">約 0.08</td><td class="A">約 0.2</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <figcaption>表2　論文の本文に書かれた値。上界 \(\bar\alpha\) でも低いので、学習された確率をそのまま使うと最悪の場合の成績はかなり悪くなりうる、と論文は述べる。</figcaption>
+    </figure>
+    <p>標本を足す実験では、3つのグラフのどれでも ICS-RIM の \(\alpha\) が US-RIM を上回り、標本が増えたときに差がはっきりした。Flixster（Topic 8）で \(\alpha\) が 0.8 に届くまでの1辺あたりの平均の標本数は、<span class="A">US-RIM の 77,318</span> に対して <span class="B">ICS-RIM は 33,033</span> である。種から直接出る辺だけを調べる方法（OES-RIM）は、\(\alpha\) が 0.118 から上がらなかった。同じ辺ばかりが正確になり、ほかの辺の不確かさが残るからだと論文は説明する。</p>
+    <p>著者は、これらの値は LUGreedy の頑健さを測ったもので、同じ不確かさのもとでもっとよい方法がある可能性は残ると述べている。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">不確実性のもとでの推薦リスト最適化の研究の中での位置づけ</div>
+    <h2>反応確率が区間でわかるとき、リストの最悪の比を両端の計算だけで下から見積もれる</h2>
+    <p>論文は推薦を扱っていない。以下の当てはめは論文にはない見方である。利用者の意図 \(z\) の確率を \(w_z\)、意図 \(z\) のもとでアイテム \(i\) が反応を得る確率を \(p_{zi}\) とすると、リスト \(S\) の少なくとも1件が反応を得る確率は次になる。</p>
+    <div class="eq">\[ f_p(S)=\sum_z w_z\Bigl(1-\prod_{i\in S}(1-p_{zi})\Bigr) \]</div>
+    <ul class="def">
+      <li><strong>当てはめ</strong>：\(w\) を既知とし、\(p_{zi}\) が区間でわかるとする。\(f_p(S)\) は \(S\) について単調な劣モジュラ関数で、\(p\) が上がれば減らない。定理2の証明が使うのはこの2つの性質なので、影響 \(\sigma_\theta\) を \(f_p\) に置き換えても同じ議論が通る。</li>
+      <li><strong>何に対する保証か</strong>：\(K\) 件を守った1つのリストに対する保証になる。比べる相手は真の \(p\) を知って選んだ最善の \(K\) 件である。</li>
+      <li><strong>区間の幅の影響</strong>：反応確率が低い場面では、わずかな幅でも比が下がる。どのアイテムの反応確率も 1% から 3% の間としかわからず、1件だけ選ぶなら、\(\alpha\) は 1/3 である（解説者の計算）。</li>
+      <li><strong>当てはまらない不確実さ</strong>：論文の仮定では、辺の確率はそれぞれの区間を独立に動く。意図の分布 \(w\) は合計が1なので、この形の区間では表せない。</li>
+      <li><strong>データの集め方</strong>：いま選ばれているアイテムの反応だけを集めても、選ばれなかった候補の確率が不確かなままなら保証は上がらない。OES-RIM の結果はこの点への注意として読める。</li>
+      <li><strong>関連する論文</strong>：<a href="../krause-2008/">Krause ら（2008）</a>は有限個の関数の最悪値を扱い、件数を増やした集合で最適値に届かせる。同じ年に同じ題名で発表された <a href="../he-kempe-2016/">He と Kempe（2016）</a>も最悪の比を目的にするが、件数を増やして \({1-1/e}\) 倍を保証する。この論文は件数を増やさない代わりに、保証の大きさが解に依存する。集合の確率分布を返す方法は <a href="../chen-2017/">Chen ら（2017）</a>が扱う。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@inproceedings{chen2016robust,
+  title     = {Robust Influence Maximization},
+  author    = {Chen, Wei and Lin, Tian and Tan, Zihan and Zhao, Mingfei and Zhou, Xuren},
+  booktitle = {Proceedings of the 22nd ACM SIGKDD International Conference on Knowledge Discovery and Data Mining},
+  pages     = {795--804},
+  year      = {2016},
+  doi       = {10.1145/2939672.2939745}
+}</pre>
+    </div>
+    <p class="src">定理の番号と数値は arXiv 版（1601.06551v2）による。図だけで示された結果は値を読み取らずに省いた。論文の図は使わず、模式図と本文の値で説明している。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

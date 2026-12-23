@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lin ら（2024）：最悪の群に加えて、これから増えそうな群も重く見て、新しいアイテムの推薦を学習する（論文解説）</title>
+<meta name="description" content="Temporally and Distributionally Robust Optimization for Cold-Start Recommendation（AAAI 2024）の非公式の解説。反応の記録がない新しいアイテムは特徴から推薦するが、特徴の分布は時間とともに動く。最も損失の大きい群を重く見る分布ロバスト最適化に、特徴が動く向きを加えた TDRO の考え方と、3つのデータでの実験を紹介する。">
+<link rel="canonical" href="https://nnnnishi.github.io/misc/survey/robust-slate/papers/lin-tdro-2024/">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Lin ら（2024）：最悪の群に加えて、これから増えそうな群も重く見て、新しいアイテムの推薦を学習する（論文解説）">
+<meta property="og:description" content="Temporally and Distributionally Robust Optimization for Cold-Start Recommendation（AAAI 2024）の非公式の解説。反応の記録がない新しいアイテムは特徴から推薦するが、特徴の分布は時間とともに動く。最も損失の大きい群を重く見る分布ロバスト最適化に、特徴が動く向きを加えた TDRO の考え方と、3つのデータでの実験を紹介する。">
+<meta property="og:url" content="https://nnnnishi.github.io/misc/survey/robust-slate/papers/lin-tdro-2024/">
+<meta property="og:image" content="https://nnnnishi.github.io/assets/og-image.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = ERM and conventional Group-DRO, which only look at the training items;
+            --b (blue)   = TDRO, which adds the shifting trend of item features to the worst-case objective
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+@media (max-width: 760px) { .notice a { white-space: normal; } }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-ja); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.3rem/1.15 var(--font-ja); letter-spacing: 0; }
+.points .k .katex { font-size: 1.1em; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-ja); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.4rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl.txt th, table.tbl.txt td { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { max-width: var(--prose); overflow-x: auto; }
+
+/* ---------- BibTeX & source note ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+p.src { font-size: 0.9rem; color: var(--muted); overflow-wrap: anywhere; }
+p.src code { overflow-wrap: anywhere; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+@media (max-width: 760px) { table.tbl.cmp { font-size: 0.8rem; } table.tbl.cmp th, table.tbl.cmp td { padding: 0.4rem 0.32rem; } }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。読んだのは arXiv 版（arXiv:2312.09901v3、2024年2月、付録つき 14 ページ）で、AAAI の掲載版とは照合していません。正確な内容は論文本文を確認してください。<a href="../../">← 不確実性のもとでの推薦リスト最適化 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">AAAI 2024</div>
+  <h1>Temporally and Distributionally Robust Optimization for Cold-Start Recommendation</h1>
+  <p class="subtitle">新しいアイテムの推薦のための、時間の変化を考えた分布ロバスト最適化</p>
+
+  <ul class="authors">
+    <li><b>Xinyu Lin</b><span>National University of Singapore</span></li>
+    <li><b>Wenjie Wang</b><span>National University of Singapore</span></li>
+    <li><b>Jujia Zhao</b><span>National University of Singapore</span></li>
+    <li><b>Yongqi Li</b><span>The Hong Kong Polytechnic University</span></li>
+    <li><b>Fuli Feng</b><span>MoE Key Laboratory of Brain-inspired Intelligent Perception and Cognition, University of Science and Technology of China</span></li>
+    <li><b>Tat-Seng Chua</b><span>National University of Singapore</span></li>
+  </ul>
+
+  <p class="lead">反応の記録がない新しいアイテムは、画像などの特徴を手がかりに推薦する。特徴の分布は時間とともに動くので、<span class="A">いまあるアイテムの中で最も成績の悪い群に備える</span>だけでは、これから増える群とずれることがある。論文は<span class="B">特徴が動く向きも重みに入れる TDRO</span> を提案した。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://doi.org/10.1609/aaai.v38i8.28721">論文（AAAI）</a>
+    <a class="btn" href="https://arxiv.org/abs/2312.09901">arXiv</a>
+    <a class="btn" href="https://github.com/Linxyhaha/TDRO/">コード</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。新しいアイテムには反応の記録がなく特徴だけで推薦すること、群の割合が時間とともに変わり最悪の群と増える群が違うこと、2つの項を足して重く見る群を決めること、新しいアイテムでの Recall@20 の比較、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">最悪の群と増える群はずれうる</span><span class="d">いま少数で成績の悪い群が新しいアイテムの中で人気になるとは限らない。論文はこれを不整合の問題と呼ぶ。</span></li>
+    <li><span class="k">2つの項で群を選ぶ</span><span class="d">損失の大きさを見る項と、最近の時期ほど重くした全体の改善の向きに合うかを見る項を、割合 \(\lambda\) で足す。</span></li>
+    <li><span class="k">0.0135 → 0.0166</span><span class="d">Amazon の新しいアイテムだけで測った Recall@20。左が CLCRec、右が TDRO を加えたもの。既存の S-DRO を加えると 0.0144 だった（論文の Table 1）。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>新しいアイテムの特徴は、学習に使ったアイテムの特徴から少しずつ離れていく</h2>
+    <p>協調フィルタリングは反応の記録からアイテムの埋め込みを学ぶ。学習データに出てこない<strong>新しいアイテム</strong>（cold item）には記録がないので、サムネイル画像やカテゴリなどの特徴から埋め込みを作るモデル（特徴抽出器）を使う。特徴抽出器は、反応の記録がある<strong>既存のアイテム</strong>（warm item）で学習する。</p>
+    <p>問題は投稿されるアイテムの特徴が時間とともに動くことである。論文は感染症の流行で衛生用品が増える例を挙げる。動画アプリのデータでも、3つの時期に分けると画像の特徴の平均が少しずつ移っていた。</p>
+    <p>平均の損失を下げるふつうの学習（<span class="A">ERM</span>）は、既存のアイテムの多数派に合いやすい。新しいアイテムの多数派がそれと違えば、特徴をうまく取り出せず、推薦の精度が下がる。</p>
+  </section>
+
+  <section id="problem">
+    <div class="kicker">問題設定</div>
+    <h2>群ごとの最悪に備える方法は、これから増える群を後回しにすることがある</h2>
+    <p>分布のずれに備える方法の1つが、群に分けた分布ロバスト最適化（<span class="A">Group-DRO</span>）である。学習データを \(K\) 個の群 \(P_1, \dots, P_K\) の混ぜ合わせとみて、最も損失の大きい群の損失を下げる。</p>
+    <div class="eq">\[ \min_{\theta}\ \max_{j \in \{1, \dots, K\}}\ \mathbb E_{(u, i, y_{ui}) \sim P_j}\bigl[\mathcal L(\theta; (u, i, y_{ui}, s_i))\bigr] \]</div>
+    <p>\(s_i\) はアイテム \(i\) の特徴、\(y_{ui}\) は利用者 \(u\) が反応したかどうかである。分布の間の距離で範囲を決める DRO は、ありそうもない分布まで考えて悲観的になりすぎるとされるので、著者らは群の形を選んだ。</p>
+    <p>この方法は既存のアイテムの中で成績の悪い少数派を重く見る。その群が新しいアイテムの中で増えるとは限らず、増えている別の群の成績を犠牲にするおそれがある。</p>
+  </section>
+
+  <section id="method">
+    <div class="kicker">手法</div>
+    <h2>TDRO は損失の大きさと、特徴が動く向きへの近さの両方で群の重みを決める</h2>
+    <p>既存のアイテムを特徴の近さで \(K\) 個の群に分け（K-means）、反応の記録を時間順に \(E\) 個の時期に分ける。そのうえで、次の値が大きい群を重く見る。</p>
+    <div class="eq">\[ \underbrace{(1 - \lambda)\, \bar{\mathcal L}_j(\theta)}_{\text{最悪の場合の項}} + \underbrace{\lambda\, \Bigl\langle g_j,\ \sum_{e=1}^{E} \sum_{i=1}^{K} \beta_e\, g_i^e \Bigr\rangle}_{\text{変化の項}} \]</div>
+    <ul class="def">
+      <li><strong>最悪の場合の項</strong>：\(\bar{\mathcal L}_j\) は群 \(j\) の平均の損失である。損失の大きい少数派を優先し、成績の下限を上げる。</li>
+      <li><strong>変化の項</strong>：\(g_j\) は群 \(j\) の損失の勾配、\(g_i^e\) は時期 \(e\) での群 \(i\) の損失の勾配である。<span class="B">群 \(j\) に合わせてモデルを動かしたとき、すべての群の損失が全時期でどれだけ下がるか</span>を1次の近似で表す。</li>
+      <li><strong>時期の重み</strong>：\(\beta_e = \exp(p \cdot e)\) で、\(p > 0\) が大きいほど最近の時期を重く見る。著者らは、この勾配の合計がこれから人気になりそうな群の損失を下げる向きを表すと解釈する。</li>
+    </ul>
+    <figure>
+      <svg class="fig" viewBox="0 0 640 300" role="img" aria-label="模式図。3つの群について、λ が 0 なら損失の最も大きい群 3 の値が最大になり、λ が 0.5 なら増えている群 2 の値が最大になる">
+        <text x="20" y="30" font-size="15" font-weight="600" fill="#16202E">模式図：λ によって重く見る群が変わる</text>
+        <g font-size="14" fill="#5B6676" text-anchor="middle"><text x="220" y="64">損失</text><text x="310" y="64">向きの近さ</text><text x="430" y="64">λ = 0</text><text x="560" y="64">λ = 0.5</text></g>
+        <g font-size="15" fill="#16202E"><text x="20" y="108">群1（減っている）</text><text x="20" y="164">群2（増えている）</text><text x="20" y="220">群3（少数派）</text></g>
+        <g font-size="15" fill="#16202E" text-anchor="middle"><text x="220" y="108">0.3</text><text x="220" y="164">0.5</text><text x="220" y="220">0.9</text><text x="310" y="108">0.4</text><text x="310" y="164">1.0</text><text x="310" y="220">0.1</text></g>
+        <g><rect x="380" y="90" width="22" height="26" rx="4" fill="#EBC3B0"/><rect x="380" y="146" width="36" height="26" rx="4" fill="#EBC3B0"/><rect x="380" y="202" width="65" height="26" rx="4" fill="#C2410C"/></g>
+        <g><rect x="510" y="90" width="25" height="26" rx="4" fill="#B9C9F5"/><rect x="510" y="146" width="54" height="26" rx="4" fill="#1D4ED8"/><rect x="510" y="202" width="36" height="26" rx="4" fill="#B9C9F5"/></g>
+        <g font-size="14" fill="#16202E"><text x="409" y="108">0.30</text><text x="423" y="164">0.50</text><text x="452" y="220">0.90</text><text x="542" y="108">0.35</text><text x="571" y="164">0.75</text><text x="553" y="220">0.50</text></g>
+        <text x="20" y="274" font-size="14" fill="#5B6676">損失と向きの近さは解説者が置いた値。右の2列は (1−λ)×損失 + λ×近さ</text>
+      </svg>
+      <figcaption>図1　2つの項の足し方と選ばれる群（模式図）。</figcaption>
+    </figure>
+    <p>群を1つだけ選ぶ学習は不安定になりやすい。そこで実際には、上の値を \(c_j\) として群の重みを \(w_j \leftarrow w_j \exp(\eta_w c_j)\) で更新し、合計が 1 になるように割る。損失の見積もりも過去の値と少しずつ混ぜる。この2つの工夫は S-DRO などの先行研究にならったものである。</p>
+    <p>TDRO は損失の種類を問わず、特徴から埋め込みを作るほかのモデルの学習に組み込める。</p>
+  </section>
+
+  <section id="experiments">
+    <div class="kicker">実験</div>
+    <h2>新しいアイテムの推薦でも全体の推薦でも、組み込む前より精度が上がった</h2>
+    <p>データは服の通販 Amazon、動画の Micro-video と Kwai の3つである。Amazon と Micro-video は時間順に 8:1:1 に分けた。Kwai は全体の時刻の情報がないため無作為に分けている。TDRO は2つのモデル CLCRec と GAR に組み込んだ。</p>
+    <div class="tblwrap">
+      <table class="tbl cmp">
+        <thead><tr><th>新しいアイテムだけ</th><th>Amazon</th><th>Micro-video</th><th>Kwai</th></tr></thead>
+        <tbody>
+          <tr><td>CB2CF</td><td>0.0074</td><td>0.0928</td><td>0.0064</td></tr>
+          <tr><td>InvRL</td><td>0.0150</td><td>0.0754</td><td>0.0191</td></tr>
+          <tr><td class="A">CLCRec</td><td>0.0135</td><td>0.0623</td><td>0.0160</td></tr>
+          <tr><td>CLCRec + S-DRO</td><td>0.0144</td><td>0.0719</td><td>0.0172</td></tr>
+          <tr><td class="B">CLCRec + TDRO</td><td class="B">0.0166</td><td class="B">0.0761</td><td class="B">0.0186</td></tr>
+          <tr><td class="A">GAR</td><td>0.0124</td><td>0.0840</td><td>0.0051</td></tr>
+          <tr><td>GAR + S-DRO</td><td>0.0132</td><td>0.0874</td><td>0.0050</td></tr>
+          <tr><td class="B">GAR + TDRO</td><td class="B">0.0150</td><td class="B">0.0947</td><td class="B">0.0052</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="tblwrap">
+      <table class="tbl cmp">
+        <thead><tr><th>すべてのアイテム</th><th>Amazon</th><th>Micro-video</th><th>Kwai</th></tr></thead>
+        <tbody>
+          <tr><td>CB2CF</td><td>0.0078</td><td>0.0496</td><td>0.0624</td></tr>
+          <tr><td>InvRL</td><td>0.0120</td><td>0.0578</td><td>0.0588</td></tr>
+          <tr><td class="A">CLCRec</td><td>0.0106</td><td>0.0583</td><td>0.0743</td></tr>
+          <tr><td>CLCRec + S-DRO</td><td>0.0121</td><td>0.0656</td><td>0.0661</td></tr>
+          <tr><td class="B">CLCRec + TDRO</td><td class="B">0.0130</td><td class="B">0.0703</td><td class="B">0.0841</td></tr>
+          <tr><td class="A">GAR</td><td>0.0079</td><td>0.0644</td><td>0.0588</td></tr>
+          <tr><td>GAR + S-DRO</td><td>0.0078</td><td>0.0626</td><td>0.0579</td></tr>
+          <tr><td class="B">GAR + TDRO</td><td class="B">0.0087</td><td class="B">0.0711</td><td class="B">0.0598</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">論文の Table 1 から Recall@20 を抜き出した。比較に使われたほかの6つの方法は省いた。</p>
+    <ul class="def">
+      <li><strong>組み込みの効果</strong>：表の値では、TDRO は2つのモデルのどちらでも、組み込む前と S-DRO を組み込んだ場合の両方を上回る。元のモデルの選び方の影響は残り、Kwai の新しいアイテムでは InvRL が最も高い。</li>
+      <li><strong>2つの項の役割</strong>：Amazon の全体の Recall@20 は、CLCRec が 0.0106、最悪の場合の項を外すと 0.0121、変化の項を外すと 0.0126、両方使うと 0.0130 だった（論文の Table 2）。</li>
+      <li><strong>ずれの大きい利用者</strong>：学習時とテスト時のアイテムの特徴の差で利用者を3つに分けると、差が大きい群ほど精度は低いが、どの群でも TDRO が CLCRec を上回った（論文の Table 3）。</li>
+      <li><strong>\(\lambda\) の調整</strong>：Amazon では \(\lambda\) を大きくすると新しいアイテムの成績が上がる傾向があった。大きくしすぎると、全体と既存のアイテムの成績が下がった。</li>
+    </ul>
+    <p>Kwai の分け方では特徴の時間による動きが目立たない可能性がある、と著者らは付録で述べている。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">不確実性のもとでの推薦リスト最適化の研究の中での位置づけ</div>
+    <h2>最悪の群への備えに、分布が動く向きの見込みを加えた学習法である</h2>
+    <ul class="def">
+      <li><strong>扱う不確実性</strong>：アイテムの特徴の分布が時間とともにどこへ動くかである。求めるのは特徴抽出器などのモデルのパラメータで、推薦リストの選び方は扱わない。利用者の意図 \(z\) や、少なくとも1件が反応する確率 \(1 - \prod_i (1 - p_i)\) は出てこない。</li>
+      <li><strong>S-DRO との違い</strong>：<a href="../wen-2022/">Wen ら（2022）</a>の S-DRO は利用者の群を分け、損失の大きい群の重みを増やす。TDRO はアイテムを特徴で分け、損失に加えて変化の向きも重みに入れる。損失の見積もりをならす方法は S-DRO と同じである。</li>
+      <li><strong>時間の変化への備え方</strong>：<a href="../yang-2023/">Yang ら（2023）</a>は過去の人気に近い分布の全体に備え、どの向きに動くかは仮定しない。TDRO は過去の時期の勾配から向きを見積もる。見積もりが外れた場合の理論的な保証は示していない。</li>
+      <li><strong>重みの更新（論文にはない見方）</strong>：群の値の指数を掛けて重みを更新する手順は、<a href="../arora-2012/">Arora ら（2012）</a>がまとめた乗法的重み更新と同じ形である。</li>
+      <li><strong>推薦リストの選択への当てはめ（論文にはない見方）</strong>：群を意図 \(z\) と読むと、いま最も成績の悪い意図と、これから増える意図は同じとは限らない。最悪の意図だけに備えてリストを選ぶときにも、論文のいう不整合は起こりうる。</li>
+      <li><strong>残る課題</strong>：時期の重みを自動で調整すること、群の分け方を改善すること、大規模言語モデルでアイテムの意味を細かく捉えることが挙げられている。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@inproceedings{lin2024temporally,
+  title     = {Temporally and Distributionally Robust Optimization for Cold-Start Recommendation},
+  author    = {Lin, Xinyu and Wang, Wenjie and Zhao, Jujia and Li, Yongqi and Feng, Fuli and Chua, Tat-Seng},
+  booktitle = {Proceedings of the AAAI Conference on Artificial Intelligence},
+  volume    = {38},
+  number    = {8},
+  pages     = {8750--8758},
+  year      = {2024},
+  doi       = {10.1609/aaai.v38i8.28721}
+}</pre>
+    </div>
+    <p class="src">ページの記述と数値は、<a href="https://arxiv.org/abs/2312.09901">arXiv 版（v3）</a>の本文、表、付録による。BibTeX の巻、号、ページは Crossref の登録による。論文の図は使わず、模式図と表で説明している。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

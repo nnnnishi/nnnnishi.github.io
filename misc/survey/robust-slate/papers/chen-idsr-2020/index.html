@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chen ら（2020）：履歴から取り出した複数の意図に応えるリストを、多様化まで一体で学習して作る系列推薦（論文解説）</title>
+<meta name="description" content="Improving End-to-End Sequential Recommendations with Intent-aware Diversification（CIKM 2020）の非公式の解説。履歴から複数の意図を取り出し、まだ応えていない意図を見ながら1件ずつ選ぶ IDSR を紹介する。少なくとも1件が意図に応える確率を学習の損失に使う方法、2つの映画データの精度と多様性、近似の保証や意図の推定誤差への備えがない点を説明する。">
+<link rel="canonical" href="https://nnnnishi.github.io/misc/survey/robust-slate/papers/chen-idsr-2020/">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Chen ら（2020）：履歴から取り出した複数の意図に応えるリストを、多様化まで一体で学習して作る系列推薦（論文解説）">
+<meta property="og:description" content="Improving End-to-End Sequential Recommendations with Intent-aware Diversification（CIKM 2020）の非公式の解説。履歴から複数の意図を取り出し、まだ応えていない意図を見ながら1件ずつ選ぶ IDSR を紹介する。少なくとも1件が意図に応える確率を学習の損失に使う方法、2つの映画データの精度と多様性、近似の保証や意図の推定誤差への備えがない点を説明する。">
+<meta property="og:url" content="https://nnnnishi.github.io/misc/survey/robust-slate/papers/chen-idsr-2020/">
+<meta property="og:image" content="https://nnnnishi.github.io/assets/og-image.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = sequential recommenders that ignore diversity, and post-processing by MMR;
+            --b (blue)   = IDSR, which mines intents and diversifies end to end
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+@media (max-width: 760px) { .notice a { white-space: normal; } }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-ja); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.3rem/1.15 var(--font-ja); letter-spacing: 0; }
+.points .k .katex { font-size: 1.1em; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-ja); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.4rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl.txt th, table.tbl.txt td { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { max-width: var(--prose); overflow-x: auto; }
+
+/* ---------- BibTeX & source note ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+p.src { font-size: 0.9rem; color: var(--muted); overflow-wrap: anywhere; }
+p.src code { overflow-wrap: anywhere; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。読んだのは arXiv 版（1908.10171v1、2019年8月27日）で、CIKM 2020 の掲載版とは照合していません。掲載版では著者が1人増えており、内容も変わっている可能性があります。正確な内容は論文本文を確認してください。<a href="../../">← 不確実性のもとでの推薦リスト最適化 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">CIKM 2020</div>
+  <h1>Improving End-to-End Sequential Recommendations with Intent-aware Diversification</h1>
+  <p class="subtitle">意図に基づく多様化を一体で学習する系列推薦</p>
+
+  <ul class="authors">
+    <li><b>Wanyu Chen</b><span>National University of Defense Technology / University of Amsterdam</span></li>
+    <li><b>Pengjie Ren</b><span>University of Amsterdam</span></li>
+    <li><b>Fei Cai</b><span>National University of Defense Technology</span></li>
+    <li><b>Fei Sun</b><span>掲載版の著者（arXiv 版には記載なし）</span></li>
+    <li><b>Maarten de Rijke</b><span>University of Amsterdam</span></li>
+  </ul>
+
+  <p class="lead">行動の系列から次の1件を当てる推薦は、利用者の主な好みに合う似たものを並べやすい。<span class="A">あとから並べ替えて多様にする方法</span>では、モデルは多様性を知らないまま学習する。論文が提案した IDSR は、<span class="B">履歴から複数の意図を取り出し、それらに応えるリストを1件ずつ作る</span>ところまでを1つのモデルで学習する。2つの映画データで、精度も多様性も比較手法より高かった。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://doi.org/10.1145/3340531.3411897">論文（ACM）</a>
+    <a class="btn" href="https://arxiv.org/abs/1908.10171">arXiv</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。アニメばかりが並ぶ推薦の例、あとから並べ替える方法の限界、意図ごとの重みを見ながら1件ずつ選ぶ IDSR、2つのデータの再現率と多様性、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">あとからの並べ替えなし</span><span class="d">意図の推定、リストの作成、多様性の評価を1つのモデルにまとめ、同時に学習する。</span></li>
+    <li><span class="k">再現率 0.1897 → 0.2018</span><span class="d">ML100K の Recall@20。左が比較手法の最高値（HRNN）、右が IDSR（Table 2）。</span></li>
+    <li><span class="k">多様性 3.525 → 3.806</span><span class="d">ML100K の ILD@20。左が比較手法の最高値（HRNN を MMR で並べ替えたもの）、右が IDSR（Table 2）。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>精度だけを追う系列推薦は、主な好みに合う似たものばかりを薦めやすい</h2>
+    <p>論文は映画の例を挙げる。主にアニメを見てきた利用者が、ときどき家族向けやアクションの映画も見ている。推薦がアニメだけで埋まると、ほかの意図には応えられない。はっきりした意図を持たずに探している利用者も、似たものばかりではすぐに飽きてしまう。</p>
+    <p>推薦を多様にする方法は以前からあるが、論文は系列推薦にそのまま使うには問題が2つあるとみる。1つは、意図が時間で変わらないと仮定し、意図の一覧を前もって用意させる方法があることである。もう1つは、多くの方法が<span class="A">点数をつけてから並べ替える2段階の処理</span>で、推薦モデルが多様性を知らずに学習することである。</p>
+  </section>
+
+  <section id="problem">
+    <div class="kicker">問題設定</div>
+    <h2>観測できない M 個の意図に応えるリストを、1件ずつ選んで作る</h2>
+    <p>利用者 \(u\) が関わったアイテムの系列 \(S_u\) から、次の行動を予測する推薦リスト \(R_L\) を作る。系列の背後には \(M\) 個の潜在的な意図 \(a_1,\dots,a_M\) があると仮定し、意図の重要度 \(P(a_i\mid u)\) で重みをつけた満足の度合いを大きくする。</p>
+    <div class="eq">\[ P(R_L\mid u,S_u)=\sum_{i=1}^{M}P(a_i\mid u)\,P(R_L\mid a_i,u,S_u) \]</div>
+    <p>候補のリストは膨大にあり、この値を直接最大にするのは難しい。そこで、\(t\) 件目には、まだ選んでいないアイテムの中で次の点数 \(S(v)\) が最大のものを選ぶ。</p>
+    <div class="eq">\[ \begin{aligned} &S(v)=\lambda\,P(v\mid u,S_u)\\ &\;+(1-\lambda)\sum_{i=1}^{M}P(a_i\mid u)\,P(v\mid a_i)\,W(\overline{R_{t-1}},a_i) \end{aligned} \]</div>
+    <p>第1項は利用者の全体的な好みとの合い方、第2項は多様性を表す。\(W(\overline{R_{t-1}},a_i)\) は、すでに選んだ \(t-1\) 件が意図 \(a_i\) にまだ応えていない度合いである。\(\lambda\) が大きいほど精度を重く見る。</p>
+  </section>
+
+  <section id="method">
+    <div class="kicker">手法 1：意図とリスト</div>
+    <h2>注意機構で意図を取り出し、まだ応えていない意図の重みを上げながら選ぶ</h2>
+    <ul class="def">
+      <li><strong>系列の符号化</strong>：GRU で系列を読み、最後の状態を利用者の全体的な好み \(F_u\) とする。</li>
+      <li><strong>意図を取り出す（IIM）</strong>：意図ごとに別の注意機構を用意し、\(M\) 本のベクトル \(F_u^1,\dots,F_u^M\) を作る。注意機構ごとに、履歴のどの行動を重く見るかが違う。重要度 \(P(a_i\mid u)\) は \(F_u\) と \(F_u^i\) の内積を softmax に通して求める。</li>
+      <li><strong>リストを作る（IDP デコーダ）</strong>：別の GRU で選んだアイテムの列を読み、その状態 \(h^y_{t-1}\) と各意図のベクトルを照らし合わせる。合っている意図ほど \(W\) は小さくなり、<span class="B">まだ応えていない意図に合うアイテム</span>が選ばれやすくなる。</li>
+    </ul>
+    <div class="eq">\[ \begin{aligned} W(\overline{R_{t-1}},a_i)&=\frac{\exp(w^i_{t-1})}{\sum_{j=1}^{M}\exp(w^j_{t-1})}\\ w^i_{t-1}&=-h^y_{t-1}W_yF_u^i \end{aligned} \]</div>
+    <p>\(P(v\mid u,S_u)\) と \(P(v\mid a_i)\) も、アイテムのベクトルと \(F_u\)、\(F_u^i\) との内積を softmax に通して求める。分母はすべてのアイテムについての和である。意図に「アニメ」のような名前や正解のラベルはつかない。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 640 300" role="img" aria-label="模式図。左は3つの意図の重み P(a|u)。右の3列は、1件選ぶごとに変わる W の値と、その回に選ばれる作品の意図。1件目はアニメ、2件目は家族、3件目はアクションが選ばれる。">
+        <text x="110" y="30" font-size="14" fill="#16202E" font-weight="650" text-anchor="start">意図の重み P</text>
+        <text x="262" y="30" font-size="14" fill="#1D4ED8" font-weight="650" text-anchor="start">1件目の W</text>
+        <text x="388" y="30" font-size="14" fill="#1D4ED8" font-weight="650" text-anchor="start">2件目の W</text>
+        <text x="514" y="30" font-size="14" fill="#1D4ED8" font-weight="650" text-anchor="start">3件目の W</text>
+        <text x="98" y="74" font-size="15" fill="#16202E" font-weight="400" text-anchor="end">アニメ</text>
+        <rect x="110" y="52" width="63.0" height="32" rx="4" fill="#CBD2DC"/>
+        <text x="178.0" y="73" font-size="14" fill="#5B6676" font-weight="400" text-anchor="start">0.45</text>
+        <rect x="262" y="52" width="41.1" height="32" rx="4" fill="#1D4ED8"/>
+        <text x="308.1" y="73" font-size="14" fill="#1D4ED8" font-weight="650" text-anchor="start">0.33</text>
+        <rect x="388" y="52" width="19.2" height="32" rx="4" fill="#B9CBF7"/>
+        <text x="412.2" y="73" font-size="14" fill="#5B6676" font-weight="400" text-anchor="start">0.16</text>
+        <rect x="514" y="52" width="26.1" height="32" rx="4" fill="#B9CBF7"/>
+        <text x="545.1" y="73" font-size="14" fill="#5B6676" font-weight="400" text-anchor="start">0.21</text>
+        <text x="98" y="122" font-size="15" fill="#16202E" font-weight="400" text-anchor="end">家族</text>
+        <rect x="110" y="100" width="42.0" height="32" rx="4" fill="#CBD2DC"/>
+        <text x="157.0" y="121" font-size="14" fill="#5B6676" font-weight="400" text-anchor="start">0.30</text>
+        <rect x="262" y="100" width="41.1" height="32" rx="4" fill="#B9CBF7"/>
+        <text x="308.1" y="121" font-size="14" fill="#5B6676" font-weight="400" text-anchor="start">0.33</text>
+        <rect x="388" y="100" width="52.1" height="32" rx="4" fill="#1D4ED8"/>
+        <text x="445.1" y="121" font-size="14" fill="#1D4ED8" font-weight="650" text-anchor="start">0.42</text>
+        <rect x="514" y="100" width="26.1" height="32" rx="4" fill="#B9CBF7"/>
+        <text x="545.1" y="121" font-size="14" fill="#5B6676" font-weight="400" text-anchor="start">0.21</text>
+        <text x="98" y="170" font-size="15" fill="#16202E" font-weight="400" text-anchor="end">アクション</text>
+        <rect x="110" y="148" width="35.0" height="32" rx="4" fill="#CBD2DC"/>
+        <text x="150.0" y="169" font-size="14" fill="#5B6676" font-weight="400" text-anchor="start">0.25</text>
+        <rect x="262" y="148" width="41.1" height="32" rx="4" fill="#B9CBF7"/>
+        <text x="308.1" y="169" font-size="14" fill="#5B6676" font-weight="400" text-anchor="start">0.33</text>
+        <rect x="388" y="148" width="52.1" height="32" rx="4" fill="#B9CBF7"/>
+        <text x="445.1" y="169" font-size="14" fill="#5B6676" font-weight="400" text-anchor="start">0.42</text>
+        <rect x="514" y="148" width="71.1" height="32" rx="4" fill="#1D4ED8"/>
+        <text x="590.1" y="169" font-size="14" fill="#1D4ED8" font-weight="650" text-anchor="start">0.58</text>
+        <path d="M20 206H620" stroke="#D9DEE6" stroke-width="1.5"/>
+        <text x="98" y="243" font-size="15" fill="#16202E" font-weight="650" text-anchor="end">選ぶ作品</text>
+        <rect x="262" y="220" width="90" height="36" rx="8" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.6"/>
+        <text x="307" y="243" font-size="15" fill="#1D4ED8" font-weight="650" text-anchor="middle">アニメ</text>
+        <rect x="388" y="220" width="90" height="36" rx="8" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.6"/>
+        <text x="433" y="243" font-size="15" fill="#1D4ED8" font-weight="650" text-anchor="middle">家族</text>
+        <rect x="514" y="220" width="90" height="36" rx="8" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.6"/>
+        <text x="559" y="243" font-size="15" fill="#1D4ED8" font-weight="650" text-anchor="middle">アクション</text>
+        <text x="20" y="286" font-size="14" fill="#5B6676" font-weight="400" text-anchor="start">重み、適合の度合い、W の下がり方は説明用に決めた値</text>
+      </svg>
+      <figcaption>図1　1件選ぶごとに、応えていない意図の \(W\) が相対的に上がる（解説者による模式図）。\(\lambda=0.2\) とし、\(W\) は GRU の代わりに、意図ごとに選んだ件数に \(-1\) を掛けて softmax に通した値で計算した。</figcaption>
+    </figure>
+  </section>
+
+  <section id="loss">
+    <div class="kicker">手法 2：学習</div>
+    <h2>作ったリスト全体を評価する損失で、精度と多様性を同時に学習する</h2>
+    <p>IDP 損失はできあがった \(N\) 件のリスト \(R_L\) を精度と多様性の両方で評価する。\(\lambda\) は点数 \(S(v)\) と同じ値を使う。</p>
+    <div class="eq">\[ \mathrm{Loss}^{R_L}=\lambda\,L_{rel}^{R_L}+(1-\lambda)\,L_{div}^{R_L} \]</div>
+    <ul class="def">
+      <li><strong>精度の損失 \(L_{rel}\)</strong>：次に関わったアイテム（正解）を各段階で選ぶ確率が高いほど小さくなる。正解がリストに入っていれば、その順位 \(t\) を掛けて数え、順位も学習に反映する。</li>
+      <li><strong>多様性の損失 \(L_{div}\)</strong>：<a href="../agrawal-2009/">Agrawal ら（2009）</a>の検索結果の多様化に倣い、各意図に関連するアイテムがリストに少なくとも1件ある確率を使う。符号を負にしてあるので、損失を下げると確率が上がる。</li>
+    </ul>
+    <div class="eq">\[ L_{div}^{R_L}=-\sum_{i=1}^{M}P(a_i\mid u)\Bigl(1-\prod_{v\in R_L}\bigl(1-P(v\mid a_i)\bigr)\Bigr) \]</div>
+    <p>多様なリストの正解データは使わない。正解として与えるのは次に関わった1件だけで、意図の推定からリストの作成まで、すべてのパラメータを誤差逆伝播で学習する。</p>
+  </section>
+
+  <section id="experiments">
+    <div class="kicker">実験</div>
+    <h2>2つの映画データで、精度も多様性も比較手法の最高値を上回った</h2>
+    <p>MovieLens の ML100K（利用者 943 人、映画 1,682 本）と ML1M（利用者 6,040 人、映画 3,706 本）を使う。直前の9件の行動から次の1件を予測し、リストの長さは 10 件と 20 件とする。精度は正解がリストに入る割合（Recall）と正解の順位（MRR）で測り、多様性はリスト内のすべての2件の組で求めたジャンルのベクトルの距離の平均（ILD）で測る。</p>
+    <p>多様化まで扱う系列推薦の比較手法がなかったので、著者らは既存の3つのモデルに MMR の並べ替えを組み合わせたものを用意した。関連度と多様性の重みは半分ずつである。</p>
+    <figure>
+      <div class="tblwrap">
+        <table class="tbl" style="min-width: 40rem">
+          <thead><tr><th>20件のリスト</th><th>ML100K<br>Recall</th><th>ML100K<br>MRR</th><th>ML100K<br>ILD</th><th>ML1M<br>Recall</th><th>ML1M<br>MRR</th><th>ML1M<br>ILD</th></tr></thead>
+          <tbody>
+            <tr><td>POP</td><td>0.0804</td><td>0.0166</td><td>3.401</td><td>0.1121</td><td>0.0277</td><td>2.681</td></tr>
+            <tr><td>FPMC</td><td>0.1011</td><td>0.0207</td><td>3.071</td><td>0.1344</td><td>0.0447</td><td>2.017</td></tr>
+            <tr><td>GRU4Rec</td><td>0.1787</td><td>0.0371</td><td>3.144</td><td>0.1956</td><td>0.0501</td><td>2.212</td></tr>
+            <tr><td>HRNN</td><td>0.1897</td><td>0.0402</td><td>3.164</td><td>0.2143</td><td>0.0545</td><td>2.224</td></tr>
+            <tr><td class="A">FPMC+MMR</td><td>0.0971</td><td>0.0197</td><td>3.415</td><td>0.1332</td><td>0.0431</td><td>2.932</td></tr>
+            <tr><td class="A">GRU4Rec+MMR</td><td>0.1711</td><td>0.0361</td><td>3.506</td><td>0.1901</td><td>0.0489</td><td>2.985</td></tr>
+            <tr><td class="A">HRNN+MMR</td><td>0.1857</td><td>0.0396</td><td>3.525</td><td>0.2101</td><td>0.0532</td><td>3.000</td></tr>
+            <tr><td class="B">IDSR</td><td class="B">0.2018</td><td class="B">0.0429</td><td class="B">3.806</td><td class="B">0.2212</td><td class="B">0.0574</td><td class="B">3.354</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <figcaption>表1　論文の Table 2 のうち 20 件の場合。IDSR は GRU を使ったもの。10 件の場合も、6つの指標のすべてで IDSR が最も高い。論文は対応のある \(t\) 検定で、最も良い比較手法との差が有意だとしている（ML1M の Recall と MRR は 5% 水準、ほかは 1% 水準）。</figcaption>
+    </figure>
+    <ul class="def">
+      <li><strong>並べ替えの代償</strong>：MMR で並べ替えると多様性は上がるが、Recall と MRR は3つのモデルのすべてで少し下がった。候補の多くは同じようなジャンルなので、正解の映画も多様性の点数が低くなり、無関係な映画に抜かれることがあるためだと著者らは説明する。</li>
+      <li><strong>並べ替えの限界</strong>：IDSR の ILD@20 は HRNN+MMR より ML100K で 7.97%、ML1M で 11.81% 高い。候補が似ていれば並べ替えの効果が限られるためだろうと著者らはみている。</li>
+    </ul>
+  </section>
+
+  <section id="ablation">
+    <div class="kicker">実験の分析</div>
+    <h2>多様性だけを考えると精度が最も悪く、精度だけを考えると多様性が大きく下がった</h2>
+    <p>\(\lambda\) を 0 から 1 まで 0.1 刻みで変えた結果を、論文は次のように述べる。</p>
+    <ul class="def">
+      <li><strong>精度</strong>：おおむね \(\lambda\) とともに上がり、ML100K では 0.5 前後、ML1M では 0.8 前後で最も高くなった。\(\lambda=0\) では関連するアイテムを薦める学習ができず、最も悪い。</li>
+      <li><strong>多様性</strong>：\(\lambda\) を 0 から 0.1 に上げると高くなり、ML100K では 0.2、ML1M では 0.4 で最大になった。多様性を考えない \(\lambda=1\) では大きく下がる。</li>
+    </ul>
+    <p>系列の符号化に Transformer を使うと、2つのデータの3つの指標（20 件）のすべてで GRU より低くなった。たとえば ML100K の Recall@20 は GRU の 0.2018 に対して 0.1819 である。Transformer は順序の情報を位置の埋め込みでとらえるが、とくに大規模なデータで事前に学習していないと GRU ほど有効ではないためだと、著者らは考えている。</p>
+    <p>なお、Table 2 の IDSR で使った \(\lambda\) と意図の数 \(M\) の値は、読んだ版には書かれていない。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">不確実性のもとでの推薦リスト最適化の研究の中での位置づけ</div>
+    <h2>少なくとも1件が応える確率を学習の損失に使い、意図の確率も履歴から学ぶ</h2>
+    <p>以下は推薦リストの選択に当てはめた、論文にはない見方である。</p>
+    <ul class="def">
+      <li><strong>目的関数との対応</strong>：潜在的な意図 \(a_i\) を利用者の意図 \(z\)、\(P(a_i\mid u)\) を \(P(z)\)、\(P(v\mid a_i)\) を反応確率 \(p_{zi}\) と読み替えると、\(-L_{div}\) は \(\sum_z P(z)\bigl(1-\prod_{i\in S}(1-p_{zi})\bigr)\) と同じ形になる。Agrawal らはこの確率を既知として並べ替えに使う。IDSR では確率のほうを、この値と予測の精度が上がるように学習する。</li>
+      <li><strong>反応確率との違い</strong>：\(P(v\mid a_i)\) は全アイテムで足すと 1 になるように決めた値である。アイテムごとに決まる反応確率をそのまま推定したものではないので、\(-L_{div}\) を実際に反応が得られる確率として読むことはできない。</li>
+      <li><strong>選び方と保証</strong>：点数 \(S(v)\) は関連度と「まだ応えていない意図」への合い方を \(\lambda\) で混ぜる点で、<a href="../santos-2010/">Santos ら（2010）</a>の xQuAD に近い。xQuAD は応えていない確率を積 \(\prod(1-P)\) で計算するが、IDSR は \(W\) を学習で決める。目的関数の増分が最大のものを選ぶ貪欲法ではないので、Agrawal らの \(1-1/e\) の保証はそのまま当てはまらない。論文も近似の保証は述べていない。</li>
+      <li><strong>意図の推定誤差</strong>：\(P(a_i\mid u)\) は1つの値に決めて使い、外れた場合に備える仕組みはない。評価したのも推薦の精度とジャンルの多様性で、意図の確率の当たり外れは測っていない。</li>
+      <li><strong>関連する論文</strong>：並べ替えに使われた MMR は <a href="../carbonell-1998/">Carbonell と Goldstein（1998）</a>による。履歴から複数の関心を取り出す点は <a href="../li-mind-2019/">Li ら（2019）</a>や <a href="../cen-2020/">Cen ら（2020）</a>と共通するが、これらは関心ごとの確率を出力しない。意図の予測とリストの作成を分けたまま大規模なサービスで試した研究には <a href="../wang-2025-intent/">Wang ら（2025）</a>がある。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@inproceedings{chen2020improving,
+  title     = {Improving End-to-End Sequential Recommendations with Intent-aware Diversification},
+  author    = {Chen, Wanyu and Ren, Pengjie and Cai, Fei and Sun, Fei and de Rijke, Maarten},
+  booktitle = {Proceedings of the 29th ACM International Conference on Information \& Knowledge Management},
+  pages     = {175--184},
+  year      = {2020},
+  doi       = {10.1145/3340531.3411897}
+}</pre>
+    </div>
+    <p class="src">ページの記述と数値は arXiv 版（<a href="https://arxiv.org/abs/1908.10171">1908.10171v1</a>、9 ページ）の本文と表による。BibTeX の著者とページ番号は Crossref に登録された掲載版の情報による。\(\lambda\) ごとの値は図でしか示されていないので載せていない。論文の図は使わず、模式図と表の値で説明している。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

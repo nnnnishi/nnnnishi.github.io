@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Krause と Oosterhuis（2026）：利用者の好みを分布で表し、上位 k 件の推薦とリスト推薦を1つの選択モデルで扱う（論文解説）</title>
+<meta name="description" content="Unified Slate and Top-k User Modeling Under the Mixed Multinomial Logit Model（SIGIR-AP 2026）の非公式の解説。利用者の好みを1点でなく分布で表す混合ロジット（MXL）を推薦に使い、表示したリストの記録から学習する方法、何も選ばれない確率を小さくするリストの作り方、実データと半合成データでの MNL（ソフトマックス）との比較を紹介する。">
+<link rel="canonical" href="https://nnnnishi.github.io/misc/survey/robust-slate/papers/krause-2026/">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Krause と Oosterhuis（2026）：利用者の好みを分布で表し、上位 k 件の推薦とリスト推薦を1つの選択モデルで扱う（論文解説）">
+<meta property="og:description" content="Unified Slate and Top-k User Modeling Under the Mixed Multinomial Logit Model（SIGIR-AP 2026）の非公式の解説。利用者の好みを1点でなく分布で表す混合ロジット（MXL）を推薦に使い、表示したリストの記録から学習する方法、何も選ばれない確率を小さくするリストの作り方、実データと半合成データでの MNL（ソフトマックス）との比較を紹介する。">
+<meta property="og:url" content="https://nnnnishi.github.io/misc/survey/robust-slate/papers/krause-2026/">
+<meta property="og:image" content="https://nnnnishi.github.io/assets/og-image.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = the MNL (softmax) model, one point per user, and its top-k slates;
+            --b (blue)   = the MXL, a distribution of preferences per user, and its slates (this paper)
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+@media (max-width: 760px) { .notice a { white-space: normal; } }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-ja); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.3rem/1.15 var(--font-ja); letter-spacing: 0; }
+.points .k .katex { font-size: 1.1em; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-ja); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.4rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl.txt th, table.tbl.txt td { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { max-width: var(--prose); overflow-x: auto; }
+
+/* ---------- BibTeX & source note ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+p.src { font-size: 0.9rem; color: var(--muted); overflow-wrap: anywhere; }
+p.src code { overflow-wrap: anywhere; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。読んだのは arXiv 版（2611.39930v1、2026年11月29日、SIGIR-AP 2026 採録の表示つき）で、会議の掲載版とは照合していません。正確な内容は論文本文を確認してください。<a href="../../">← 不確実性のもとでの推薦リスト最適化 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">SIGIR-AP 2026</div>
+  <h1>Unified Slate and Top-k User Modeling Under the Mixed Multinomial Logit Model</h1>
+  <p class="subtitle">混合多項ロジットモデルによるリスト推薦と上位 k 件推薦の統一的な利用者モデル</p>
+
+  <ul class="authors">
+    <li><b>Thorsten Krause</b><span>Radboud University</span></li>
+    <li><b>Harrie Oosterhuis</b><span>University of Amsterdam</span></li>
+  </ul>
+
+  <p class="lead">推薦モデルの多くは<span class="A">利用者の好みを1点で表す多項ロジット（MNL、ソフトマックス）</span>で学習し、点数の高い順にリストを作る。このモデルでは、似たアイテムどうしが選択を奪い合うことを表せない。論文は<span class="B">好みを分布で表す混合ロジット（MXL）</span>に替えることを提案した。好みが分布に従う半合成データでは、上位 k 件の精度を保ちながら、何かが選ばれる割合と多様性がともに上がった。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://arxiv.org/abs/2611.39930">論文（arXiv）</a>
+    <a class="btn" href="https://doi.org/10.1145/3848000.3850177">ACM</a>
+    <a class="btn" href="https://github.com/krauthor/MXL4Slates">コード（著者）</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。点数順で似た店が並ぶ MNL、何も選ばれない確率を小さく見積もる誤り、好みを分布で表して別の種類の店を選ぶ MXL、論文の Table 2 の選択率の比較、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">替えるのは損失だけ</span><span class="d">既存の推薦モデルのソフトマックスの損失を MXL の損失に替え、好みの平均と分散を出力させる。</span></li>
+    <li><span class="k">0.504 → 0.727</span><span class="d">4件のリストから何かが選ばれる割合。SASRec を使うモデルどうしを、MXL が作った半合成データで比べた（Table 2）。左が MNL の点数順、右が MXL の貪欲法。</span></li>
+    <li><span class="k">表示の記録が要る</span><span class="d">選ばれなかったアイテムも含めて、どのリストを見せたかの記録がないと、MXL の利点は理論上なくなる。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>好みを1点で表すモデルは、似たアイテムばかりのリストを最良とみなす</h2>
+    <p>推薦で最もよく使われる選択モデルは<span class="A">多項ロジット（MNL）</span>である。利用者 \(i\) を1つのベクトル \(u_i\) で表し、アイテム \(j\) の点数 \(s(u_i,v_j)\) のソフトマックスで、リスト \(C\) から \(j\) を選ぶ確率を決める。</p>
+    <div class="eq">\[ P^{\mathrm{MNL}}_{ij\mid C}=\frac{\exp s(u_i,v_j)}{\sum_{j'\in C}\exp s(u_i,v_{j'})} \]</div>
+    <p>MNL では、2つのアイテムの選ばれやすさの比が、リストのほかのアイテムに左右されない。そのため、何かが選ばれる確率を最大にするリストは、いつも点数の高い順の上位になる。</p>
+    <p>論文はレストランの例でこの弱点を説明する。イタリア料理店が2軒、中華料理店が5軒あり、利用者は半々の確率でどちらかの料理を食べたくなる。店の営業は日によって変わり、食べたい料理の店が開いていなければ外食しない。イタリア料理店は数が少ないぶん1軒あたりではよく選ばれるので、<span class="A">MNL はイタリア料理店を2軒並べる</span>。しかし、中華を食べたい半分の利用者はどちらも選ばない。</p>
+    <p>リスト推薦を扱う研究は、強化学習や拡散モデルなど別の仕組みを使うことが多く、上位 k 件の推薦と同時に開発・運用するには費用がかかる。著者らは、2つの推薦を1つの利用者モデルで説明できないことが根本の問題だとみている。</p>
+  </section>
+
+  <section id="problem">
+    <div class="kicker">問題設定</div>
+    <h2>何も選ばれない確率が最も小さい S 件のリストを選ぶ</h2>
+    <p>リスト推薦の目的は、利用者がリストから何かを選ぶ確率を最大にすることとする。何も選ばないことを選択肢 \(\perp\) で表すと、理想のリストは次の式で決まる。</p>
+    <div class="eq">\[ C^{*}=\operatorname*{arg\,min}_{C\subset J:\,|C|=S} P^{\mathrm{MXL}}_{i\perp\mid C} \]</div>
+    <p>一方、上位 k 件の推薦では、候補全体の中で選ばれる確率の高い順にアイテムを並べる。リスト推薦では、この順に上から取っても最良とは限らない。上位どうしが似ていると、互いに選択を奪い合うからである。</p>
+  </section>
+
+  <section id="method">
+    <div class="kicker">手法</div>
+    <h2>好みを分布で表すと、似たアイテムどうしの選択の奪い合いを表せる</h2>
+    <p><span class="B">混合ロジット（MXL）</span>では、利用者の好み \(u_i\) が1点ではなく分布 \(\mathcal U_i\) に従うとする。選択のたびに好みが分布から1つ引かれ、その好みのもとで MNL に従って選ぶと考える。</p>
+    <div class="eq">\[ P^{\mathrm{MXL}}_{ij\mid C}=\int\rho_{\mathcal U_i}(u_i)\,\frac{\exp s(u_i,v_j)}{\sum_{j'\in C}\exp s(u_i,v_{j'})}\,du_i \]</div>
+    <p>分布が1点に集まれば MNL に一致するので、MXL は MNL を含むモデルである。分布の形に制限がなければ、どんなランダム効用モデルも近似できることが知られている。論文は \(\mathcal U_i\) を次の形に絞って使う。</p>
+    <ul class="def">
+      <li><strong>正規分布</strong>：平均と分散を利用者ごとに学習する。成分どうしが独立な Diagonal MXL（以下 Diag. MXL）が基本で、共分散も学習する2つの変種がある。</li>
+      <li><strong>離散分布（Disc. MXL）</strong>：\(M\) 個の好みのベクトルと、それぞれの重み \(w_{i,m}\) を利用者ごとに学習する。</li>
+    </ul>
+    <figure>
+      <svg class="fig" viewBox="0 0 640 330" role="img" aria-label="模式図。上段の MNL は利用者を1点で表し、近い側のイタリア料理店を2軒選ぶ。下段の MXL は好みを分布で表し、イタリア料理店と中華料理店を1軒ずつ選ぶ">
+        <text x="20" y="28" font-size="15" fill="#5B6676">模式図：横軸は好み。左がイタリア料理、右が中華料理</text>
+        <text x="20" y="66" font-size="16" font-weight="650" fill="#C2410C">MNL</text>
+        <line x1="90" y1="126" x2="450" y2="126" stroke="#5B6676" stroke-width="1.5"/>
+        <g fill="#fff" stroke="#5B6676" stroke-width="1.6"><circle cx="376" cy="126" r="8"/><circle cx="392" cy="126" r="8"/><circle cx="408" cy="126" r="8"/><circle cx="424" cy="126" r="8"/><circle cx="440" cy="126" r="8"/></g>
+        <g fill="#C2410C"><circle cx="112" cy="126" r="9"/><circle cx="136" cy="126" r="9"/></g>
+        <path d="M218 78L210 96H226Z" fill="#C2410C"/><line x1="218" y1="96" x2="218" y2="126" stroke="#C2410C" stroke-width="2"/>
+        <text x="236" y="94" font-size="14" fill="#C2410C">利用者は1点</text>
+        <text x="124" y="156" font-size="14" fill="#C2410C" text-anchor="middle">2軒を選ぶ</text>
+        <text x="480" y="112" font-size="15" fill="#16202E" font-weight="650">イタリア 2 軒</text><text x="480" y="136" font-size="14" fill="#5B6676">中華の日は選べない</text>
+        <line x1="20" y1="178" x2="620" y2="178" stroke="#D9DEE6" stroke-width="1.5"/>
+        <text x="20" y="212" font-size="16" font-weight="650" fill="#1D4ED8">MXL</text>
+        <path d="M100 276C180 274 210 214 275 214C340 214 370 274 450 276Z" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.6"/>
+        <line x1="90" y1="276" x2="450" y2="276" stroke="#5B6676" stroke-width="1.5"/>
+        <g fill="#fff" stroke="#5B6676" stroke-width="1.6"><circle cx="112" cy="276" r="8"/><circle cx="392" cy="276" r="8"/><circle cx="408" cy="276" r="8"/><circle cx="424" cy="276" r="8"/><circle cx="440" cy="276" r="8"/></g>
+        <g fill="#1D4ED8"><circle cx="136" cy="276" r="9"/><circle cx="376" cy="276" r="9"/></g>
+        <text x="275" y="250" font-size="14" fill="#1D4ED8" text-anchor="middle">好みは分布</text>
+        <text x="136" y="306" font-size="14" fill="#1D4ED8" text-anchor="middle">1軒</text><text x="376" y="306" font-size="14" fill="#1D4ED8" text-anchor="middle">1軒</text>
+        <text x="480" y="260" font-size="15" fill="#16202E" font-weight="650">1 軒ずつ</text><text x="480" y="284" font-size="14" fill="#5B6676">どちらの日も選べる</text>
+      </svg>
+      <figcaption>図1　レストランの例での2つのモデルの違い（解説者による模式図。位置は学習した値ではない）。</figcaption>
+    </figure>
+    <p>著者らはこの例の合成データで両方のモデルを学習し、2軒を見せたときに何も選ばれない確率を比べた。</p>
+    <figure>
+      <div class="tblwrap">
+        <table class="tbl">
+          <thead><tr><th>見せる2軒</th><th>MNL の推定</th><th>MXL の推定</th><th>正しい値</th></tr></thead>
+          <tbody>
+            <tr><td>中華 2 軒</td><td class="A">7%</td><td class="B">51%</td><td>50%</td></tr>
+            <tr><td>イタリア 1 軒、中華 1 軒</td><td class="A">4%</td><td class="B">1%</td><td>0%</td></tr>
+            <tr><td>イタリア 2 軒</td><td class="A">3%</td><td class="B">49%</td><td>50%</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <figcaption>表1　何も選ばれない確率（論文の Figure 1 の表）。MNL はイタリア 2 軒を最良と判断するが、正しくは1軒ずつが最良である。</figcaption>
+    </figure>
+  </section>
+
+  <section id="learning">
+    <div class="kicker">学習とリストの作り方</div>
+    <h2>見せたリストの記録で学習し、何も選ばれない確率が最も下がるアイテムを1件ずつ足す</h2>
+    <p>積分は解けないので、好みを \(M\) 個引いて選択確率の平均を取る。学習では対数尤度を最大にし、好みの分布が標準正規分布から離れすぎないように KL の罰則を \(\beta\) 倍して加える（変分推論にあたる）。SASRec のような系列モデルでも、出力を好みの平均と分散に変換する線形の層などを加えれば、同じ損失で学習できる。</p>
+    <p>MXL を正しく学ぶには、<span class="B">利用者に見せたのに選ばれなかったアイテム</span>の記録が要る。無作為に選んだアイテムを不正解として使うと、学べるのはリストによらない選ばれやすさだけで、MNL に対する利点は理論上なくなる。見せたリストがすべて同じでも学べない。記録があっても、正しい分布が一意に決まる保証はまだないと著者らは断っている。小さな合成データでは、負の対数尤度は記録を使うと 1.528、無作為な不正解を使うと 1.610 だった（正解のモデルは 1.508）。ただし、無作為な不正解でも学習した分布は正しい分布に似ていた。</p>
+    <p>最良のリスト \(C^*\) を厳密に求める問題は NP 困難なので、論文は次の3つの近似を試す。どれも最適値に対する近似保証は示していない。</p>
+    <ul class="def">
+      <li><strong>好みごとの1位（Pref. Top-1）</strong>：好みを件数の分だけ引き、それぞれの1位のうち、まだ入っていないものを足す。</li>
+      <li><strong>貪欲法（Greedy）</strong>：何も選ばれない確率の推定値が最も小さくなるアイテムを、1件ずつ足す。</li>
+      <li><strong>上位 k 件からの貪欲法（Top-k-Greedy）</strong>：点数順の上位のリストから始め、1件ずつ、より良いアイテムに入れ替える。</li>
+    </ul>
+  </section>
+
+  <section id="topk">
+    <div class="kicker">実験 1：順位づけ</div>
+    <h2>実データの順位づけでも、正規分布の MXL は MNL を上回った</h2>
+    <p>動画配信の ContentWise と料理宅配の DHRD で、利用者が次に選ぶアイテムの予測を比べた。<span class="A">MNL-Multi</span> は利用者ごとに複数のベクトルを持ち、そのうち最も高い点数だけを使う簡略な比較手法である。</p>
+    <figure>
+      <div class="tblwrap">
+        <table class="tbl" style="min-width: 34rem">
+          <thead>
+            <tr><th>SASRec を使う設定</th><th>ContentWise<br>nll</th><th>ContentWise<br>nDCG</th><th>DHRD<br>nll</th><th>DHRD<br>nDCG</th></tr>
+          </thead>
+          <tbody>
+            <tr><td class="A">MNL</td><td>1.727</td><td>0.703</td><td>3.333</td><td>0.548</td></tr>
+            <tr><td class="A">MNL-Multi</td><td>1.705*</td><td>0.708*</td><td>3.370</td><td>0.543</td></tr>
+            <tr><td class="B">Disc. MXL</td><td class="B">1.671*</td><td class="B">0.712*</td><td class="B">3.368</td><td class="B">0.540</td></tr>
+            <tr><td class="B">Diag. MXL</td><td class="B">1.649*</td><td class="B">0.716*</td><td class="B">3.287*</td><td class="B">0.553*</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <figcaption>表2　負の対数尤度（nll、小さいほど良い）と nDCG（大きいほど良い）。100 回の平均で、* は MNL との差が 1% 水準で有意（論文の Table 1 から抜粋）。DHRD の値は、著者らが元の解析の誤りを直したあとのもの。</figcaption>
+    </figure>
+    <p>利用者のベクトルを直接学習する設定でも、Diag. MXL は両方のデータで MNL を有意に上回った。共分散も学習する変種の性能は Diag. MXL とほぼ同じだった。一方、離散分布の Disc. MXL は、SASRec を使う設定の DHRD で MNL を下回る。著者らは、KL の罰則がなく分布の自由度が高いことが原因でありうるとみている。</p>
+  </section>
+
+  <section id="slate">
+    <div class="kicker">実験 2：リスト推薦</div>
+    <h2>好みが分布に従うデータでは、MXL の貪欲法が選ばれる割合と多様性をともに上げた</h2>
+    <p>見せなかったリストへの反応は記録に残らないので、リスト推薦は半合成データで評価する。ContentWise で学習した MNL か Diag. MXL を「利用者」とみなして選択を発生させ、そのデータで各モデルを学習し直して4件のリストを作る。</p>
+    <figure>
+      <div class="tblwrap">
+        <table class="tbl" style="min-width: 38rem">
+          <thead>
+            <tr><th>モデルとリストの作り方</th><th>直接学習<br>MNL の選択</th><th>直接学習<br>MXL の選択</th><th>SASRec<br>MNL の選択</th><th>SASRec<br>MXL の選択</th></tr>
+          </thead>
+          <tbody>
+            <tr><td class="A">MNL　点数順</td><td>0.859</td><td>0.764</td><td>0.895</td><td>0.504</td></tr>
+            <tr><td class="A">MNL-Multi　点数順</td><td>0.843</td><td>0.757</td><td>0.899*</td><td>0.531†</td></tr>
+            <tr><td class="B">Disc. MXL　貪欲法</td><td class="B">0.883*</td><td class="B">0.778*</td><td class="B">0.907*</td><td class="B">0.721*</td></tr>
+            <tr><td class="B">Diag. MXL　点数順</td><td class="B">0.824</td><td class="B">0.766*</td><td class="B">0.902*</td><td class="B">0.610*</td></tr>
+            <tr><td class="B">Diag. MXL　貪欲法</td><td class="B">0.843</td><td class="B">0.770*</td><td class="B">0.905*</td><td class="B">0.727*</td></tr>
+            <tr><td>正解のモデル　点数順</td><td>0.936</td><td>0.827</td><td>0.932</td><td>0.783</td></tr>
+            <tr><td>正解のモデル　貪欲法</td><td>—</td><td>0.832</td><td>—</td><td>0.827</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <figcaption>表3　4件のリストから何かが選ばれる割合（論文の Table 2 の Choice% から抜粋、20 回の平均）。「直接学習」は利用者のベクトルを直接学習する設定。2段目は選択を発生させたモデルを示す。*（1% 水準）と †（5% 水準）は MNL より有意に高いことを示す。</figcaption>
+    </figure>
+    <ul class="def">
+      <li><strong>SASRec を使い、MXL が選択を発生させたデータで差が最も大きい</strong>：Diag. MXL の貪欲法は 0.727 で、MNL の 0.504 より 44% 高い。同じデータでの nDCG の差は 0.601 と 0.598 と小さく、上位 k 件の性能だけではリストの良さはわからない。</li>
+      <li><strong>多様性</strong>：MXL が選択を発生させたデータでは、Diag. MXL の貪欲法が、薦めたアイテムの幅広さ（SASRec で 0.221 と 0.199）でも、リスト内のアイテムどうしの遠さ（同じく 64.4 と 49.0）でも MNL を上回った。</li>
+      <li><strong>例外</strong>：直接学習の設定では、MNL が選択を発生させたデータで Diag. MXL の割合が MNL より低い。MXL が選択を発生させたデータでは、Disc. MXL が Diag. MXL を上回った。著者らは、正解の好みの分布が狭く、KL の罰則のために Diag. MXL が合わせきれなかった可能性を挙げる。</li>
+    </ul>
+    <p>計算の負担は大きくない。Diag. MXL の1回の学習ステップは MNL より約 15 ミリ秒長い。リストを作る3つの方法の計算時間は、1枠あたり 11〜21 マイクロ秒だった（候補 1,000 件、GPU 上の計算だけを測定）。</p>
+    <p>著者らは今後の課題として、好みの分布を表すニューラルネットの拡張、オンラインでの評価、リスト推薦専用の手法との比較を挙げる。この論文の比較相手は主に MNL とその変種である。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">不確実性のもとでの推薦リスト最適化の研究の中での位置づけ</div>
+    <h2>利用者の意図の不確実性を好みの分布で表し、多様性の項を足さずに多様なリストを作る</h2>
+    <p>次の1つ目と2つ目は論文にはない見方である。</p>
+    <ul class="def">
+      <li><strong>意図 \(z\) との対応</strong>：分布から引いた1つの好みを、そのときの利用者の意図 \(z\) とみなせる。Disc. MXL なら、重み \(w_{i,m}\) が意図の確率にあたる。目的関数は「意図ごとに何かが選ばれる確率を、意図の確率で平均したもの」になり、<a href="../agrawal-2009/">Agrawal ら（2009）</a>の目的と同じ構造をもつ。ただし、意図の中での確率は \(1-\prod_i(1-p_i)\) ではなくロジットの式で決まり、選ばれるのは1件だけである。</li>
+      <li><strong>貪欲法の保証</strong>：好みの標本を固定すると、何かが選ばれる確率の推定値は、アイテムを足すほど増え、増え方は次第に小さくなる（単調な劣モジュラ関数）。そのため、件数 \(S\) を守った1つのリストを空から貪欲法で作ると、その推定値は最適なリストの \(1-1/e\) 倍以上になる。これは推定したモデルのもとでの値についての保証で、本当に選ばれる確率についての保証ではない。</li>
+      <li><strong>扱う不確実性</strong>：好みの分布は利用者の気分や目的の揺れを表す。KL の罰則には、記録の少ない利用者の分散を大きく保つ働きもある。ただし、推定した分布が外れた場合の最悪の値に備えるわけではなく、平均の確率を最大にする。</li>
+      <li><strong>複数のベクトルを使う方法との違い</strong>：<a href="../li-mind-2019/">Li ら（2019）</a>の MIND や <a href="../cen-2020/">Cen ら（2020）</a>の ComiRec も利用者を複数のベクトルで表すが、最も合うベクトルの点数だけを使う。ComiRec は多様性を調整する項を人が決めて加える。MXL では、別の好みに応えるアイテムを入れる効果が目的関数から出てくる。</li>
+      <li><strong>品揃えの最適化との関係</strong>：選択モデルで品揃えを選ぶ研究の道具を推薦に使った論文といえる。MNL のパラメータの誤差に備える品揃えは <a href="../rusmevichientong-2012/">Rusmevichientong と Topaloglu（2012）</a>が扱っている。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@inproceedings{krause2026unified,
+  title     = {Unified Slate and Top-k User Modeling Under the Mixed Multinomial Logit Model},
+  author    = {Krause, Thorsten and Oosterhuis, Harrie},
+  booktitle = {Proceedings of the 2026 Annual International ACM SIGIR Conference on Research and Development in Information Retrieval in the Asia Pacific Region},
+  year      = {2026},
+  doi       = {10.1145/3848000.3850177}
+}</pre>
+    </div>
+    <p class="src">式、表、実験の条件は arXiv 版（<a href="https://arxiv.org/abs/2611.39930">2611.39930v1</a>、11 ページ）の本文による。DOI は論文に印刷されたもので、ページ番号は確認できないので省いた。論文の図は使わず、模式図と表の値で説明している。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

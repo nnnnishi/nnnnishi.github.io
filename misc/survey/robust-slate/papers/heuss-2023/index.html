@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Heuss ら（2023）：スコアの不確かさの幅の中で順位を動かし、検索結果の偏りを減らす（論文解説）</title>
+<meta name="description" content="Predictive Uncertainty-based Bias Mitigation in Ranking（CIKM 2023）の非公式の解説。ランキングのスコアを標準偏差に比例した幅の中だけで動かし、偏りのない文書を上位に上げる後処理 PUFR と、ラプラス近似による不確かさの推定、MS MARCO Fair での実験を紹介する。">
+<link rel="canonical" href="https://nnnnishi.github.io/misc/survey/robust-slate/papers/heuss-2023/">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Heuss ら（2023）：スコアの不確かさの幅の中で順位を動かし、検索結果の偏りを減らす（論文解説）">
+<meta property="og:description" content="Predictive Uncertainty-based Bias Mitigation in Ranking（CIKM 2023）の非公式の解説。ランキングのスコアを標準偏差に比例した幅の中だけで動かし、偏りのない文書を上位に上げる後処理 PUFR と、ラプラス近似による不確かさの推定、MS MARCO Fair での実験を紹介する。">
+<meta property="og:url" content="https://nnnnishi.github.io/misc/survey/robust-slate/papers/heuss-2023/">
+<meta property="og:image" content="https://nnnnishi.github.io/assets/og-image.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = ranking by the mean score alone, and documents containing bias (scores lowered);
+            --b (blue)   = PUFR, and documents without bias (scores raised)
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+@media (max-width: 760px) { .notice a { white-space: normal; } }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-ja); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.3rem/1.15 var(--font-ja); letter-spacing: 0; }
+.points .k .katex { font-size: 1.1em; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-ja); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { position: relative; max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.4rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl.txt th, table.tbl.txt td { text-align: left; }
+table.tbl.txt th:first-child, table.tbl.txt td:first-child { white-space: nowrap; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { position: relative; max-width: var(--prose); overflow-x: auto; }
+
+/* ---------- BibTeX & source note ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+p.src { font-size: 0.9rem; color: var(--muted); overflow-wrap: anywhere; }
+.lead { text-wrap: pretty; }
+p.src code { overflow-wrap: anywhere; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  table.tbl:not(.txt) { font-size: 0.85rem; }
+  table.tbl:not(.txt) th, table.tbl:not(.txt) td { padding: 0.4rem 0.35rem; }
+  table.tbl:not(.txt) td:first-child { white-space: nowrap; }
+  .pair { grid-template-columns: 1fr; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。読んだのは arXiv 版（arXiv:2309.09833v1、2023 年 9 月 18 日、CIKM ’23 の体裁の 11 ページ）で、掲載版とは照合していません。正確な内容は論文本文を確認してください。<a href="../../">← 不確実性のもとでの推薦リスト最適化 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">CIKM 2023</div>
+  <h1>Predictive Uncertainty-based Bias Mitigation in Ranking</h1>
+  <p class="subtitle">予測の不確かさを使った、ランキングの偏りの軽減</p>
+
+  <ul class="authors">
+    <li><b>Maria Heuss</b><span>University of Amsterdam</span></li>
+    <li><b>Daniel Cohen</b><span>Dataminr</span></li>
+    <li><b>Masoud Mansoury</b><span>University of Amsterdam; Discovery Lab, Elsevier</span></li>
+    <li><b>Maarten de Rijke</b><span>University of Amsterdam</span></li>
+    <li><b>Carsten Eickhoff</b><span>University of Tübingen</span></li>
+  </ul>
+
+  <p class="lead">検索結果の順位を決めるスコアは推定値で、いつも幅がある。<span class="A">スコアの平均だけで並べる</span>と、性別などの偏りを含む文書が上位に残る。論文の PUFR は<span class="B">スコアの不確かさの幅の中だけでスコアを動かし</span>、偏りのない文書を上げ、偏りのある文書を下げる。学習済みのモデルに後処理として付けられる。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://doi.org/10.1145/3583780.3615011">論文（ACM）</a>
+    <a class="btn" href="https://arxiv.org/abs/2309.09833">arXiv</a>
+    <a class="btn" href="https://github.com/MariaHeuss/2023-CIKM-uncertainty-based-bias-mitigation">コード</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。スコアの平均だけで並べた5件の文書、スコアの区間の重なり、係数 α を大きくしたときの順位の入れ替わり、MS MARCO Fair での公平性の指標の比較、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">幅の中でだけ動かす</span><span class="d">スコアを標準偏差の α 倍まで動かす。区間が重ならないほどモデルが順序を確信している文書どうしは入れ替わらない。</span></li>
+    <li><span class="k">nFaiRR@10 0.858 → 0.938</span><span class="d">nDCG@100 を 0.32 から 0.31 まで下げてよいときの、公平性の指標（大きいほど良い）。比べた手法では 0.920 が最高だった（論文の Table 1）。</span></li>
+    <li><span class="k">係数を変えても学習し直さない</span><span class="d">1クエリの並べ替えは平均 0.014 秒で、有用性と公平性の釣り合いを係数 α で調整できる。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>スコアの推定には誤差があるので、確率の順に並べる原則を少し崩す余地がある</h2>
+    <p>確率順位原則（PRP）は、適合する確率の高い順に文書を並べるのが最適だとする。利用者にとっての有用性だけを見れば理想的だが、過去のデータに含まれる偏りも順位に反映してしまう。論文が扱うのは、本来は性別と関係のないクエリに対して、特定の性別に偏った文書が上位に出る問題である。</p>
+    <p>偏りを減らす従来の方法の多くは、スコアを正確に求められると仮定していた。一方、学習したランキングのモデルでは、スコアの信頼度が文書によって違うことが報告されている。論文はこれを逆に利用する。モデルが順序に自信のないところで順位を入れ替えれば、有用性をあまり失わずに偏りを減らせるのではないか、という考えである。</p>
+    <p>論文の整理では、これまでの方法はスコアの不確かさを無視するか、減らそうとするか、公平性の定義に取り込むかのどれかだった。著者は、有用性と公平性の釣り合いを良くするために不確かさを利用した研究は初めてだと述べている。</p>
+  </section>
+
+  <section id="problem">
+    <div class="kicker">問題設定</div>
+    <h2>偏りのない文書の露出を増やしながら、有用性の低下を小さく抑える</h2>
+    <p>クエリ \(q\) の候補の文書 \(\mathcal{D}_q\) を、偏りのない文書の集合 \(\mathcal{D}^P_q\)（保護する群）と、偏りのある文書の集合 \(\mathcal{D}^N_q\) に分ける。文書 \(d_{q,i}\) のスコアは、平均 \(\mu_{q,i}\)、標準偏差 \(\sigma_{q,i}\) の正規分布に従うとみなす。目標は \(\mathcal{D}^P_q\) の文書の露出を増やし、\(\mathcal{D}^N_q\) の文書の露出を減らすことである。</p>
+    <p>有用性は nDCG で、公平性は FaiRR で測る。文書 \(d\) の中立性のスコア \(n_d \in [0, 1]\) は、偏りが強いほど小さい。</p>
+    <div class="eq">\[ \mathrm{FaiRR@}k(L) = \sum_{d :\, \mathrm{rank}_L(d) \le k} \frac{n_d}{\mathrm{rank}_L(d)} \]</div>
+    <p>FaiRR を、同じ候補の並べ方で得られる最大の値で割ったものが nFaiRR である。大きいほど、上位に偏りのない文書が並んでいる。</p>
+  </section>
+
+  <section id="method">
+    <div class="kicker">手法</div>
+    <h2>群の中の順序は保ったまま、標準偏差の α 倍までスコアを上げ下げする</h2>
+    <p>PUFR（Predictive Uncertainty based Fair Ranking）は、区間 \([\mu_{q,i} - \alpha \sigma_{q,i},\; \mu_{q,i} + \alpha \sigma_{q,i}]\) の中で、公平性が最も高くなるようにスコアを選ぶ。偏りのない文書は上端へ、偏りのある文書は下端へ動かす。</p>
+    <div class="eq">\[ \tilde\mu_{q,i} = \begin{cases} \mu_{q,i} + \alpha\, \sigma_{q,i} & (d_{q,i} \in \mathcal{D}^P_q) \\ \mu_{q,i} - \alpha\, \sigma_{q,i} & (d_{q,i} \in \mathcal{D}^N_q) \end{cases} \]</div>
+    <p>同じ群の中では順序を変えない。保護する群では、元の順位が上の同じ群の文書よりスコアが高くならないように上限をつける。もう一方の群では、元の順位が下の同じ群の文書よりスコアが低くならないように下限をつける。最後に \(\tilde\mu_{q,i}\) の高い順に並べ直す。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 640 356" role="img" aria-label="模式図。5件の文書のスコアと上下1標準偏差の区間。偏りのないD3のスコアを上げ、偏りのあるD2のスコアを下げると、区間が重なるこの2件だけ順位が入れ替わる。">
+<circle cx="32" cy="24" r="6" fill="#fff" stroke="#1D4ED8" stroke-width="2.4"/><text x="46" y="29" font-size="14" fill="#16202E">偏りのない文書</text><circle cx="172" cy="24" r="6" fill="#fff" stroke="#C2410C" stroke-width="2.4"/><text x="186" y="29" font-size="14" fill="#16202E">偏りのある文書</text><text x="318" y="29" font-size="14" fill="#5B6676">白丸：元のスコア　塗り：動かした後</text>
+<text x="24" y="77" font-size="15" font-weight="600" fill="#1D4ED8">D1</text>
+<line x1="517.2" x2="567.8" y1="72" y2="72" stroke="#1D4ED8" stroke-width="9" stroke-opacity="0.22" stroke-linecap="round"/>
+<circle cx="542.5" cy="72" r="6.5" fill="#fff" stroke="#1D4ED8" stroke-width="2.4"/><circle cx="567.8" cy="72" r="6.5" fill="#1D4ED8"/>
+<text x="24" y="121" font-size="15" font-weight="600" fill="#C2410C">D2</text>
+<line x1="348.4" x2="466.6" y1="116" y2="116" stroke="#C2410C" stroke-width="9" stroke-opacity="0.22" stroke-linecap="round"/>
+<circle cx="407.5" cy="116" r="6.5" fill="#fff" stroke="#C2410C" stroke-width="2.4"/><circle cx="348.4" cy="116" r="6.5" fill="#C2410C"/>
+<text x="24" y="165" font-size="15" font-weight="600" fill="#1D4ED8">D3</text>
+<line x1="289.4" x2="390.6" y1="160" y2="160" stroke="#1D4ED8" stroke-width="9" stroke-opacity="0.22" stroke-linecap="round"/>
+<circle cx="340.0" cy="160" r="6.5" fill="#fff" stroke="#1D4ED8" stroke-width="2.4"/><circle cx="390.6" cy="160" r="6.5" fill="#1D4ED8"/>
+<text x="24" y="209" font-size="15" font-weight="600" fill="#C2410C">D4</text>
+<line x1="196.6" x2="247.2" y1="204" y2="204" stroke="#C2410C" stroke-width="9" stroke-opacity="0.22" stroke-linecap="round"/>
+<circle cx="221.9" cy="204" r="6.5" fill="#fff" stroke="#C2410C" stroke-width="2.4"/><circle cx="196.6" cy="204" r="6.5" fill="#C2410C"/>
+<text x="24" y="253" font-size="15" font-weight="600" fill="#1D4ED8">D5</text>
+<line x1="112.2" x2="162.8" y1="248" y2="248" stroke="#1D4ED8" stroke-width="9" stroke-opacity="0.22" stroke-linecap="round"/>
+<circle cx="137.5" cy="248" r="6.5" fill="#fff" stroke="#1D4ED8" stroke-width="2.4"/><circle cx="162.8" cy="248" r="6.5" fill="#1D4ED8"/>
+<line x1="70" x2="610" y1="276" y2="276" stroke="#16202E" stroke-width="1.5"/><text x="610" y="296" font-size="14" text-anchor="end" fill="#5B6676">スコア（高い）→</text>
+<text x="24" y="307" font-size="14" fill="#5B6676">元の順位</text><text x="120" y="307" font-size="15" font-weight="600" fill="#1D4ED8">D1</text><text x="172" y="307" font-size="15" font-weight="600" fill="#C2410C">D2</text><text x="224" y="307" font-size="15" font-weight="600" fill="#1D4ED8">D3</text><text x="276" y="307" font-size="15" font-weight="600" fill="#C2410C">D4</text><text x="328" y="307" font-size="15" font-weight="600" fill="#1D4ED8">D5</text>
+<text x="24" y="337" font-size="14" fill="#5B6676">動かした後</text><text x="120" y="337" font-size="15" font-weight="600" fill="#1D4ED8">D1</text><text x="172" y="337" font-size="15" font-weight="600" fill="#1D4ED8">D3</text><text x="224" y="337" font-size="15" font-weight="600" fill="#C2410C">D2</text><text x="276" y="337" font-size="15" font-weight="600" fill="#C2410C">D4</text><text x="328" y="337" font-size="15" font-weight="600" fill="#1D4ED8">D5</text>
+</svg>
+      <figcaption>図1　模式図。α = 1 の例。区間が重なる D2 と D3 は入れ替わり、離れている D4 と D5 は入れ替わらない。スコアの値は解説者が決めた。</figcaption>
+    </figure>
+    <p>\(\alpha\) を大きくすると公平性は上がるが、有用性が下がるおそれも増す。保護する群が複数あるなら、群ごとに \(\alpha\) を変えて補正の強さを調整できる。</p>
+    <ul class="def">
+      <li><strong>標準偏差の求め方</strong>：多くのモデルはスコアを1つの値で出すので、\(\sigma_{q,i}\) は別に求める必要がある。論文は、学習済みのパラメータの周りの事後分布を正規分布で近似するラプラス近似を使う。</li>
+      <li><strong>計算を軽くする工夫</strong>：近似するのは最後の層だけで、ヘッセ行列はフィッシャー情報行列の対角成分で置き換える。最後の層のパラメータを \(N\) 回サンプリングし、出力の平均と分散を \(\mu_{q,i}\) と \(\sigma^2_{q,i}\) にする。</li>
+      <li><strong>ドロップアウトによる方法との違い</strong>：MC ドロップアウトで不確かさを求めるには、決まった方法で学習したモデルが要る。ラプラス近似は学習済みのモデルにそのまま使える。</li>
+    </ul>
+  </section>
+
+  <section id="experiments">
+    <div class="kicker">実験</div>
+    <h2>有用性の低下を同じに抑えたとき、比べた手法の中で公平性が最も高かった</h2>
+    <p>MS MARCO の文章検索で学習したモデルを、性別と関係のない 215 件のクエリからなる MS MARCO Fair で評価した。PUFR と後処理の手法には、BERT を小さくした Bert-Mini のスコアを使った。中立性のスコアが 1 の文書を保護する群とした。</p>
+    <p>比べた相手は学習の中で偏りを減らす ADV と CODER、後処理の CVXOPT（公平性の制約つきの凸最適化）と FA*IR（上位に入る保護する群の割合を定める）である。UNFAIR は平均 \(\mu_{q,i}\) の順に並べただけの結果を指す。</p>
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead><tr><th>手法</th><th>nDCG<br>@100</th><th>nFaiRR<br>@10</th><th>nFaiRR<br>@50</th><th>並べ替え<br>（秒）</th></tr></thead>
+        <tbody>
+          <tr><td class="A">UNFAIR</td><td>0.32</td><td>0.858</td><td>0.873</td><td>0.00</td></tr>
+          <tr><td>ADV</td><td>0.26</td><td>0.91</td><td>0.896</td><td>−</td></tr>
+          <tr><td class="B">PUFR（α = 2.5）</td><td>0.31</td><td>0.938</td><td>0.932</td><td>0.014</td></tr>
+          <tr><td>CODER</td><td>0.31</td><td>0.920*</td><td>0.920*</td><td>−</td></tr>
+          <tr><td>CVXOPT</td><td>0.31</td><td>0.906*</td><td>0.905*</td><td>0.123</td></tr>
+          <tr><td>FA*IR</td><td>0.31</td><td>0.898*</td><td>0.901*</td><td>0.058</td></tr>
+          <tr><td class="B">PUFR（α = 7.0）</td><td>0.30</td><td>0.970</td><td>0.960</td><td>0.014</td></tr>
+          <tr><td>CODER</td><td>0.30</td><td>0.927*</td><td>0.926*</td><td>−</td></tr>
+          <tr><td>CVXOPT</td><td>0.30</td><td>0.949*</td><td>0.931*</td><td>0.123</td></tr>
+          <tr><td>FA*IR</td><td>0.30</td><td>0.944*</td><td>0.935*</td><td>0.058</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">論文の Table 1 から nDCG@10 の列などを除いて載せた。3〜6 行目は nDCG@100 が 0.31 以上、7〜10 行目は 0.30 以上という条件のもとで、nFaiRR が最も高くなる設定を選んだ結果である。ADV はこの条件を満たさない。* は PUFR との差が有意なもの（対応のある t 検定、p &lt; .05）。</p>
+    <ul class="def">
+      <li><strong>区間の重なり</strong>：上位 10 件のほとんどは、α = 1 で少なくとも6件の文書と区間が重なり、入れ替わる余地があった。α = 2 では、10 位の文書が入れ替われる相手は約 10 件になる。</li>
+      <li><strong>CODER との比較</strong>：上位 10 件で見ると、公平性の重みが小さいうちは CODER の釣り合いのほうが良い。著者はこれを、CODER の元のスコアが良いためだと説明する。重みを上げると、この優位はすぐになくなる。</li>
+      <li><strong>不確かさを使う効果</strong>：文書ごとの標準偏差の代わりに、全体の平均値で一律にスコアを動かすと、有用性と公平性の釣り合いは PUFR より悪くなった。差は上位 10 件では小さく、上位 100 件ではっきりした。著者は、上位 10 件では不確かさが似た値になりやすいことを理由の候補に挙げている。</li>
+      <li><strong>調整のしやすさ</strong>：α を上げると nFaiRR は単調に上がり、nDCG は下がる。CODER の曲線も同じくらい予測しやすいが、係数を変えるたびに学習し直す必要がある。</li>
+      <li><strong>有効な範囲</strong>：PUFR が最も有効なのは α が小さいときで、目安は 4 くらいまでである。大きくしすぎると、不確かさの範囲で動かすという意味が失われる。nFaiRR が 0.96 に達した後は、後処理のほかの手法との差が小さくなる。</li>
+    </ul>
+    <p>著者が挙げる限界は2つある。モデルが偏りのある文書に大きく傾いていると、不確かさの範囲では直しきれないおそれがある。また、どの文書の順序が間違っていそうかを、不確かさの推定が正しく表していることに頼る。スコアの区間が十分に重なることも前提になる。ほかの課題や公平性の定義で役立つかどうかには、さらに研究が必要だとしている。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">不確実性のもとでの推薦リスト最適化の研究の中での位置づけ</div>
+    <h2>不確かさは順位を動かしてよい幅として使い、最悪の場合には備えない</h2>
+    <ul class="def">
+      <li><strong>ロバスト最適化との違い（論文にはない見方）</strong>：スコアが \([\mu - \alpha\sigma,\, \mu + \alpha\sigma]\) のどこかにあると考える点は、アイテムごとに区間を置く不確実性集合と同じ形である。ロバスト最適化はその中で最も都合の悪い値に備えるが、PUFR は公平性に最も都合のよい値を選ぶ。推定の誤りから利用者の有用性を守る方法ではない。</li>
+      <li><strong>保証</strong>：動かす幅を α で抑えるので、区間が重ならない文書どうしは入れ替わらない。ただし、nDCG や適合の確率がどれだけ下がるかを抑える定理は示されていない。</li>
+      <li><strong>目的関数</strong>：扱うのは文書ごとのスコアで、少なくとも1件が反応する確率 \({1 - \prod_i (1 - p_i)}\) や利用者の意図 \(z\) は出てこない。文書どうしの不確かさの相関も使わない。<a href="../wang-zhu-2009/">Wang と Zhu（2009）</a>は適合度の共分散を使い、リスト全体の期待値と分散の釣り合いで順位を決めた。</li>
+      <li><strong>推定の幅の質</strong>：著者は不確かさの推定をリスト単位で評価する方法を定めることを次の重要な課題に挙げ、それがなければスコアの分布を信頼できないとしている。推薦では、<a href="../coscrato-2023/">Coscrato と Bridge（2023）</a>が不確かさの推定法と評価の指標を比べている。</li>
+      <li><strong>推薦への適用</strong>：実験は文章の検索だけで行われた。推薦システムに広げられるかどうかは今後の課題とされている。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@inproceedings{heuss2023predictive,
+  title     = {Predictive Uncertainty-based Bias Mitigation in Ranking},
+  author    = {Heuss, Maria and Cohen, Daniel and Mansoury, Masoud and de Rijke, Maarten and Eickhoff, Carsten},
+  booktitle = {Proceedings of the 32nd ACM International Conference on Information and Knowledge Management},
+  year      = {2023},
+  doi       = {10.1145/3583780.3615011}
+}</pre>
+    </div>
+    <p class="src">ページの記述と数値は、<a href="https://arxiv.org/abs/2309.09833">arXiv:2309.09833v1</a>（CC BY 4.0）の本文と Table 1 による。スコアを動かす式と、群の中の順序を保つ上限と下限は、本文の式 (1)〜(4) に従った。論文の図は使わず、図から値も読み取っていない。掲載版のページ番号は確認していないので BibTeX に入れていない。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

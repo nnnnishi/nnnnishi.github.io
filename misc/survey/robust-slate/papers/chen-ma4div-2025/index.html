@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chen ら（2025）：文書をエージェントとみなし、並び全体の α-NDCG を共通の報酬にして多様な並びを学ぶ（論文解説）</title>
+<meta name="description" content="MA4DIV: Multi-Agent Reinforcement Learning for Search Result Diversification（WWW 2025）の非公式の解説。候補の文書をそれぞれエージェントとし、全員が同時に選んだ点数で並べた結果の α-NDCG を共通の報酬にする強化学習と、TREC と産業規模のデータでの評価を紹介する。">
+<link rel="canonical" href="https://nnnnishi.github.io/misc/survey/robust-slate/papers/chen-ma4div-2025/">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Chen ら（2025）：文書をエージェントとみなし、並び全体の α-NDCG を共通の報酬にして多様な並びを学ぶ（論文解説）">
+<meta property="og:description" content="MA4DIV: Multi-Agent Reinforcement Learning for Search Result Diversification（WWW 2025）の非公式の解説。候補の文書をそれぞれエージェントとし、全員が同時に選んだ点数で並べた結果の α-NDCG を共通の報酬にする強化学習と、TREC と産業規模のデータでの評価を紹介する。">
+<meta property="og:url" content="https://nnnnishi.github.io/misc/survey/robust-slate/papers/chen-ma4div-2025/">
+<meta property="og:image" content="https://nnnnishi.github.io/assets/og-image.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = existing approaches: picking one document at a time, or optimising an approximation of the metric;
+            --b (blue)   = MA4DIV, in which every document chooses its score at the same time and shares one reward
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+@media (max-width: 760px) { .notice a { white-space: normal; } }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-ja); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.3rem/1.15 var(--font-ja); letter-spacing: 0; }
+.points .k .katex { font-size: 1.1em; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-ja); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.4rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl.txt th, table.tbl.txt td { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { max-width: var(--prose); overflow-x: auto; }
+
+/* ---------- BibTeX & source note ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+p.src { font-size: 0.9rem; color: var(--muted); overflow-wrap: anywhere; }
+p.src code { overflow-wrap: anywhere; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。読んだのは、arXiv で公開されている第3版（arXiv:2403.17421v3、2025 年2月6日）です。WWW ’25 の書誌と著作権表示がついています。正確な内容は論文本文を確認してください。<a href="../../">← 不確実性のもとでの推薦リスト最適化 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">WWW 2025</div>
+  <h1>MA4DIV: Multi-Agent Reinforcement Learning for Search Result Diversification</h1>
+  <p class="subtitle">MA4DIV：検索結果の多様化のためのマルチエージェント強化学習</p>
+
+  <ul class="authors">
+    <li><b>Yiqun Chen</b><span>Renmin University of China</span></li>
+    <li><b>Jiaxin Mao</b><span>Renmin University of China</span></li>
+    <li><b>Yi Zhang</b><span>Baidu Inc.</span></li>
+    <li><b>Dehong Ma</b><span>Baidu Inc.</span></li>
+    <li><b>Long Xia</b><span>Baidu Inc.</span></li>
+    <li><b>Jun Fan</b><span>Baidu Inc.</span></li>
+    <li><b>Daiting Shi</b><span>Baidu Inc.</span></li>
+    <li><b>Zhicong Cheng</b><span>Baidu Inc.</span></li>
+    <li><b>Simiu Gu</b><span>Baidu Inc.</span></li>
+    <li><b>Dawei Yin</b><span>Baidu Inc.</span></li>
+  </ul>
+
+  <p class="lead">検索結果の多様化では<span class="A">文書を1件ずつ貪欲に選ぶ方法や、多様性の指標を近似して学習する方法</span>が使われてきた。論文はこれらが最適でない並びに陥りやすいと見て、<span class="B">候補の文書をそれぞれエージェントとみなす MA4DIV</span> を提案した。全員が同時に点数を選び、その順に並べた結果の α-NDCG を共通の報酬にして学習する。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://doi.org/10.1145/3696410.3714862">論文（ACM）</a>
+    <a class="btn" href="https://arxiv.org/abs/2403.17421">arXiv</a>
+    <a class="btn" href="https://github.com/chenyiqun/MA4DIV">コード（著者）</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。文書を1件ずつ選ぶ方法、全文書が同時に点数を選んで並べ替えること、α-NDCG を共通の報酬にした学習、2つのデータでの α-NDCG@10 の比較、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">1段階で並びが決まる</span><span class="d">全文書が同時に点数を選び、点数の順に並べる。1件ずつ選ぶ方法では、候補の数だけ段階が要る。</span></li>
+    <li><span class="k">α-NDCG@10 は 0.8702</span><span class="d">産業規模のデータ DU-DIV の値。比べた6つの方法の最高は 0.8623 だった（論文の Table 3）。</span></li>
+    <li><span class="k">学習は 20〜25 分</span><span class="d">TREC のデータで最も良い値に届くまでの時間。ほかの3つの方法は5時間以上かかった（論文の Table 4）。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>1件ずつ選ぶ方法は並び全体を見ておらず、指標を近似する方法は目的がずれると論文は見る</h2>
+    <p>検索語の意図は利用者によって違うので、検索結果は幅広い小話題（subtopic）を覆いたい。論文は従来の方法を3つに分ける。</p>
+    <ul class="def">
+      <li><strong class="A">1件ずつ貪欲に選ぶ方法</strong>：<a href="../carbonell-1998/">MMR</a> や <a href="../santos-2010/">xQuAD</a> など。その時点で最も良い文書を選ぶので、並び全体では最適にならないことがある。先に選んだ文書が悪ければ、その誤りが後の選択にも積み重なる。</li>
+      <li><strong class="A">1つのエージェントの強化学習</strong>：MDP-DIV は1件ずつ選ぶ過程をマルコフ決定過程とみなす。M²Div は木探索を加えて局所解を避けるが、学習と推論の時間が延びる。</li>
+      <li><strong class="A">全件に同時に点数をつけて並べる方法</strong>：DALETOR と MO4SRD は、微分できない α-NDCG を微分できる式で近似して学習する。推論は速いが、近似した目的は評価に使う指標と一致しない。</li>
+    </ul>
+    <p>MA4DIV も全件に同時に点数をつける。近似は使わず、指標の値そのものを強化学習の報酬にする。</p>
+  </section>
+
+  <section id="problem">
+    <div class="kicker">問題設定</div>
+    <h2>上位の文書ほど多くの小話題を覆うように、候補の文書を並べ替える</h2>
+    <p>検索語 \(q\) と候補の文書 \(d_1, \dots, d_n\) は、どれも文章から作ったベクトルで与えられる。学習と評価のデータには、文書 \(i\) が小話題 \(l\) を含むかどうかを示す正解 \(y_{il} \in \{0, 1\}\) がついている。並びの良さは主に α-NDCG で測る。</p>
+    <div class="eq">\[ \alpha\text{-DCG} = \sum_{i=1}^{n} \sum_{l=1}^{m} \frac{y_{il} (1 - \alpha)^{c_{li}}}{\log_2 (1 + r_i)} \]</div>
+    <p>\(r_i\) は文書 \(i\) の順位、\(c_{li}\) は文書 \(i\) より上の文書が小話題 \(l\) を覆った回数である。同じ小話題が繰り返されるほど、次の文書の価値は \(1 - \alpha\) 倍ずつ下がる。α-NDCG はこの値を理想の並びの値で割ったものである。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 640 250" role="img" aria-label="模式図。言語の文書2件と島の文書1件の並び。言語、言語、島の順では α-DCG が 1.82、言語、島、言語の順では 1.88 になる。">
+        <g font-size="15" font-weight="650" fill="#16202E"><text x="20" y="32">同じ小話題が続く並び</text><text x="340" y="32">間に別の小話題を入れた並び</text></g>
+        <g font-size="14" fill="#5B6676"><text x="20" y="74">1位</text><text x="20" y="118">2位</text><text x="20" y="162">3位</text><text x="340" y="74">1位</text><text x="340" y="118">2位</text><text x="340" y="162">3位</text></g>
+        <g fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.4"><rect x="58" y="52" width="86" height="34" rx="6"/><rect x="58" y="96" width="86" height="34" rx="6"/><rect x="378" y="52" width="86" height="34" rx="6"/><rect x="378" y="140" width="86" height="34" rx="6"/></g>
+        <g fill="#F2F4F7" stroke="#5B6676" stroke-width="1.4"><rect x="58" y="140" width="86" height="34" rx="6"/><rect x="378" y="96" width="86" height="34" rx="6"/></g>
+        <g font-size="15" text-anchor="middle" fill="#16202E"><text x="101" y="74">言語</text><text x="101" y="118">言語</text><text x="101" y="162">島</text><text x="421" y="74">言語</text><text x="421" y="118">島</text><text x="421" y="162">言語</text></g>
+        <g font-size="14" fill="#16202E"><text x="158" y="74">1 / 1 = 1.00</text><text x="158" y="118">0.5 / 1.58 = 0.32</text><text x="158" y="162">1 / 2 = 0.50</text><text x="478" y="74">1 / 1 = 1.00</text><text x="478" y="118">1 / 1.58 = 0.63</text><text x="478" y="162">0.5 / 2 = 0.25</text></g>
+        <g font-size="16" font-weight="650"><text x="58" y="206" fill="#C2410C">α-DCG = 1.82</text><text x="378" y="206" fill="#1D4ED8">α-DCG = 1.88</text></g>
+        <text x="20" y="238" font-size="14" fill="#5B6676">文書は解説者が作った例。α = 0.5 とした</text>
+      </svg>
+      <figcaption>図1　α-DCG の計算の模式図。検索語「java」の候補を、言語の文書2件と島の文書1件とした。右は理想の並びなので α-NDCG は 1、左は約 0.97 になる。</figcaption>
+    </figure>
+    <p>論文はほかに2つの指標も使う。ERR-IA は、小話題を覆う文書が上にあるほど高く、同じ小話題が繰り返されるほど低く評価し、小話題で平均する。S-recall@k は、候補の文書全体が含む小話題のうち、上位 \(k\) 件で覆えた割合である。</p>
+  </section>
+
+  <section id="method">
+    <div class="kicker">手法</div>
+    <h2>全文書が同時に点数を選び、並べた結果の α-NDCG を全員の共通の報酬にする</h2>
+    <p>MA4DIV は並べ替えを協力型のマルチエージェント強化学習として次のように定める。</p>
+    <ul class="def">
+      <li><strong>エージェント</strong>：候補の文書1件が1つのエージェントになる。使うネットワークは全員で共通である。</li>
+      <li><strong>観測</strong>：検索語、候補の全文書、自分の文書のベクトル。</li>
+      <li><strong>行動</strong>：1 から \(|\mathcal A|\) までの整数の点数を1つ選ぶ。</li>
+      <li><strong>報酬</strong>：点数の高い順に並べた結果の α-NDCG@k。全員が同じ値 \(R\) を受け取る。</li>
+      <li><strong>1回の長さ</strong>：1段階で並びが決まり、すぐに報酬が得られる。</li>
+    </ul>
+    <figure>
+      <svg class="fig" viewBox="0 0 640 372" role="img" aria-label="模式図。4つの文書がそれぞれ点数 3、1、4、2 を選び、点数の順に並べて α-NDCG を計算する。学習時は、各文書の行動価値を混合ネットワークで1つの値にまとめ、報酬に近づける。">
+        <g font-size="14" font-weight="650" fill="#5B6676" text-anchor="middle"><text x="66" y="26">候補の文書</text><text x="238" y="26">共通のネットワーク</text><text x="386" y="26">選んだ点数</text><text x="540" y="26">点数順の並び</text></g>
+        <g fill="#EEF0F3"><rect x="20" y="42" width="92" height="36" rx="6"/><rect x="20" y="90" width="92" height="36" rx="6"/><rect x="20" y="138" width="92" height="36" rx="6"/><rect x="20" y="186" width="92" height="36" rx="6"/></g>
+        <g font-size="15" text-anchor="middle" fill="#16202E"><text x="66" y="65">d₁</text><text x="66" y="113">d₂</text><text x="66" y="161">d₃</text><text x="66" y="209">d₄</text></g>
+        <g stroke="#5B6676" stroke-width="1.6"><path d="M116 60 H156"/><path d="M116 108 H156"/><path d="M116 156 H156"/><path d="M116 204 H156"/><path d="M320 60 H352"/><path d="M320 108 H352"/><path d="M320 156 H352"/><path d="M320 204 H352"/></g>
+        <rect x="160" y="42" width="156" height="180" rx="10" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.6"/>
+        <g font-size="15" text-anchor="middle" fill="#16202E"><text x="238" y="112">自己注意で</text><text x="238" y="134">ほかの文書も見て</text><text x="238" y="156">点数の価値を出す</text></g>
+        <g fill="#1D4ED8"><circle cx="386" cy="60" r="18"/><circle cx="386" cy="108" r="18"/><circle cx="386" cy="156" r="18"/><circle cx="386" cy="204" r="18"/></g>
+        <g font-size="17" font-weight="650" text-anchor="middle" fill="#fff"><text x="386" y="66">3</text><text x="386" y="114">1</text><text x="386" y="162">4</text><text x="386" y="210">2</text></g>
+        <g stroke="#1D4ED8" stroke-width="1.6"><path d="M408 60 L490 108"/><path d="M408 108 L490 204"/><path d="M408 156 L490 60"/><path d="M408 204 L490 156"/></g>
+        <g fill="#fff" stroke="#1D4ED8" stroke-width="1.6"><rect x="494" y="42" width="92" height="36" rx="6"/><rect x="494" y="90" width="92" height="36" rx="6"/><rect x="494" y="138" width="92" height="36" rx="6"/><rect x="494" y="186" width="92" height="36" rx="6"/></g>
+        <g font-size="15" text-anchor="middle" fill="#16202E"><text x="540" y="65">d₃</text><text x="540" y="113">d₁</text><text x="540" y="161">d₄</text><text x="540" y="209">d₂</text></g>
+        <g stroke="#5B6676" stroke-width="1.6" stroke-dasharray="6 4"><path d="M238 226 V268"/><path d="M540 226 V268"/><path d="M340 294 H446"/></g>
+        <rect x="140" y="272" width="196" height="46" rx="8" fill="#F2F4F7" stroke="#5B6676" stroke-width="1.4"/><rect x="450" y="272" width="172" height="46" rx="8" fill="#F2F4F7" stroke="#5B6676" stroke-width="1.4"/>
+        <g font-size="15" text-anchor="middle" fill="#16202E"><text x="238" y="300">混合ネットワークの値</text><text x="536" y="300">報酬 R = α-NDCG</text></g>
+        <text x="393" y="284" font-size="14" text-anchor="middle" fill="#5B6676" font-weight="600">近づける</text>
+        <text x="20" y="300" font-size="14" fill="#5B6676">学習のとき</text>
+        <text x="20" y="354" font-size="14" fill="#5B6676">点数は解説者が置いた例</text>
+      </svg>
+      <figcaption>図2　MA4DIV の模式図。並べ替えるときは上の段だけを使い、下の段は学習のときに加わる。</figcaption>
+    </figure>
+    <p>各文書のネットワークは、自己注意（self-attention）でほかの文書との関係を表すベクトルを作り、点数 \(a\) を選んだときに期待できる報酬 \(Q_i(a)\) を出す。並べ替えるときは、各文書が \(Q_i\) の最大になる点数を選ぶ。学習のときは、確率 \(\varepsilon\) で点数をランダムに選び、いろいろな並びを試す。</p>
+    <p>報酬は並び全体に1つしかないので、文書ごとの \(Q_i\) を直接は学習できない。そこで論文は QMIX という既存の方法にならい、文書ごとの値を混合ネットワークで1つの値 \(Q_{\mathrm{tot}}\) にまとめ、報酬との2乗誤差を小さくする。</p>
+    <div class="eq">\[ Q_{\mathrm{tot}} = W_2 \cdot \mathrm{Elu}\bigl( W_1 \cdot [Q_1, \dots, Q_n] + B_1 \bigr) + B_2 \]</div>
+    <div class="eq">\[ L = \sum_{\text{ミニバッチ}} \bigl( R - Q_{\mathrm{tot}} \bigr)^2 \]</div>
+    <p>重み \(W_1, W_2\) は、検索語と全文書を入力とする別のネットワークが出し、負にならないように絶対値をとる。すると \(Q_{\mathrm{tot}}\) はどの \(Q_i\) についても減らない関数になり、各文書が自分の \(Q_i\) を最大にすれば \(Q_{\mathrm{tot}}\) も最大になる。最大になるのは学習した \(Q_{\mathrm{tot}}\) の値で、本当の α-NDCG が最大になるという保証ではない（解説者の補足）。</p>
+  </section>
+
+  <section id="experiments">
+    <div class="kicker">実験 1：有効性</div>
+    <h2>産業規模のデータでは6つの指標すべてで最も高く、TREC では指標によって順位が分かれた</h2>
+    <ul class="def">
+      <li><strong>TREC</strong>：TREC 2009 から 2012 の Web track。検索語は 198 で、1つの検索語に平均 211 件の文書がある。30 件ずつの抜き出しを繰り返して 6,232 のリストを作り、検索語で分けた5分割の交差検証で評価した。</li>
+      <li><strong>DU-DIV</strong>：商用の検索エンジンの実データから著者らが作った。検索語は 4,473 で、それぞれ上位 15 件の文書がある。小話題は法律、医療、教育など 50 をあらかじめ決めた。検索語の 80% を学習に、20% を評価に使った。</li>
+    </ul>
+    <div class="tblwrap">
+      <table class="tbl" style="min-width: 40rem">
+        <thead>
+          <tr><th rowspan="2">方法</th><th colspan="3" style="text-align: center">DU-DIV（@10）</th><th colspan="3" style="text-align: center">TREC（@10）</th></tr>
+          <tr><th style="text-align: right">α-NDCG</th><th>ERR-IA</th><th>S-recall</th><th>α-NDCG</th><th>ERR-IA</th><th>S-recall</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>MMR</td><td>0.8171*</td><td>0.8100*</td><td>0.8481*</td><td>0.5059*</td><td>0.2153*</td><td>0.7848*</td></tr>
+          <tr><td>xQuAD</td><td>0.8277*</td><td>0.8201*</td><td>0.8520*</td><td>0.5296*</td><td>0.2243*</td><td>0.7887*</td></tr>
+          <tr><td>MDP-DIV</td><td>0.8623</td><td>0.8204*</td><td>0.8590*</td><td>0.5663*</td><td>0.2865</td><td>0.7853*</td></tr>
+          <tr><td>M²Div</td><td>0.8610*</td><td>0.8142*</td><td>0.8608*</td><td>0.5798*</td><td>0.2448*</td><td>0.8028</td></tr>
+          <tr><td>DALETOR</td><td>0.8543*</td><td>0.7955*</td><td>0.8550*</td><td>0.5703</td><td>0.2355*</td><td>0.8012</td></tr>
+          <tr><td>MO4SRD</td><td>0.8553*</td><td>0.7969*</td><td>0.8556*</td><td>0.5815*</td><td>0.2396*</td><td>0.8074</td></tr>
+          <tr><td class="B">MA4DIV</td><td class="B">0.8702</td><td class="B">0.8342</td><td class="B">0.8699</td><td>0.5724</td><td class="B">0.2882</td><td>0.8070</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">論文の Table 2 と Table 3 から上位 10 件の値を抜き出した。* は MA4DIV との差が統計的に有意だと論文が示したもの。青い数値は MA4DIV が最も高かったもの。検定の種類と α の値は論文の本文と付録に見当たらない。</p>
+    <ul class="def">
+      <li><strong>DU-DIV</strong>：上位 5 件の3つの指標も含め、MA4DIV が最も高かった。ただし α-NDCG@10 の MDP-DIV と、S-recall@5 の M²Div との差には有意の印がない。</li>
+      <li><strong>TREC</strong>：α-NDCG では、上位 5 件でも 10 件でも M²Div と MO4SRD が MA4DIV を上回り、その差は有意だった。MA4DIV は ERR-IA の2つと S-recall@5 で最も高かった。</li>
+      <li><strong>TREC での過学習</strong>：テスト用のデータでの値は約 11 回の反復で最も良くなり、その先は学習用のデータに合わせすぎた。著者らは検索語が 198 しかないことを理由に挙げ、より大きい DU-DIV を作った。</li>
+      <li><strong>MDP-DIV が DU-DIV で2番目になった理由</strong>：MDP-DIV が最大にする値は、正規化の係数を除けば α-NDCG と同じだからだと、著者らは分析している。</li>
+    </ul>
+  </section>
+
+  <section id="efficiency">
+    <div class="kicker">実験 2：計算の効率</div>
+    <h2>1段階で1つの並びを試せるので、学習の時間が短く、推論も1回で済む</h2>
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead><tr><th>方法</th><th>TREC での学習時間</th></tr></thead>
+        <tbody>
+          <tr><td>MDP-DIV</td><td>5〜6 時間</td></tr>
+          <tr><td>MO4SRD</td><td>6〜7 時間</td></tr>
+          <tr><td>M²Div</td><td>1 日以上</td></tr>
+          <tr><td class="B">MA4DIV</td><td class="B">20〜25 分</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">論文の Table 4 による。同じ計算機で、最も良い値に届くまでの時間を比べた。</p>
+    <ul class="def">
+      <li><strong>並びを試す速さ</strong>：MDP-DIV が1つの並びを試すには、候補の数 \(n\) だけ段階が要る。MA4DIV では1段階で済む。</li>
+      <li><strong>データの使い回し</strong>：DU-DIV では、MA4DIV の α-NDCG が約 250 回の反復で 0.87 ほどに落ち着いた。MDP-DIV は約 6,000 回でも最も良い値に届かなかった。著者らは主な理由に、MA4DIV が試した並びを保存し、何度も学習に使えることを挙げる。</li>
+      <li><strong>推論の段階の数</strong>：論文は MMR、xQuAD、MDP-DIV などを \(O(n)\) とし、DALETOR、MO4SRD、MA4DIV を \(O(1)\) とする。1段階で1件しか選べないか、全件の点数を一度に出せるかの違いである。</li>
+    </ul>
+  </section>
+
+  <section id="position">
+    <div class="kicker">不確実性のもとでの推薦リスト最適化の研究の中での位置づけ</div>
+    <h2>どの意図に応える文書かを正解から学び、意図の確率や推定の誤差は扱わない</h2>
+    <p>論文は推薦を扱っていない。（論文にはない見方）小話題 \(l\) を利用者の意図 \(z\)、文書をアイテム \(i\) と読み替える。意図 \(z\) の利用者は、合うアイテムに確率 \(\alpha\) で互いに独立に反応するとする。この利用者が少なくとも1件に反応する確率は、アイテム \(i\) を足すと次の分だけ増える。</p>
+    <div class="eq">\[ \alpha\, y_{iz} (1 - \alpha)^{c_{zi}} \]</div>
+    <ul class="def">
+      <li><strong>α-NDCG が測るもの</strong>：（論文にはない見方）α-DCG は、この増分をすべての意図について同じ重みで足し、下の順位ほど割り引いた値に比例する。<a href="../agrawal-2009/">Agrawal ら（2009）</a>の目的関数と違い、意図の確率 \(P(z)\) の重みは入らない。</li>
+      <li><strong>必要な正解</strong>：報酬を計算するには、どの文書がどの小話題を含むかの正解が、学習用のデータのすべてに要る。推薦なら、アイテムごとの意図の分類にあたる（論文にはない見方）。クリックから直接学ぶ <a href="../radlinski-2008/">Radlinski ら（2008）</a>の方法では、この分類が要らない。</li>
+      <li><strong>近似の保証</strong>：論文は、選ばれた並びが最適な並びにどれだけ近いかの保証を示していない。良さは実験で確かめている。</li>
+      <li><strong>扱う不確実性</strong>：検索語だけでは意図が決まらないことには、小話題を広く覆うことで備える。正解の誤りや、学習時と利用時の意図の違いに備える仕組みはない。</li>
+      <li><strong>ほかの並べ替えの方法</strong>：<a href="../bello-2018/">Bello ら（2018）</a>は置いたアイテムを踏まえて1件ずつ選び、Pei ら（2019）は自己注意で全件に一度に点数をつける。MA4DIV は後者と同じく一度に点数をつけ、リスト全体の指標を報酬にする。著者らは今後の課題に、関連度や公平性の並べ替えにも使える枠組みを挙げている。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@inproceedings{chen2025ma4div,
+  title     = {{MA4DIV}: Multi-Agent Reinforcement Learning for Search Result Diversification},
+  author    = {Chen, Yiqun and Mao, Jiaxin and Zhang, Yi and Ma, Dehong and Xia, Long and Fan, Jun and Shi, Daiting and Cheng, Zhicong and Gu, Simiu and Yin, Dawei},
+  booktitle = {Proceedings of the ACM Web Conference 2025},
+  pages     = {1703--1715},
+  year      = {2025},
+  doi       = {10.1145/3696410.3714862}
+}</pre>
+    </div>
+    <p class="src">ページの記述と数値は、arXiv の第3版（<code>https://arxiv.org/pdf/2403.17421v3</code>、13 ページ）の本文、表、付録による。学習の経過は図で示されているため、本文に書かれた値だけを載せた。BibTeX のページ番号は Crossref の登録による。論文の図は使わず、模式図と本文の値で説明している。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

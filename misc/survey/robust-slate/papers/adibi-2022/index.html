@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Adibi ほか（2022）：連続変数で最小化し集合で最大化する問題を、勾配法と貪欲法の組合せで近似する（論文解説）</title>
+<meta name="description" content="Minimax Optimization: The Case of Convex-Submodular（AISTATS 2022）の非公式の解説。連続変数で最小化し、集合で最大化する minimax 問題について、鞍点は近似も難しいことを示し、最悪の損失を 1−1/e の比まで近似する反復法を与える。保証が何に対するものか、集合を先に選ぶ問題での結果、推薦リストの選択への使いどころを紹介する。">
+<link rel="canonical" href="https://nnnnishi.github.io/misc/survey/robust-slate/papers/adibi-2022/">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Adibi ほか（2022）：連続変数で最小化し集合で最大化する問題を、勾配法と貪欲法の組合せで近似する（論文解説）">
+<meta property="og:description" content="Minimax Optimization: The Case of Convex-Submodular（AISTATS 2022）の非公式の解説。連続変数で最小化し、集合で最大化する minimax 問題について、鞍点は近似も難しいことを示し、最悪の損失を 1−1/e の比まで近似する反復法を与える。保証が何に対するものか、集合を先に選ぶ問題での結果、推薦リストの選択への使いどころを紹介する。">
+<meta property="og:url" content="https://nnnnishi.github.io/misc/survey/robust-slate/papers/adibi-2022/">
+<meta property="og:image" content="https://nnnnishi.github.io/assets/og-image.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = saddle points / choosing the set first (hard);
+            --b (blue)   = approximate minimax solutions and the proposed iterative algorithms
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+@media (max-width: 760px) { .notice a { white-space: normal; } }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-ja); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.3rem/1.15 var(--font-ja); letter-spacing: 0; }
+.points .k .katex { font-size: 1.1em; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-ja); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.4rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl.txt th, table.tbl.txt td { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { max-width: var(--prose); overflow-x: auto; }
+
+/* ---------- BibTeX & source note ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+p.src { font-size: 0.9rem; color: var(--muted); overflow-wrap: anywhere; }
+p.src code { overflow-wrap: anywhere; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。読んだのは arXiv の第1版（2021年11月1日付、34ページ）です。掲載版では、関連研究や証明の一部の記述が変わっています。正確な内容は論文本文を確認してください。<a href="../../">← 不確実性のもとでの推薦リスト最適化 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">AISTATS 2022</div>
+  <h1>Minimax Optimization: The Case of Convex-Submodular</h1>
+  <p class="subtitle">ミニマックス最適化：凸関数と劣モジュラ関数が組み合わさる場合</p>
+
+  <ul class="authors">
+    <li><b>Arman Adibi</b><span>Department of Electrical and Systems Engineering, University of Pennsylvania</span></li>
+    <li><b>Aryan Mokhtari</b><span>Department of Electrical and Computer Engineering, The University of Texas at Austin</span></li>
+    <li><b>Hamed Hassani</b><span>Department of Electrical and Systems Engineering, University of Pennsylvania</span></li>
+  </ul>
+
+  <p class="lead">こちらが連続変数 \(x\) を決め、相手がそれを見て集合 \(S\) を選んで損失を大きくする問題を考える。論文はまず、<span class="A">両者が釣り合う鞍点</span>を近似するだけでも計算量の面で難しいことを示した。目標を <span class="B">\(x\) の最悪の損失を小さくすること</span>に絞れば、勾配法と貪欲法を交互に使う反復法で、比 \(1-1/e\) までの近似が保証できる。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://proceedings.mlr.press/v151/adibi22a.html">論文（PMLR）</a>
+    <a class="btn" href="https://arxiv.org/abs/2111.01262">arXiv</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。連続変数を決めたあとに相手が集合を選ぶ問題、鞍点がない小さな例、勾配法と貪欲法の交互の更新、5つのアルゴリズムの比較、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">鞍点は近似も難しい</span><span class="d">近似の比 \(\alpha\) をどれだけ小さくしても、鞍点を近似する問題は NP 困難である（定理 1）。</span></li>
+    <li><span class="k">\(x\) だけなら \(1-1/e\)</span><span class="d">件数の制約のもとで、返した \(x\) の最悪の損失は最適値に \(\varepsilon\) を足して \(1-1/e\) で割った値以下になる（定理 3、4）。</span></li>
+    <li><span class="k">これより上は難しい</span><span class="d">\(1-1/e\) を超える比で近似する多項式時間の方法があれば、P = NP になる（定理 2）。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>連続変数と集合が混ざったミニマックス問題には、一般的な解法も保証もなかった</h2>
+    <p>一方が損失を小さくし、もう一方が大きくする問題は、ロバスト最適化やゲーム理論、敵対的な学習に現れる。両者の変数が連続で、最小化の側が凸、最大化の側が凹なら、よい解法が知られている。</p>
+    <p>しかし、最大化の側が集合を選ぶ場合も多い。たとえば、推薦システムの評価データを書き換える攻撃では、攻撃者が評価の行列（連続変数）を動かし、推薦システムがその行列から映画の集合を選ぶ。個別の応用ごとの方法はあったが、一般の問題について保証を与えた研究は、著者らの知るかぎりなかった。</p>
+  </section>
+
+  <section id="problem">
+    <div class="kicker">問題設定</div>
+    <h2>先に連続変数 x を決め、そのあとで相手が選ぶ集合による最悪の損失を最小にする</h2>
+    <div class="eq">\[ \mathrm{OPT} = \min_{x \in \mathcal X}\ \max_{S \in \mathcal I}\ f(x, S) \]</div>
+    <p>\(\mathcal X\) は凸集合である。\(\mathcal I\) は選んでよい集合の族で、\(k\) 件までという制約や、それを一般化したマトロイド制約を扱う。\(f\) は非負で、\(S\) を固定すると \(x\) の凸関数、\(x\) を固定すると \(S\) の単調な劣モジュラ関数とする。劣モジュラとは、要素を足す効果が、すでに選んだ要素が多いほど小さくなる性質である。</p>
+    <p>\(x\) を決めたときの最悪の損失を \(\bar\phi(x) = \max_{S \in \mathcal I} f(x, S)\) と書く。\(x\) が決まっても、\(\bar\phi(x)\) を正確に求めることは一般に難しい。</p>
+  </section>
+
+  <section id="hardness">
+    <div class="kicker">難しさ</div>
+    <h2>鞍点は近似も難しいので、x の最悪の損失だけを近似の目標にする</h2>
+    <p>ふつうは、\(x\) と \(S\) のどちらも単独では改善できない<span class="A">鞍点</span>を求める。しかし、近似の比 \(\alpha\) と誤差 \(\varepsilon\) で条件を緩めた鞍点でも、\(\alpha > 0\) がいくつであっても、見つけることは NP 困難である（定理 1）。証明では、<a href="../krause-2008/">Krause ら（2008）</a>が示した、最悪値が最大になる集合を選ぶ問題の難しさを使う。</p>
+    <p>そこで論文は \(x\) だけを答えとする弱い基準を使う。次の式を満たす \(\hat x\) を<span class="B">近似ミニマックス解</span>と呼ぶ。</p>
+    <div class="eq">\[ \alpha\, \bar\phi(\hat x) \le \mathrm{OPT} + \varepsilon \]</div>
+    <p>\(\hat x\) を選んだときの最悪の損失は、最善の場合の \(1/\alpha\) 倍ほどに収まる。\(\alpha = 1 - 1/e\) なら約 1.58 倍である。\(\alpha\) がこれより大きい近似は NP 困難なので（定理 2）、残る問いは \(1 - 1/e\) を達成できるかどうかになる。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 640 336" role="img" aria-label="模式図。横軸が連続変数 x、縦軸が損失。集合 1 を選ぶと損失は x、集合 2 を選ぶと 1 引く x。大きいほうをとった V 字の折れ線は x が 0.5 のとき最小で 0.5 になる。">
+        <text x="20" y="26" font-size="15" fill="#5B6676">模式図：相手が2つの要素から1つを選ぶ例</text>
+        <line x1="80" x2="410" y1="270" y2="270" stroke="#D9DEE6"/><text x="70" y="275" font-size="14" text-anchor="end" fill="#5B6676">0</text>
+        <line x1="80" x2="410" y1="170" y2="170" stroke="#D9DEE6"/><text x="70" y="175" font-size="14" text-anchor="end" fill="#5B6676">0.5</text>
+        <line x1="80" x2="410" y1="70" y2="70" stroke="#D9DEE6"/><text x="70" y="75" font-size="14" text-anchor="end" fill="#5B6676">1</text>
+        <text x="80" y="292" font-size="14" text-anchor="middle" fill="#5B6676">0</text>
+        <text x="245" y="292" font-size="14" text-anchor="middle" fill="#5B6676">0.5</text>
+        <text x="410" y="292" font-size="14" text-anchor="middle" fill="#5B6676">1</text>
+        <text x="245" y="318" font-size="15" text-anchor="middle" fill="#16202E">x（先に決める連続変数）</text>
+        <path d="M80 270 L410 70" stroke="#C2410C" stroke-width="2" stroke-dasharray="6 5" fill="none"/><path d="M80 70 L410 270" stroke="#C2410C" stroke-width="2" stroke-dasharray="6 5" fill="none"/>
+        <path d="M80 70 L245.0 170.0 L410 70" stroke="#1D4ED8" stroke-width="4" fill="none"/><circle cx="245.0" cy="170.0" r="8" fill="#1D4ED8"/>
+        <text x="245.0" y="94" font-size="15" font-weight="600" text-anchor="middle" fill="#1D4ED8">最小値 0.5</text>
+        <g font-size="15"><line x1="434" x2="470" y1="96" y2="96" stroke="#1D4ED8" stroke-width="4"/><text x="478" y="101" fill="#1D4ED8">相手の最善の応答</text><text x="478" y="123" fill="#1D4ED8">での損失</text><line x1="434" x2="470" y1="166" y2="166" stroke="#C2410C" stroke-width="2" stroke-dasharray="6 5"/><text x="478" y="171" fill="#C2410C">要素を固定した</text><text x="478" y="193" fill="#C2410C">ときの損失</text><text x="478" y="215" fill="#C2410C">（最小は 0）</text></g>
+        </svg>
+      <figcaption>図1　要素1を選ぶと損失が \(x\)、要素2を選ぶと \(1-x\) になる例（解説者が作った）。\(x\) を先に決めれば最悪の損失は 0.5 で済む。集合を先に決めると、\(x\) を合わせられて損失は 0 になる。2つの値が違うので、鞍点はない。</figcaption>
+    </figure>
+  </section>
+
+  <section id="method">
+    <div class="kicker">手法</div>
+    <h2>勾配法で x を動かし、貪欲法で集合を選び直すことを繰り返す</h2>
+    <p>基本の方法 Gradient Greedy（GG）は、次の2つを繰り返す。</p>
+    <ul class="def">
+      <li><strong>\(x\) の更新</strong>：いまの集合 \(S_t\) に対する損失が小さくなる向きに、\(x_t\) を勾配の分だけ動かし、\(\mathcal X\) の中に戻す。</li>
+      <li><strong>集合の更新</strong>：新しい \(x_{t+1}\) に対して、損失が最も増える要素を1つずつ足し、\(k\) 件の \(S_{t+1}\) を作る。</li>
+    </ul>
+    <p>答えは最後の \(x\) ではなく、途中の \(x_t\) の重みつき平均である。論文はこれを変えた方法も合わせて5つを示す。</p>
+    <figure>
+      <div class="tblwrap" style="position: relative">
+        <table class="tbl txt" style="min-width: 38rem">
+          <thead><tr style="white-space: nowrap"><th>方法</th><th>変えたところ</th><th>反復回数</th><th class="B">\(k\) 件の制約での \(\alpha\)</th><th>1反復の \(f\) の計算</th></tr></thead>
+          <tbody>
+            <tr><td>GG</td><td>基本の形</td><td>\(O(1/\varepsilon^2)\)</td><td class="B">\(1-1/e\)</td><td>\(nk\) 回</td></tr>
+            <tr><td>EGG</td><td>\(x\) を試しに動かした先の勾配を使う（外挿勾配法）</td><td>\(O(1/\varepsilon^2)\)</td><td class="B">\(1-1/e\)</td><td>\(2nk\) 回</td></tr>
+            <tr><td>GRG</td><td>集合の要素を1つだけ入れ替える</td><td>\(O(1/\varepsilon^2)\)</td><td class="B">\(1/2\)</td><td>\(n+k\) 回</td></tr>
+            <tr><td>EGRG</td><td>EGG と GRG の組合せ</td><td>\(O(1/\varepsilon^2)\)</td><td class="B">\(1/2\)</td><td>\(2(n+k)\) 回</td></tr>
+            <tr><td>EGCE</td><td>集合を連続な変数に緩める（多重線形拡張）</td><td>\(O(1/\varepsilon)\)</td><td class="B">\(1/2\)</td><td>（緩めた関数の勾配）</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <figcaption>表1　論文の Table 1 と定理 3〜7 から作った。\(n\) は候補の数。どの方法も、ほかに \(x\) についての勾配の計算と射影が要る。</figcaption>
+    </figure>
+    <ul class="def">
+      <li><strong>何に対する保証か</strong>：どの定理も返した \(x\) の最悪の損失 \(\bar\phi(x)\) についてのものである。途中で選んだ集合 \(S_t\) の良さは保証しない。</li>
+      <li><strong>条件</strong>：\(f\) は \(x\) について凸で滑らか、\(S\) について単調な劣モジュラとする。定理 3〜7 のうち EGG 以外の4つは、\(x\) についての勾配が一様に有界であることも仮定する。証明では \(x\) の範囲が有界であることを使う。</li>
+      <li><strong>マトロイド制約</strong>：GG と EGG の比は \(1/2\) になる。EGCE の比はマトロイド制約でも \(1/2\) である。</li>
+    </ul>
+  </section>
+
+  <section id="maxmin">
+    <div class="kicker">集合を先に選ぶ問題</div>
+    <h2>集合を先に決める逆の問題では、件数を大きく超えた和集合にだけ保証がつく</h2>
+    <p>付録は順序を逆にした問題も扱う。集合 \(S\) を先に決め、そのあとで \(x\) が損失を最小にする。</p>
+    <div class="eq">\[ \mathrm{OPT}' = \max_{S \in \mathcal I}\ \min_{x \in \mathcal X}\ f(x, S) \]</div>
+    <p>\(k\) 件を守ったまま近似することは NP 困難である。代わりに論文は、同じ反復法の途中に出てきた集合をすべて合わせた \(U = \bigcup_{t=1}^{T} S_t\) への保証を示す（定理 8）。GG と EGG では次のようになる。</p>
+    <div class="eq">\[ \min_{x \in \mathcal X} f(x, U) \ \ge\ \left(1 - \tfrac{1}{e}\right) \mathrm{OPT}' - \varepsilon \]</div>
+    <p>右辺の \(\mathrm{OPT}'\) は \(k\) 件を守った最適値である。\(T\) は \(O(1/\varepsilon^2)\) なので、\(U\) の件数は最大で \(Tk\) 件になり、\(k\) 件の制約を満たさない。</p>
+  </section>
+
+  <section id="experiments">
+    <div class="kicker">実験</div>
+    <h2>合成データでは最適値に近づき、映画の推薦への攻撃では推薦の効用が大きく下がった</h2>
+    <p>1つ目は施設配置型の目的関数を使う合成データである。候補が 30 個で 5 件を選ぶ場合は最適値を総当たりで計算でき、提案した方法はその値に収束した。必要な反復の回数は、毎回貪欲法で選び直す方法のほうが、1つだけ入れ替える方法より少なかった。候補が 50 個で 10 件を選ぶ場合は最悪の損失を正確に計算できないので、貪欲法で求めた値で比べている。</p>
+    <p>2つ目は推薦システムへの攻撃である。推薦システムは利用者ごとに「選んだ映画の中で最も高い評価」をとり、その平均が大きくなる \(k\) 本を選ぶ。攻撃者は評価の行列 \(X\) から離れすぎない範囲で行列を書き換え、この効用を下げる。</p>
+    <div class="eq">\[ \begin{aligned} &\min_{X'}\ \max_{|S| \le k}\ \frac{1}{|U|} \sum_{u \in U} \max_{j \in S} X'_{u,j} \\ &\text{s.t.}\quad \|X' - X\|_F \le \varepsilon,\quad 0 \le X'_{i,j} \le 5 \end{aligned} \]</div>
+    <p>この式の \(U\) は利用者の集合である。MovieLens のデータから評価の多い映画 2,000 本と利用者 200 人を選び、\(k = 10\) とした。論文は、攻撃者が動かせる量を平均で評価の 0.5% までと説明する。推薦の効用は、攻撃がないときの 90 から、攻撃を受けると約 12 に下がった。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">不確実性のもとでの推薦リスト最適化の研究の中での位置づけ</div>
+    <h2>本題の保証は分布の側につき、K 件のリストの側にはつかない</h2>
+    <p>論文の推薦の例は攻撃を設計するもので、意図の不確かさは扱わない。以下は論文にはない見方である。</p>
+    <p>利用者の意図 \(z\) の分布を連続変数 \(x\)、\(K\) 件のリストを集合 \(S\) とみる。意図 \(z\) の利用者が少なくとも1件に反応する確率を \(u_z(S) = 1 - \prod_{i \in S}(1 - p_{zi})\) とすると、\(f(x, S) = \sum_z x_z\, u_z(S)\) は \(x\) について線形、\(S\) について単調な劣モジュラなので、論文の形に入る。</p>
+    <ul class="def">
+      <li><strong>本題の問題が答えるもの</strong>：どんなによいリストを出しても反応が少ない意図の分布である。どのリストを出すかの答えではない。</li>
+      <li><strong>リストを選ぶ問題は逆の順序になる</strong>：先に1つのリストを決め、最悪の意図の分布に備える問題は、付録の max–min にあたる。保証がつくのは最大 \(TK\) 件の和集合で、\(K\) 件のリストではない。</li>
+      <li><strong>分布ロバスト最適化との関係</strong>：論文は <a href="../staib-2019/">Staib ら（2019）</a>の分布ロバストな劣モジュラ最大化を、max–min 版の特別な場合と位置づける。内側の最小化が閉じた式で解けるため、そちらでは連続な劣モジュラ最適化の方法が使える。</li>
+      <li><strong>件数を増やすほかの方法</strong>：<a href="../krause-2008/">Krause ら（2008）</a>は、目的関数が有限個のときに、1つの集合の件数を対数の因子だけ増やして最適値を保証する。</li>
+      <li><strong>繰り返しの使い方の違い</strong>：<a href="../krause-2011/">Krause ら（2011）</a>も敵の重みの更新と貪欲法を繰り返す。そちらは得られた集合の一様分布を答えにし、件数を守る代わりに、リストを確率的に選ぶ。</li>
+      <li><strong>後の研究</strong>：<a href="../lee-2022/">Lee ら（2022）</a>は連続な変数で表した劣モジュラ最大化で、微分できない場合の方法を扱う。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@inproceedings{adibi2022minimax,
+  title     = {Minimax Optimization: The Case of Convex-Submodular},
+  author    = {Adibi, Arman and Mokhtari, Aryan and Hassani, Hamed},
+  booktitle = {Proceedings of The 25th International Conference on Artificial Intelligence and Statistics},
+  series    = {Proceedings of Machine Learning Research},
+  volume    = {151},
+  pages     = {3556--3580},
+  year      = {2022},
+  publisher = {PMLR},
+  url       = {https://proceedings.mlr.press/v151/adibi22a.html}
+}</pre>
+    </div>
+    <p class="src">読んだ版は arXiv の第1版（<code>https://arxiv.org/pdf/2111.01262v1</code>）で、定理の番号と所属はこの版による。定理 1〜7 と実験の数値は、PMLR の掲載版（<code>https://proceedings.mlr.press/v151/adibi22a/adibi22a.pdf</code>）にも同じ形で載っていることを確かめた。論文の図は使わず、図だけで示された結果の値は読み取らずに省いた。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

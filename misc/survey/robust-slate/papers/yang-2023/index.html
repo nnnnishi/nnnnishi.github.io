@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Yang ら（2023）：時間とともに分布が変わる系列推薦を、過去の人気の近くの最悪の分布に備えて学習する（論文解説）</title>
+<meta name="description" content="A Generic Learning Framework for Sequential Recommendation with Distribution Shifts（SIGIR 2023）の非公式の解説。過去の行動で学び未来の行動を当てる系列推薦で、アイテムの人気の分布から KL ダイバージェンスで測って近い範囲の最悪の分布に備える損失を加える学習法 DROS と、その理論、3つのデータと3つのモデルでの実験を紹介する。">
+<link rel="canonical" href="https://nnnnishi.github.io/misc/survey/robust-slate/papers/yang-2023/">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Yang ら（2023）：時間とともに分布が変わる系列推薦を、過去の人気の近くの最悪の分布に備えて学習する（論文解説）">
+<meta property="og:description" content="A Generic Learning Framework for Sequential Recommendation with Distribution Shifts（SIGIR 2023）の非公式の解説。過去の行動で学び未来の行動を当てる系列推薦で、アイテムの人気の分布から KL ダイバージェンスで測って近い範囲の最悪の分布に備える損失を加える学習法 DROS と、その理論、3つのデータと3つのモデルでの実験を紹介する。">
+<meta property="og:url" content="https://nnnnishi.github.io/misc/survey/robust-slate/papers/yang-2023/">
+<meta property="og:image" content="https://nnnnishi.github.io/assets/og-image.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = empirical risk minimisation (ERM), which assumes that training and test data share one distribution;
+            --b (blue)   = DROS, which adds a KL-based DRO loss around the nominal (popularity) distribution
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+@media (max-width: 760px) { .notice a { white-space: normal; } }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-ja); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.3rem/1.15 var(--font-ja); letter-spacing: 0; }
+.points .k .katex { font-size: 1.1em; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-ja); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.4rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl.txt th, table.tbl.txt td { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { max-width: var(--prose); overflow-x: auto; }
+
+/* ---------- BibTeX & source note ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+p.src { font-size: 0.9rem; color: var(--muted); overflow-wrap: anywhere; }
+p.src code { overflow-wrap: anywhere; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+@media (max-width: 760px) { table.tbl.cmp { font-size: 0.8rem; } table.tbl.cmp th, table.tbl.cmp td { padding: 0.4rem 0.32rem; } }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。読んだのは著者のページで公開されている SIGIR 2023 の PDF（証明の付録つき）で、ACM のサイトの版とは照合していません。正確な内容は論文本文を確認してください。<a href="../../">← 不確実性のもとでの推薦リスト最適化 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">SIGIR 2023</div>
+  <h1>A Generic Learning Framework for Sequential Recommendation with Distribution Shifts</h1>
+  <p class="subtitle">分布の変化に対応する、系列推薦の汎用的な学習の枠組み</p>
+
+  <ul class="authors">
+    <li><b>Zhengyi Yang</b><span>University of Science and Technology of China</span></li>
+    <li><b>Xiangnan He</b><span>University of Science and Technology of China</span></li>
+    <li><b>Jizhi Zhang</b><span>University of Science and Technology of China</span></li>
+    <li><b>Jiancan Wu</b><span>University of Science and Technology of China</span></li>
+    <li><b>Xin Xin</b><span>Shandong University</span></li>
+    <li><b>Jiawei Chen</b><span>Zhejiang University</span></li>
+    <li><b>Xiang Wang</b><span>University of Science and Technology of China</span></li>
+  </ul>
+
+  <p class="lead">系列推薦は過去の行動で学び、未来の行動を当てる。その間にアイテムの人気や利用者の好みは動くので、<span class="A">学習時と運用時の分布が同じだとみなす学習</span>では性能が落ちていく。論文は<span class="B">過去の人気から見積もった分布の近くで最も悪い分布に備える損失を加える学習法 DROS</span> を提案した。推薦モデルの種類は問わない。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://doi.org/10.1145/3539618.3591624">論文（ACM）</a>
+    <a class="btn" href="https://jiawei-chen.github.io/paper/SR-DRO.pdf">公開 PDF（著者のページ）</a>
+    <a class="btn" href="https://github.com/YangZhengyi98/DROS">コード</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。アイテムの人気の分布が時間とともに変わること、過去の分布の周りに備える範囲をとること、損失の大きいアイテムの重みを増やした最悪の分布、GRU4Rec での実験結果、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">ふつうの損失に1つ足す</span><span class="d">今までの学習の損失に、分布ロバスト最適化の損失を \(\alpha\) 倍して加える。GRU、CNN、注意機構の3種類のモデルで試した。</span></li>
+    <li><span class="k">最悪の分布は式で書ける</span><span class="d">分布の近さを KL ダイバージェンスで測ると、最大化を解かずに、損失の指数の平均の対数を計算するだけになる。</span></li>
+    <li><span class="k">平均 35.5〜73.3% の改善</span><span class="d">3つのモデルと3つの損失の9通りで、もとの学習に対する改善率（論文の Table 1 の Avg.Imp.）。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>人気の分布は時間とともに学習時から離れ、推薦の精度が下がる</h2>
+    <p>系列推薦のモデルの多くは、学習データの平均の損失を小さくする<span class="A">経験損失最小化（ERM）</span>で学習する。この方法は、学習データとテストデータが同じ分布から来るとみなしている。</p>
+    <p>著者らは購買のデータ YooChoose を時間順に4つに分け、最初の区間で GRU4Rec を学習して残りの区間で試した。あとの区間ほど、アイテムの人気の分布は最初の区間から離れ、推薦の精度は大きく下がった。</p>
+    <p>偏りを補正する方法は決まった1種類の偏りしか一度に扱えない。データ拡張は人の設計に大きく頼り、理論的な保証がないことが多い。著者らはこう述べたうえで、分布の変化に直接備える分布ロバスト最適化（DRO）を選んだ。</p>
+  </section>
+
+  <section id="problem">
+    <div class="kicker">問題設定</div>
+    <h2>基準の分布から決めた距離の中で、最も悪い分布での損失を小さくする</h2>
+    <p>利用者のこれまでの行動の列 \(s\) から、次に選ぶアイテム \(v\) を当てる。モデルが出す点数を \(y_{v \mid s}\) とする。DRO の損失は次の式で、\(\mu_0\) は基準の分布（nominal distribution）、\(\rho\) は備える範囲の半径である。</p>
+    <div class="eq">\[ \mathcal L_{\mathrm{DRO}} = \max_{D(\mu \| \mu_0) \le \rho}\ \mathbb E_{(s, v) \sim \mu}\bigl[(y_{v \mid s} - I(s, v))^2\bigr] \]</div>
+    <p>\(I(s, v)\) は、\(v\) が実際に選ばれた正例なら 1、負例なら 0 とする。</p>
+    <p>\(\mu_0\) はテストデータの分布の近くにあることが望ましいが、未来のデータは学習時に手に入らない。人気の分布は少しずつ連続的に変わるという観察から、著者らは過去の人気で代用できると仮定した。\(D_v\) はアイテム \(v\) が学習データに出てくる回数、\(\gamma\) は平滑化の係数である。</p>
+    <div class="eq">\[ \mu_0(v \mid s) = \left( \frac{D_v}{\sum_{j} D_{v_j}} \right)^{\gamma} \]</div>
+  </section>
+
+  <section id="method">
+    <div class="kicker">手法</div>
+    <h2>KL ダイバージェンスを使うと、最悪の分布を探さずに1つの式で損失を計算できる</h2>
+    <p>最大化を含んだままでは学習が不安定になる。距離を KL ダイバージェンスにすると、内側の最大化は変数 \(\beta\) が1つの最小化に置き換わる（定理 3.1）。さらに \(\beta\) を定数 \(\beta_0\) に固定すると、次の式を小さくすればよい（定理 3.2）。</p>
+    <div class="eq">\[ \begin{gathered} \mathcal L''_{\mathrm{DRO}} = \beta_0 \log \mathbb E_{(s, v) \sim \mu_0}\left[ \exp\left( \frac{\ell(s, v)}{\beta_0} \right) \right] \\ \ell(s, v) = (y_{v \mid s} - I(s, v))^2 \end{gathered} \]</div>
+    <p>最悪の分布は基準の分布に \(\exp(\ell / \beta)\) を掛けて正規化したものになる。つまり、<span class="B">損失の大きい組ほど重く見る</span>。半径 \(\rho\) は式に出てこないが、\(\beta_0\) を大きくすると対応する半径は小さくなり、\(\beta_0 \to \infty\) で 0 に近づく（定理 3.3）。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 640 330" role="img" aria-label="模式図。4件のアイテムの基準の分布と、β0 が 1.5 と 0.5 のときの最悪の分布。β0 が小さいほど、損失の大きいアイテムの確率が増える">
+        <text x="20" y="30" font-size="15" font-weight="600" fill="#16202E">模式図：4件のアイテムの基準の分布と最悪の分布</text>
+        <g font-size="14" fill="#5B6676" text-anchor="middle"><text x="190" y="64">基準の分布 μ₀</text><text x="362" y="64">β₀ = 1.5</text><text x="534" y="64">β₀ = 0.5</text></g>
+        <g font-size="15" fill="#16202E"><text x="20" y="102">A（損失 0.1）</text><text x="20" y="154">B（損失 0.2）</text><text x="20" y="206">C（損失 0.6）</text><text x="20" y="258">D（損失 0.9）</text></g>
+        <g fill="#CBD2DC"><rect x="135" y="84" width="96" height="26" rx="4"/><rect x="135" y="136" width="72" height="26" rx="4"/><rect x="135" y="188" width="48" height="26" rx="4"/><rect x="135" y="240" width="24" height="26" rx="4"/></g>
+        <g fill="#8FA9EE"><rect x="310" y="84" width="82" height="26" rx="4"/><rect x="310" y="136" width="66" height="26" rx="4"/><rect x="310" y="188" width="57" height="26" rx="4"/><rect x="310" y="240" width="35" height="26" rx="4"/></g>
+        <g fill="#1D4ED8"><rect x="485" y="84" width="53" height="26" rx="4"/><rect x="485" y="136" width="49" height="26" rx="4"/><rect x="485" y="188" width="72" height="26" rx="4"/><rect x="485" y="240" width="66" height="26" rx="4"/></g>
+        <g font-size="14" fill="#16202E">
+          <text x="238" y="102">0.40</text><text x="214" y="154">0.30</text><text x="190" y="206">0.20</text><text x="166" y="258">0.10</text>
+          <text x="399" y="102">0.34</text><text x="383" y="154">0.27</text><text x="374" y="206">0.24</text><text x="352" y="258">0.15</text>
+          <text x="545" y="102">0.22</text><text x="541" y="154">0.20</text><text x="564" y="206">0.30</text><text x="558" y="258">0.27</text>
+        </g>
+        <text x="20" y="304" font-size="14" fill="#5B6676">μ₀ と損失は解説者が置いた値。最悪の分布は μ₀ × exp(損失/β₀) から計算</text>
+      </svg>
+      <figcaption>図1　\(\beta_0\) と最悪の分布の関係（模式図）。\(\beta_0\) が小さいほど基準の分布から離れ、損失の大きいアイテムに確率が移る。</figcaption>
+    </figure>
+    <p>最悪の分布に備えるだけだと精度が制限されることがある。そこで DROS では、この損失をふつうの学習の損失（MSE、BCE、BPR のどれか）に加える。</p>
+    <div class="eq">\[ \mathcal L_{\mathrm{DROS}} = \alpha\, \mathcal L''_{\mathrm{DRO}} + \mathcal L_{\mathrm{ERM}} \]</div>
+    <p>論文は、テストデータでの損失についての理論的な上界も示している（ここでは扱わない）。テストの分布が基準の分布からこの半径の中に入るかどうかは、仮定である。</p>
+  </section>
+
+  <section id="experiments">
+    <div class="kicker">実験</div>
+    <h2>3つのモデルと3つの損失のすべての組み合わせで、もとの学習を上回った</h2>
+    <p>データは YooChoose（購買）、KuaiRec（動画アプリ）、RetailRocket（通販サイトの閲覧）の3つで、行動の列を時間順に並べて 8:1:1 に分けた。\(\beta_0\) は 0.5〜1.5、\(\alpha\) は 0.1〜0.5 を 0.1 刻みで探している。値は5回の平均である。</p>
+    <div class="tblwrap">
+      <table class="tbl cmp">
+        <thead><tr><th>HR@20（損失は BCE）</th><th>YooChoose</th><th>KuaiRec</th><th>RetailRocket</th></tr></thead>
+        <tbody>
+          <tr><td>GRU4Rec、<span class="A">ERM</span></td><td>0.0389</td><td>0.0332</td><td>0.0686</td></tr>
+          <tr><td>GRU4Rec、<span class="B">DROS</span></td><td class="B">0.0506</td><td class="B">0.0437</td><td class="B">0.1308</td></tr>
+          <tr><td>Caser、<span class="A">ERM</span></td><td>0.0406</td><td>0.0288</td><td>0.0532</td></tr>
+          <tr><td>Caser、<span class="B">DROS</span></td><td class="B">0.0471</td><td class="B">0.0384</td><td class="B">0.0957</td></tr>
+          <tr><td>SASRec、<span class="A">ERM</span></td><td>0.0368</td><td>0.0392</td><td>0.0807</td></tr>
+          <tr><td>SASRec、<span class="B">DROS</span></td><td class="B">0.0488</td><td class="B">0.0448</td><td class="B">0.1304</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">論文の Table 1 から、損失が BCE の行の HR@20 を抜き出した。HR@20 は、次に選ばれたアイテムが上位 20 件に入る割合。NDCG@20 と、損失が MSE、BPR の場合も、DROS がすべて上回っている。</p>
+    <p>DROS の値は、偏りの補正（IPS、PD）、対照学習（SSM、CL4SRec）、候補に応じた調整（AdaRanker）、群ごとの DRO（S-DRO）、データ生成（GADA）のどれよりも高かった。SASRec での値を示す。</p>
+    <div class="tblwrap">
+      <table class="tbl cmp">
+        <thead><tr><th>HR@20（SASRec）</th><th>YooChoose</th><th>KuaiRec</th><th>RetailRocket</th></tr></thead>
+        <tbody>
+          <tr><td>IPS</td><td>0.0381</td><td>0.0373</td><td>0.0920</td></tr>
+          <tr><td>PD</td><td>0.0411</td><td>0.0424</td><td>0.0899</td></tr>
+          <tr><td>AdaRanker</td><td>0.0374</td><td>0.0414</td><td>0.0824</td></tr>
+          <tr><td>SSM</td><td>0.0445</td><td>0.0416</td><td>0.0943</td></tr>
+          <tr><td>CL4SRec</td><td>0.0452</td><td>0.0425</td><td>0.1155</td></tr>
+          <tr><td>S-DRO</td><td>0.0401</td><td>0.0333</td><td>0.0942</td></tr>
+          <tr><td>GADA</td><td>0.0386</td><td>0.0349</td><td>0.0964</td></tr>
+          <tr><td class="B">DROS</td><td class="B">0.0488</td><td class="B">0.0448</td><td class="B">0.1304</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">論文の Table 3 による。</p>
+    <ul class="def">
+      <li><strong>基準の分布を逆にすると悪くなる</strong>：人気の低いアイテムほど確率を高くした \(\mu_0\) では、性能が大きく下がった。著者らは、基準の分布がテストデータから離れすぎるためだと説明する。</li>
+      <li><strong>半径は広すぎても狭すぎてもよくない</strong>：\(\beta_0\) を大きくすると（半径が小さい）ふつうの学習と近い性能になり、小さくすると（半径が大きい）性能が大きく崩れた。</li>
+      <li><strong>先の時期でも改善が残る</strong>：背景の実験と同じく4つの区間に分けると、あとの区間ほど精度は下がるが、DROS はどの区間でも ERM より高かった。</li>
+    </ul>
+  </section>
+
+  <section id="position">
+    <div class="kicker">不確実性のもとでの推薦リスト最適化の研究の中での位置づけ</div>
+    <h2>備えるのはアイテムの分布の変化で、件数を守ったリストの選び方は扱わない</h2>
+    <ul class="def">
+      <li><strong>扱う不確実性</strong>：次に選ばれるアイテムの分布が、過去の人気からどれだけずれるかである。学習が終わったモデルは点数の高い順に並べるだけで、利用者の意図 \(z\) や、少なくとも1件が反応する確率 \(1 - \prod_i (1 - p_i)\) は出てこない。</li>
+      <li><strong>群の DRO との違い</strong>：<a href="../wen-2022/">Wen ら（2022）</a>の S-DRO は、利用者の群の重みがどこまで動いてもよいとして、最も悪い群に備える。DROS は群を決めずに、基準の分布の近くだけに備える。論文の比較で S-DRO の値が低い理由を、著者らは S-DRO の目的が公平さの改善にあるためだと述べる。</li>
+      <li><strong>使っている理論</strong>：最大化を1つの式に置き換える導出は、<a href="../hu-hong-2012/">Hu と Hong</a> の KL ダイバージェンスを使う DRO に従っている。</li>
+      <li><strong>推薦リストの選択への当てはめ（論文にはない見方）</strong>：同じ考え方は意図の分布にも使える。推定した意図の分布を \(\mu_0\) とみなし、その近くの最悪の分布に備えて \(K\) 件を選ぶ問題である。\(\beta_0\) を固定することは、半径の制約を KL の罰則に置き換えることに当たる。<a href="../kaya-2024/">Kaya と Hashemi（2024）</a>はこの罰則の形で集合を選ぶ問題を扱い、<a href="../yanagi-2026/">Yanagi ら（2026）</a>は評価値の分布の不確実性に備えて推薦リストを選ぶ。</li>
+      <li><strong>残る課題</strong>：著者らは協調フィルタリングやクリック率の予測でも効果を確かめたいとしている。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@inproceedings{yang2023generic,
+  title     = {A Generic Learning Framework for Sequential Recommendation with Distribution Shifts},
+  author    = {Yang, Zhengyi and He, Xiangnan and Zhang, Jizhi and Wu, Jiancan and Xin, Xin and Chen, Jiawei and Wang, Xiang},
+  booktitle = {Proceedings of the 46th International ACM SIGIR Conference on Research and Development in Information Retrieval},
+  pages     = {331--340},
+  year      = {2023},
+  doi       = {10.1145/3539618.3591624}
+}</pre>
+    </div>
+    <p class="src">ページの記述と数値は、<a href="https://jiawei-chen.github.io/paper/SR-DRO.pdf">著者のページで公開されている PDF</a>（10 ページ、SIGIR ’23 の著作権表示つき）の本文、表、付録による。BibTeX のページ番号は Crossref の登録による。責任著者の Xiangnan He と Xiang Wang には、脚注で Hefei Comprehensive National Science Center の所属も示されている。PDF には再利用を認める表示がないため論文の図は使わず、模式図と表で説明している。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

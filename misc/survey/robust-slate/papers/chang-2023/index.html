@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chang ら（2023）：利用者の意図を観測できない確率変数とし、変分オートエンコーダで推定して系列推薦に加える（論文解説）</title>
+<meta name="description" content="Latent User Intent Modeling for Sequential Recommenders（WWW 2023 Companion）の非公式の解説。意図の一覧を人手で決めず、過去の行動とこの先の行動を結ぶ潜在変数として意図の分布を学習し、推薦の方策に加える方法を紹介する。3週間のオンライン実験の結果と、推薦では分布から1つ引いた意図だけを使う点を説明する。">
+<link rel="canonical" href="https://nnnnishi.github.io/misc/survey/robust-slate/papers/chang-2023/">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Chang ら（2023）：利用者の意図を観測できない確率変数とし、変分オートエンコーダで推定して系列推薦に加える（論文解説）">
+<meta property="og:description" content="Latent User Intent Modeling for Sequential Recommenders（WWW 2023 Companion）の非公式の解説。意図の一覧を人手で決めず、過去の行動とこの先の行動を結ぶ潜在変数として意図の分布を学習し、推薦の方策に加える方法を紹介する。3週間のオンライン実験の結果と、推薦では分布から1つ引いた意図だけを使う点を説明する。">
+<meta property="og:url" content="https://nnnnishi.github.io/misc/survey/robust-slate/papers/chang-2023/">
+<meta property="og:image" content="https://nnnnishi.github.io/assets/og-image.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = recommenders that use only the item-level history, and hand-defined intents;
+            --b (blue)   = the latent intent z and the module that infers it
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+@media (max-width: 760px) { .notice a { white-space: normal; } }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-ja); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.3rem/1.15 var(--font-ja); letter-spacing: 0; }
+.points .k .katex { font-size: 1.1em; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-ja); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.4rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl.txt th, table.tbl.txt td { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { max-width: var(--prose); overflow-x: auto; }
+
+/* ---------- BibTeX & source note ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+p.src { font-size: 0.9rem; color: var(--muted); overflow-wrap: anywhere; }
+p.src code { overflow-wrap: anywhere; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。読んだのは arXiv 版（2211.09832v2、2023年3月27日）で、ACM の版とは照合していません。正確な内容は論文本文を確認してください。<a href="../../">← 不確実性のもとでの推薦リスト最適化 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">WWW 2023 Companion</div>
+  <h1>Latent User Intent Modeling for Sequential Recommenders</h1>
+  <p class="subtitle">系列推薦のための、利用者の潜在的な意図のモデル化</p>
+
+  <ul class="authors">
+    <li><b>Bo Chang</b><span>Google, Inc.</span></li>
+    <li><b>Alexandros Karatzoglou</b><span>Google, Inc.</span></li>
+    <li><b>Yuyan Wang</b><span>Google, Inc.</span></li>
+    <li><b>Can Xu</b><span>Google, Inc.</span></li>
+    <li><b>Ed H. Chi</b><span>Google, Inc.</span></li>
+    <li><b>Minmin Chen</b><span>Google, Inc.</span></li>
+  </ul>
+
+  <p class="lead">新しいものを探したいのか、前回の続きを見たいのか。<span class="A">どのアイテムに関わったかだけを見る系列推薦</span>は、利用者が今求めていることを直接には扱わない。論文は意図の一覧を人手で決める代わりに、<span class="B">意図を観測できない確率変数とし、行動の前後関係から分布を学習する</span>。数十億人が使うサービスのオンライン実験で、楽しさと多様性の指標がわずかに上がった。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://doi.org/10.1145/3543873.3584641">論文（ACM）</a>
+    <a class="btn" href="https://arxiv.org/abs/2211.09832">arXiv</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。同じ履歴でも求めるものが違う例、意図の一覧を人手で決める方法の難しさ、意図の分布を推定して1つ引く仕組み、オンライン実験の2つの指標、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">意図の一覧は作らない</span><span class="d">検索やクリックの回数などの行動から、意図を連続値のベクトルとして推定する。</span></li>
+    <li><span class="k">楽しさ +0.07%</span><span class="d">3週間のオンライン実験での総合指標の変化。95% 信頼区間は +0.02% から +0.11%。</span></li>
+    <li><span class="k">多様性 +0.10%</span><span class="d">利用者が関わった話題のまとまりの数の変化。95% 信頼区間は +0.08% から +0.13%。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>アイテムの履歴だけでは、利用者が今求めていることまでは分からない</h2>
+    <p>系列推薦の多くは、<span class="A">関わったアイテムの履歴</span>から利用者の話題の好みをとらえる。しかし、サービスを開いたときに何を求めているかは、話題の好みとは別のことである。論文は、新しい内容を探す、前回の続きを見る、背景に音楽を流すといった例を挙げる。意図は複数のセッションにまたがることが多く、著者らは長期の利用体験をよくするうえで意図の理解が欠かせないとみる。</p>
+    <p>検索では、意図を「特定のサイトに行く」「情報を得る」「取引をする」のように分類し、ラベルをつけて予測する方法がある。解釈しやすく評価もしやすいが、分類は専門家が人手で決めなければならない。推薦を見る利用者の意図は多面的で、本人が意識していないことも多いため、人手で定義するのは検索よりずっと難しいと論文は述べる。</p>
+  </section>
+
+  <section id="problem">
+    <div class="kicker">問題設定</div>
+    <h2>過去の行動から意図が決まり、意図がこの先の行動に表れると仮定する</h2>
+    <p>論文は次の3つの変数を置く。観測できるのは \(x\) と \(y\) で、意図 \(z\) は観測できない。</p>
+    <ul class="def">
+      <li>\(x\)：過去の行動（直前の 15 分のクリックや検索の回数など）と文脈（時刻、端末など）</li>
+      <li>\(z\)：利用者の意図</li>
+      <li>\(y\)：この先の行動（次の 15 分のクリックや検索の回数など）</li>
+    </ul>
+    <p>\(z\) が決まれば \(x\) と \(y\) は独立だと仮定する。つまり、過去の行動がこの先の行動に影響するのは意図を通してだけだとみなす。目標は \(x\) から \(y\) を予測する分布 \(p(y\mid x)\) をとらえることである。</p>
+  </section>
+
+  <section id="method">
+    <div class="kicker">手法 1：意図の学習</div>
+    <h2>この先の行動を復元できるように、意図の分布を変分オートエンコーダで学習する</h2>
+    <p>尤度を直接最大にするのは難しいので、条件つき変分オートエンコーダを使う。次の3つの分布はどれも正規分布で、平均と分散をニューラルネットワークで出力する。</p>
+    <ul class="def">
+      <li><strong>事前分布 \(p(z\mid x)\)</strong>：過去の行動と文脈だけから推定した意図</li>
+      <li><strong>符号化器 \(q(z\mid x,y)\)</strong>：この先の行動も見たうえで推定した意図</li>
+      <li><strong>復号器 \(p(y\mid z)\)</strong>：意図から予測した、この先の行動</li>
+    </ul>
+    <p>学習では、\(\log p(y\mid x)\) の下界である次の値を大きくする。</p>
+    <div class="eq">\[ \begin{aligned} \mathcal L_{\mathrm{ELBO}}={}&\mathbb E_{q(z\mid x,y)}\bigl[\log p(y\mid z)\bigr]\\ &-D_{\mathrm{KL}}\bigl(q(z\mid x,y)\,\|\,p(z\mid x)\bigr) \end{aligned} \]</div>
+    <p>第1項は意図から \(y\) を復元できるほど大きくなる。第2項は、<span class="B">\(x\) だけから推定した意図</span>と、\(y\) も見て推定した意図の隔たりを抑える。復号器に \(x\) を渡さないのは、\(y\) が意図だけから決まるという仮定に合わせるためである。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 640 400" role="img" aria-label="模式図。上は学習のとき。過去の行動と文脈 x とこの先の行動 y から符号化器 q が意図 z を求め、復号器が z から y を復元する。x だけから意図を推定する事前分布 p を、q に近づける。下は推薦のとき。x から事前分布 p で意図 z を1つ引き、RNN の状態とつなげて推薦に使う。">
+        <text x="20" y="28" font-size="15" font-weight="650" fill="#16202E">意図のモジュールの学習</text>
+        <g fill="#F2F4F7" stroke="#CBD2DC" stroke-width="1.5"><rect x="20" y="44" width="130" height="46" rx="8"/><rect x="20" y="104" width="130" height="46" rx="8"/><rect x="498" y="104" width="122" height="46" rx="8"/></g>
+        <text x="85" y="63" font-size="14" text-anchor="middle" fill="#16202E">過去の行動</text><text x="85" y="81" font-size="14" text-anchor="middle" fill="#16202E">と文脈 x</text>
+        <text x="85" y="132" font-size="14" text-anchor="middle" fill="#16202E">この先の行動 y</text>
+        <text x="559" y="132" font-size="14" text-anchor="middle" fill="#16202E">y を復元</text>
+        <g fill="#fff" stroke="#1D4ED8" stroke-width="1.8"><rect x="196" y="44" width="126" height="46" rx="8"/><rect x="196" y="104" width="126" height="46" rx="8"/><rect x="382" y="104" width="78" height="46" rx="8"/></g>
+        <text x="259" y="63" font-size="14" text-anchor="middle" fill="#1D4ED8" font-weight="650">事前分布</text><text x="259" y="81" font-size="14" text-anchor="middle" fill="#1D4ED8">p(z | x)</text>
+        <text x="259" y="123" font-size="14" text-anchor="middle" fill="#1D4ED8" font-weight="650">符号化器</text><text x="259" y="141" font-size="14" text-anchor="middle" fill="#1D4ED8">q(z | x, y)</text>
+        <text x="421" y="132" font-size="14" text-anchor="middle" fill="#1D4ED8" font-weight="650">意図 z</text>
+        <g stroke="#5B6676" stroke-width="1.8" fill="none"><path d="M150 67H190M182 61L190 67L182 73"/><path d="M150 127H190M182 121L190 127L182 133"/><path d="M168 67V115H190M182 109L190 115L182 121"/><path d="M322 127H376M368 121L376 127L368 133"/><path d="M460 127H492M484 121L492 127L484 133"/></g>
+        <path d="M334 67H350V113H334" stroke="#1D4ED8" stroke-width="1.8" fill="none" stroke-dasharray="4 4"/>
+        <text x="360" y="72" font-size="14" fill="#1D4ED8">2つの分布を近づける（KL）</text>
+        <text x="476" y="170" font-size="14" text-anchor="middle" fill="#5B6676">復号器 p(y | z)</text>
+        <path d="M20 192H620" stroke="#D9DEE6" stroke-width="1.5"/>
+        <text x="20" y="222" font-size="15" font-weight="650" fill="#16202E">推薦での利用（推薦モデルの学習時も同じ）</text>
+        <g fill="#F2F4F7" stroke="#CBD2DC" stroke-width="1.5"><rect x="20" y="240" width="130" height="46" rx="8"/><rect x="20" y="304" width="130" height="46" rx="8"/></g>
+        <text x="85" y="259" font-size="14" text-anchor="middle" fill="#16202E">過去の行動</text><text x="85" y="277" font-size="14" text-anchor="middle" fill="#16202E">と文脈 x</text>
+        <text x="85" y="332" font-size="14" text-anchor="middle" fill="#16202E">行動の系列</text>
+        <g fill="#fff" stroke="#1D4ED8" stroke-width="1.8"><rect x="196" y="240" width="126" height="46" rx="8"/><rect x="382" y="240" width="78" height="46" rx="8"/></g>
+        <text x="259" y="259" font-size="14" text-anchor="middle" fill="#1D4ED8" font-weight="650">事前分布</text><text x="259" y="277" font-size="14" text-anchor="middle" fill="#1D4ED8">p(z | x)</text>
+        <text x="421" y="268" font-size="14" text-anchor="middle" fill="#1D4ED8" font-weight="650">意図 z</text>
+        <text x="352" y="254" font-size="14" text-anchor="middle" fill="#1D4ED8">1つ</text><text x="352" y="284" font-size="14" text-anchor="middle" fill="#1D4ED8">引く</text>
+        <rect x="196" y="304" width="126" height="46" rx="8" fill="#fff" stroke="#C2410C" stroke-width="1.8"/>
+        <text x="259" y="332" font-size="14" text-anchor="middle" fill="#C2410C" font-weight="650">RNN の状態</text>
+        <rect x="508" y="270" width="112" height="50" rx="8" fill="#16202E"/>
+        <text x="564" y="290" font-size="14" text-anchor="middle" fill="#fff">つなげて</text><text x="564" y="309" font-size="14" text-anchor="middle" fill="#fff">推薦を決める</text>
+        <g stroke="#5B6676" stroke-width="1.8" fill="none"><path d="M150 263H190M182 257L190 263L182 269"/><path d="M150 327H190M182 321L190 327L182 333"/><path d="M328 265H376M368 259L376 265L368 271"/><path d="M460 263H482V286H502M494 280L502 286L494 292"/><path d="M322 327H482V306H502M494 300L502 306L494 312"/></g>
+        <text x="20" y="382" font-size="14" fill="#5B6676">青：論文が加えた部分　オレンジ：もとの系列推薦モデル</text>
+      </svg>
+
+      <figcaption>図1　意図のモジュールの学習と、推薦での使い方（解説者による模式図）。</figcaption>
+    </figure>
+    <p>実際に学習すると、KL の項が発散して不安定になることがあった。重みを 0 に近い一様乱数、バイアスを 0 で初期化し、対数分散を一定の区間に滑らかに収めると、学習の間 KL の項を抑えられたと論文は報告する。</p>
+  </section>
+
+  <section id="integration">
+    <div class="kicker">手法 2：推薦への組み込み</div>
+    <h2>推薦では過去の行動から意図を1つ引き、利用者の表現に加える</h2>
+    <p>もとの推薦モデルは履歴を RNN で要約し、長期の満足度が上がるように強化学習（REINFORCE）で方策を学習したものである。推薦のときには \(y\) がまだ分からないので、使うのは事前分布だけである。\(p(z\mid x)\) から \(z\) を1つ引き、RNN の最後の状態とつなげて次の層に渡す。推薦の方策は意図を加えた利用者の表現に基づいて決まる。</p>
+    <div class="eq">\[ \mathcal L=\mathcal L_{\mathrm{rec}}-\lambda\,\mathcal L_{\mathrm{ELBO}},\qquad \lambda>0 \]</div>
+    <p>\(\mathcal L_{\mathrm{rec}}\) は推薦モデルのもとの損失で、変えていない。\(z\) のところで勾配を止めるので、推薦の損失は意図のモジュールに伝わらない。意図はこの先の行動を説明できるかどうかだけで学習される。論文はほかの系列推薦モデルにも簡単に組み込めると述べるが、実験したのはこの1つである。</p>
+  </section>
+
+  <section id="analysis">
+    <div class="kicker">潜在空間の分析</div>
+    <h2>新しいものを選ぶと、行動を見る前と後で意図の推定がより大きく変わった</h2>
+    <p>この方法の意図は連続値のベクトルなので、何を表しているかは読み取りにくい。そこで論文は \(q(z\mid x,y)\) と \(p(z\mid x)\) の KL の大きさに注目する。この先の行動を知る前と後で意図の推定がどれだけ変わったかを表すので、驚きの大きさとみなせる。</p>
+    <ul class="def">
+      <li><strong>新しいアイテムと話題</strong>：関わったことのないアイテムを利用したときは、関わったことのあるアイテムのときより KL が大きかった。1万個の話題のまとまりで新しさを決めた場合も同じだった。</li>
+      <li><strong>検索の変化</strong>：前の 15 分に検索して次の 15 分にはしない、またはその逆の場合は、検索のしかたが変わらない場合より KL が大きかった。</li>
+    </ul>
+    <p>著者らはこの結果から、潜在空間が重要な情報をとらえ、行動の移り変わりを検出できているとみる。値は図でしか示されていない。</p>
+  </section>
+
+  <section id="experiments">
+    <div class="kicker">オンライン実験</div>
+    <h2>3週間の比較で、楽しさの指標が 0.07%、関わる話題の多様性が 0.10% 上がった</h2>
+    <p>数十億人が使うサービスで、意図のモジュールを加えた推薦モデルと加えないモデルを比べた。このモデルは候補を取り出す段階を担い、数百万件のアイテムから数百件を選ぶ。その候補は、ほかの方法が出した候補と一緒に、別の順位づけのシステムで並べ替えてから利用者に見せる。</p>
+    <figure>
+      <div class="tblwrap">
+        <table class="tbl">
+          <thead><tr><th>指標</th><th>変化</th><th>95% 信頼区間</th></tr></thead>
+          <tbody>
+            <tr><td>楽しさ</td><td class="B">+0.07%</td><td style="white-space: nowrap">+0.02% 〜 +0.11%</td></tr>
+            <tr><td>多様性</td><td class="B">+0.10%</td><td style="white-space: nowrap">+0.08% 〜 +0.13%</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <figcaption>表1　意図のモジュールがないモデルと比べた変化（論文の 5 節）。どちらの信頼区間も 0 を含まない。楽しさはサービス全体についての指標で、多様性は利用者が関わった話題のまとまりの種類の数で測る。</figcaption>
+    </figure>
+    <p>楽しさの指標は期間の後のほうほど差が開く傾向があり、著者らは利用者の側が推薦に応じて変わっていく効果を示唆するとみる。論文の時点で、このモデルは2週間以上本番で動いていた。</p>
+    <p>比べた相手は意図のモジュールがないモデルだけで、意図を推定するほかの手法との比較はない。楽しさの指標の定義、オフラインでの推薦の精度、\(z\) の次元の値も、読んだ版には書かれていない。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">不確実性のもとでの推薦リスト最適化の研究の中での位置づけ</div>
+    <h2>意図の分布を推薦のときまで残すが、候補を選ぶのに使うのは1つ引いた値である</h2>
+    <p>論文が扱うのは意図の推定と、それを推薦の方策に渡す方法である。以下はリストの選択に当てはめた、論文にはない見方である。</p>
+    <ul class="def">
+      <li><strong>意図の表し方</strong>：<a href="../agrawal-2009/">Agrawal ら（2009）</a>の目的関数 \(\sum_z P(z)\bigl(1-\prod_{i\in S}(1-p_{zi})\bigr)\) では、意図は数えられる候補の1つで、それぞれに確率 \(P(z)\) がある。この論文の \(z\) は連続値のベクトルなので、そのまま \(P(z)\) の表にはならない。意図ごとの反応確率 \(p_{zi}\) も推定しない。著者らは今後の方向として、解釈しやすくするために離散的な潜在空間を挙げている。</li>
+      <li><strong>不確実性の使い方</strong>：意図を1つに決めつけず、\(x\) に応じた幅のある分布で表す点は、不確実性を扱う研究に近い。ただし、1回の推薦で使うのは引いた1つの \(z\) だけである。複数の意図のどれであっても役立つものが入るように、候補の組合せを選ぶわけではない。</li>
+      <li><strong>多様性の意味</strong>：上がったのは利用者が実際に関わった話題の種類で、1回に見せるリストの中のばらつきを測ったものではない。最終のリストは別のシステムが決めている。</li>
+      <li><strong>推定の確かさ</strong>：推定した分布の幅が、実際に意図がどれだけ分からないかと合っているかは確かめていない。推定が外れた場合に備える仕組みもない。</li>
+      <li><strong>関連する論文</strong>：<a href="../chen-icl-2022/">Chen ら（2022）</a>も意図を潜在変数とするが、系列ごとに1つのクラスタへ割り当て、推薦のときには使わない。<a href="../chen-idsr-2020/">Chen ら（2020）</a>は決まった数の意図のそれぞれに確率をつけ、リストの作成にも使う。名前のついた意図を予測し、最終のリストの並びに使った大規模な実験には <a href="../wang-2025-intent/">Wang ら（2025）</a>がある。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@inproceedings{chang2023latent,
+  title     = {Latent User Intent Modeling for Sequential Recommenders},
+  author    = {Chang, Bo and Karatzoglou, Alexandros and Wang, Yuyan and Xu, Can and Chi, Ed H. and Chen, Minmin},
+  booktitle = {Companion Proceedings of the ACM Web Conference 2023},
+  pages     = {427--431},
+  year      = {2023},
+  doi       = {10.1145/3543873.3584641}
+}</pre>
+    </div>
+    <p class="src">ページの記述と数値は arXiv 版（<a href="https://arxiv.org/abs/2211.09832">2211.09832v2</a>、5 ページ、WWW ’23 Companion の著作権表示つき）の本文による。BibTeX のページ番号は Crossref の登録による。KL の推移と日ごとの指標は図でしか示されていないので、値は載せていない。論文の図は使わず、模式図と本文の値で説明している。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

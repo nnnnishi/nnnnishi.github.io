@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chen ら（2018）：DPP の貪欲法を厳密なまま速くし、関連度と多様性を釣り合わせた推薦リストを作る（論文解説）</title>
+<meta name="description" content="Fast Greedy MAP Inference for Determinantal Point Process to Improve Recommendation Diversity（NeurIPS 2018）の非公式の解説。行列式で多様性を測る DPP から高い確率の集合を選ぶ貪欲法を、コレスキー分解の逐次更新で厳密なまま速くする方法と、近くの数件の間だけ似たものを避ける変種、公開データとオンライン A/B テストの結果を紹介する。">
+<link rel="canonical" href="https://nnnnishi.github.io/misc/survey/robust-slate/papers/chen-dpp-2018/">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Chen ら（2018）：DPP の貪欲法を厳密なまま速くし、関連度と多様性を釣り合わせた推薦リストを作る（論文解説）">
+<meta property="og:description" content="Fast Greedy MAP Inference for Determinantal Point Process to Improve Recommendation Diversity（NeurIPS 2018）の非公式の解説。行列式で多様性を測る DPP から高い確率の集合を選ぶ貪欲法を、コレスキー分解の逐次更新で厳密なまま速くする方法と、近くの数件の間だけ似たものを避ける変種、公開データとオンライン A/B テストの結果を紹介する。">
+<meta property="og:url" content="https://nnnnishi.github.io/misc/survey/robust-slate/papers/chen-dpp-2018/">
+<meta property="og:image" content="https://nnnnishi.github.io/assets/og-image.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = ranking by relevance alone, and earlier ways to run the greedy algorithm;
+            --b (blue)   = the paper's fast exact greedy algorithm and the DPP-based list
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+@media (max-width: 760px) { .notice a { white-space: normal; } }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-ja); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.3rem/1.15 var(--font-ja); letter-spacing: 0; }
+.points .k .katex { font-size: 1.1em; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-ja); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.4rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl.txt th, table.tbl.txt td { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { max-width: var(--prose); overflow-x: auto; }
+
+/* ---------- BibTeX & source note ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+p.src { font-size: 0.9rem; color: var(--muted); overflow-wrap: anywhere; }
+p.src code { overflow-wrap: anywhere; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。補足資料つきの arXiv 版（1709.05135v2）を読み、NeurIPS 2018 の公開版の本文と照らし合わせました。正確な内容は論文本文を確認してください。<a href="../../">← 不確実性のもとでの推薦リスト最適化 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">NeurIPS 2018</div>
+  <h1>Fast Greedy MAP Inference for Determinantal Point Process to Improve Recommendation Diversity</h1>
+  <p class="subtitle">推薦の多様性を高めるための、行列式点過程の高速な貪欲 MAP 推論</p>
+
+  <ul class="authors">
+    <li><b>Laming Chen</b><span>Hulu LLC, Beijing</span></li>
+    <li><b>Guoxin Zhang</b><span>Kwai Inc., Beijing（研究は Hulu 在籍時）</span></li>
+    <li><b>Hanning Zhou</b><span>Hulu LLC, Beijing</span></li>
+  </ul>
+
+  <p class="lead">行列式点過程（DPP）は互いに似ていないアイテムの集合に高い確率を与えるモデルである。確率が高い集合を貪欲法で選べば関連度と多様性を釣り合わせられるが、<span class="A">それまでの厳密な実装は候補の数の4乗の計算量</span>がかかり、実時間の推薦には重かった。論文は行列の分解を1件選ぶたびに少しだけ更新する方法で、<span class="B">貪欲法と同じ結果をずっと少ない計算で出す</span>。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://proceedings.neurips.cc/paper_files/paper/2018/hash/dbbf603ff0e99629dda5d75b6f75f966-Abstract.html">論文（NeurIPS）</a>
+    <a class="btn" href="https://arxiv.org/abs/1709.05135">arXiv（補足資料つき）</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。関連度だけで選ぶと似たアイテムが並ぶこと、行列式を毎回計算し直すと重いこと、候補ごとの値を少しずつ更新して選ぶ過程、オンライン A/B テストの結果、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">N 件を \(O(N^2 M)\) 時間で選ぶ</span><span class="d">M は候補の数。それまでの厳密な実装は \(O(M^4)\)、近似を使う方法は \(O(M^3)\) だった。</span></li>
+    <li><span class="k">貪欲法と同じ集合を返す</span><span class="d">計算を省く近似は入れていない。最適な集合を返す保証ではなく、貪欲法の厳密な実装だという意味である。</span></li>
+    <li><span class="k">視聴時間が 1.52% 増えた</span><span class="d">映画の推薦での4週間の A/B テスト。関連度だけで選ぶ場合との比較で、MMR では 0.86% だった（論文の Table 2）。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>2件ずつの類似度では、リスト全体の多様さをとらえきれないことがある</h2>
+    <p>推薦を多様にする方法の多くは、関連度と「似ていなさ」を釣り合わせる。代表例の MMR（<a href="../carbonell-1998/">Carbonell と Goldstein、1998</a>）をはじめ、それらは2件ずつの類似度だけでリスト全体の多様さを表してきた。それではアイテム間の複雑な関係をとらえられないかもしれない、と著者らは指摘する。たとえば、あるアイテムの特徴を、ほかの2件の特徴の線形結合で表せる場合である。</p>
+    <p>DPP は多様さを集合全体の行列式で測る。周辺確率、条件つき確率、サンプリングは多項式時間で計算できるが、<strong>確率が最大の集合を求める問題（MAP 推論）は NP 困難</strong>である。そこで貪欲法がよく使われるが、<span class="A">それまでに知られていた厳密な実装は \(O(M^4)\)</span> で、Han ら（2017）は近似を入れて \(O(M^3)\) に下げる代わりに正確さを落としていた。</p>
+  </section>
+
+  <section id="problem">
+    <div class="kicker">問題設定</div>
+    <h2>関連度と類似度から行列を作り、行列式が大きい集合を選ぶ</h2>
+    <p>候補 \(Z = \{1, \dots, M\}\) の部分集合 \(Y\) に、DPP は次の確率を与える。\(L_Y\) は半正定値行列 \(L\) から \(Y\) の行と列を抜き出したものである。</p>
+    <div class="eq">\[ \mathcal P(Y) \propto \det(L_Y), \qquad L_{ij} = r_i\, r_j\, S_{ij} \]</div>
+    <ul class="def">
+      <li>\(r_i \ge 0\)：アイテム \(i\) の関連度の点数。既存の推薦アルゴリズムの途中の結果を使える。</li>
+      <li>\(S_{ij}\)：アイテム \(i\) と \(j\) の類似度。長さ1に正規化した特徴ベクトルの内積で、0 以上 1 以下にする。内積が負になりうるときは \((1 + \langle f_i, f_j \rangle)/2\) に置き換える。</li>
+    </ul>
+    <p>このままでは関連度と多様性の釣り合いを動かせないので、著者らは利用者 \(u\) へのリスト \(R_u\) の対数確率を次の形に変えた。\(\theta \in [0, 1]\) が大きいほど関連度を重く見る。</p>
+    <div class="eq">\[ \log \mathcal P(R_u) \propto \theta \sum_{i \in R_u} r_{u,i} + (1 - \theta) \log \det(S_{R_u}) \]</div>
+    <p>第2項は、選んだアイテムの特徴ベクトルが互いに直交するとき最大になる。この式も \(\alpha = \theta / (2(1-\theta))\) として \(L' = \mathrm{Diag}(e^{\alpha r_u})\, S\, \mathrm{Diag}(e^{\alpha r_u})\) とおいた DPP に対応する。</p>
+  </section>
+
+  <section id="method">
+    <div class="kicker">手法</div>
+    <h2>候補ごとの値を1件選ぶたびに少しだけ更新し、行列式の計算をやり直さない</h2>
+    <p>貪欲法は、選んだ集合 \(Y_g\) に足したとき \(\log\det\) が最も増えるアイテムを1件ずつ加える。\(L_{Y_g} = V V^\top\) とコレスキー分解しておくと、候補 \(i\) を足したときの行列式は次のように書ける。</p>
+    <div class="eq">\[ \begin{gathered} \det(L_{Y_g \cup \{i\}}) = \det(L_{Y_g})\, d_i^2 \\ V c_i^\top = L_{Y_g, i}, \quad d_i^2 = L_{ii} - \lVert c_i \rVert^2 \end{gathered} \]</div>
+    <p>つまり、<span class="B">\(d_i^2\) が最大の候補を選べばよい</span>。\(j\) を選んだあとも \(c_i\) の前の成分は変わらず、末尾に1つ加わるだけである。</p>
+    <div class="eq">\[ \begin{gathered} e_i = \frac{L_{ji} - \langle c_j, c_i \rangle}{d_j} \\ c_i \leftarrow [\,c_i \;\; e_i\,], \quad d_i^2 \leftarrow d_i^2 - e_i^2 \end{gathered} \]</div>
+    <figure>
+      <svg class="fig" viewBox="0 0 640 290" role="img" aria-label="模式図。3件目を選んだあと、候補ごとのベクトル c の末尾に成分が1つ加わり、d の2乗が減る">
+        <text x="20" y="30" font-size="15" font-weight="600" fill="#16202E">模式図：3件目のアイテム j を選んだ直後の更新</text>
+        <g font-size="14" fill="#5B6676" text-anchor="middle">
+          <text x="180" y="66">計算済みの成分（そのまま使う）</text><text x="358" y="66">新しい成分</text><text x="520" y="66">足したときの増え方</text>
+        </g>
+        <g font-size="16" fill="#16202E"><text x="24" y="108">候補 1</text><text x="24" y="158">候補 2</text><text x="24" y="208">候補 3</text></g>
+        <g fill="#EEF0F3" stroke="#CBD2DC">
+          <rect x="110" y="86" width="70" height="34" rx="5"/><rect x="186" y="86" width="70" height="34" rx="5"/>
+          <rect x="110" y="136" width="70" height="34" rx="5"/><rect x="186" y="136" width="70" height="34" rx="5"/>
+          <rect x="110" y="186" width="70" height="34" rx="5"/><rect x="186" y="186" width="70" height="34" rx="5"/>
+        </g>
+        <g fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.6"><rect x="323" y="86" width="70" height="34" rx="5"/><rect x="323" y="136" width="70" height="34" rx="5"/><rect x="323" y="186" width="70" height="34" rx="5"/></g>
+        <g font-size="16" font-weight="600" fill="#1D4ED8" text-anchor="middle"><text x="358" y="109">e₁</text><text x="358" y="159">e₂</text><text x="358" y="209">e₃</text></g>
+        <g font-size="16" fill="#16202E" text-anchor="middle"><text x="520" y="109">d₁² − e₁²</text><text x="520" y="159">d₂² − e₂²</text><text x="520" y="209">d₃² − e₃²</text></g>
+        <g stroke="#5B6676" stroke-width="1.6" fill="none"><path d="M402 103 H452 M444 97 L453 103 L444 109"/><path d="M402 153 H452 M444 147 L453 153 L444 159"/><path d="M402 203 H452 M444 197 L453 203 L444 209"/></g>
+        <text x="290" y="110" font-size="18" fill="#5B6676" text-anchor="middle">＋</text><text x="290" y="160" font-size="18" fill="#5B6676" text-anchor="middle">＋</text><text x="290" y="210" font-size="18" fill="#5B6676" text-anchor="middle">＋</text>
+        <text x="24" y="262" font-size="14" fill="#5B6676">1件につき内積1回で済み、次は右端の値が最大の候補を選ぶ</text>
+      </svg>
+      <figcaption>図1　Algorithm 1 の更新の模式図。j と似た候補ほど \(e_i\) の2乗が大きくなり、次に選ばれにくくなる。</figcaption>
+    </figure>
+    <p>\(k\) 件目の更新では、長さ \(k\) のベクトルの内積を候補ごとに計算する。そのため1回あたり \(O(kM)\)、\(N\) 件を選ぶまでに \(O(N^2 M)\) の時間がかかる。\(c_i\) と \(d_i\) を保存する \(O(NM)\) のメモリも必要になる。</p>
+    <p><strong>近くの件とだけ違えばよい場合。</strong>長いリストでは、利用者が一度に見るのは一部だけである。Algorithm 2 は直近の \(w - 1\) 件だけを相手に多様さを測る。窓から外れる最も古い1件を分解から取り除く更新式を加えて、\(N\) 件を \(O(wNM)\) で選ぶ。</p>
+    <div class="tblwrap">
+      <table class="tbl txt">
+        <thead><tr><th>貪欲法の実装</th><th>計算量</th><th>貪欲法どおりの出力か</th></tr></thead>
+        <tbody>
+          <tr><td class="A">それまでの厳密な実装</td><td>\(O(M^4)\)</td><td>はい</td></tr>
+          <tr><td class="A">Han ら（2017）</td><td>\(O(M^3)\)</td><td>近似が入る</td></tr>
+          <tr><td class="B">Algorithm 1</td><td>\(O(M^3)\)、\(N\) 件なら \(O(N^2 M)\)</td><td>はい</td></tr>
+          <tr><td class="B">Algorithm 2（窓の幅 \(w\)）</td><td>\(N\) 件で \(O(wNM)\)</td><td>はい（窓の中だけで多様さを測る問題として）</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="theory">
+    <div class="kicker">理論</div>
+    <h2>速くなっても貪欲法の結果は変わらず、選べる件数は行列の階数までになる</h2>
+    <ul class="def">
+      <li><strong>保証の対象</strong>：論文が示すのは、貪欲法の計算を正確に行う速い手順である。最適な集合に対する近似比を新しく示してはいない。</li>
+      <li><strong>貪欲法そのものの保証</strong>：\(\log\det(L_Y)\) は劣モジュラ関数である。件数の制約のもとで \(1 - 1/e\) 倍の保証がつくのは、関数が単調なときに限る。DPP で貪欲法が広く使われるのは、実際の性能が良いからだと著者らは述べる。</li>
+      <li><strong>行列式についての下限（補足資料で引用）</strong>：貪欲法で選んだ \(k\) 件の集合1つの行列式は、\(k\) 件の集合の中で最大の行列式の \((1/k!)^2\) 倍以上である（Çivril と Magdon-Ismail、2009）。</li>
+      <li><strong>選べる件数の上限（定理 1）</strong>：Algorithm 1 で選ばれたアイテムの \(d_j\) は、回を追って増えることはない。値が正なのは、\(L\) の階数以下の件数を選んでいる間だけである。そのため \(L\) の階数が低いと、返せる件数は階数までに限られる。</li>
+    </ul>
+    <p>Algorithm 2 では、古い1件を外すと残りの候補の \(d_i\) は減らない。そのため階数より多くの件数を返せるようになり、\(d_j\) が 0 に近いときの数値の不安定さも和らぐ。</p>
+  </section>
+
+  <section id="experiments">
+    <div class="kicker">実験</div>
+    <h2>計算は 2 ミリ秒以内にほぼ収まり、A/B テストでは MMR より視聴が増えた</h2>
+    <p><strong>速さ（合成データ）。</strong>候補が 2,000〜6,000 件、選ぶ件数が 400〜2,000 件の範囲で比べた。Algorithm 1 は遅延評価を使う従来の厳密な貪欲法のおよそ 100 倍速かった。Han らの近似法はおよそ 3 倍で、対数確率は約 0.2% 低かった。</p>
+    <p><strong>短いリスト（20 件）。</strong>Netflix Prize と Million Song Dataset で、利用者ごとに1件を隠して当てる。関連度は隠した1件の順位の逆数の平均（MRR）で、多様性はリスト内の「1 − 類似度」の平均と最小値で測った。</p>
+    <ul class="def">
+      <li>Netflix Prize で \(\theta\) を上げていくと、多様性は下がり続けた。一方 MRR は \(\theta \approx 0.7\) で最も良く、その先は少し下がった。関連度だけで選ぶより、多様性をほどよく入れるほうが当たりやすかったことになる。</li>
+      <li>関連度と多様性の釣り合いは、被覆にもとづく Cover が Netflix Prize では最も良く、Million Song Dataset では最も悪かった。残りの4つ（MMR、MSD、Entropy、DPP）の中では、DPP がどちらのデータでも最も良かった。</li>
+    </ul>
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead><tr><th>計算時間（ミリ秒）</th><th>Netflix Prize</th><th>Million Song Dataset</th></tr></thead>
+        <tbody>
+          <tr><td>MMR</td><td>0.23 / 0.50</td><td>0.23 / 0.41</td></tr>
+          <tr><td>MSD</td><td>0.21 / 0.41</td><td>0.22 / 0.34</td></tr>
+          <tr><td>Entropy</td><td>200.74 / 2883.82</td><td>26.45 / 168.12</td></tr>
+          <tr><td>Cover</td><td>120.19 / 1332.21</td><td>23.76 / 173.64</td></tr>
+          <tr><td class="B">DPP</td><td class="B">0.73 / 1.75</td><td class="B">0.76 / 1.46</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">論文の Table 1 による。左が平均、右が上側 99% 点。候補の数の中央値は Netflix Prize で 735 件、Million Song Dataset で 811 件。</p>
+    <p><strong>長いリスト（100 件）。</strong>窓の幅を 10 件にした Algorithm 2 を、同じく直近だけを見るように変えた MMR、MSD と比べた。nDCG と窓の中での多様性の釣り合いは、DPP が最も良かった。</p>
+    <p><strong>オンライン A/B テスト。</strong>映画の推薦で4週間、利用者を 5% ずつ無作為に選び、8 件を出した。対照群は関連度の高い順の 8 件である。</p>
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead><tr><th>対照群からの増加</th><th>見た作品の数</th><th>視聴時間</th></tr></thead>
+        <tbody>
+          <tr><td>MMR</td><td>0.84%</td><td>0.86%</td></tr>
+          <tr><td class="B">DPP</td><td class="B">1.33%</td><td class="B">1.52%</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">論文の Table 2 による。信頼区間や検定の結果は書かれていない。合成データと公開データの比較の多くは図だけで示されているため、本文にある値だけを載せた。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">不確実性のもとでの推薦リスト最適化の研究の中での位置づけ</div>
+    <h2>似たアイテムを避けて多様にし、意図や反応の確率は使わない</h2>
+    <ul class="def">
+      <li><strong>扱わない不確実性</strong>：関連度 \(r_i\) と類似度 \(S_{ij}\) は与えられた値として使う。利用者の意図 \(z\) は出てこず、点数や類似度の推定誤差に備える仕組みもない。</li>
+      <li><strong>少なくとも1件が反応する確率との違い（論文にはない見方）</strong>：2件なら \(\det(L_{\{i,j\}}) = r_i^2 r_j^2 (1 - S_{ij}^2)\) で、似た組ほど小さい。同じ意図に応える2件を並べても \(1 - \prod_i (1 - p_i)\) を意図で平均した値が伸びにくいことと、向きは同じである。ただし、行列式は DPP がその集合を選ぶ確率に比例する量で、利用者が反応する確率ではない。</li>
+      <li><strong>意図を直接使う方法との違い</strong>：<a href="../agrawal-2009/">Agrawal ら（2009）</a>は検索語の意図の分布を使って文書を選ぶ。この論文の著者らは、このような分類体系にもとづく方法について、分類の情報がいつも手に入るとは限らず、それで類似度を決めると信頼できないことがあると述べる。DPP に必要なのはアイテムの特徴から計算した類似度で、分類は要らない。</li>
+      <li><strong>共分散を使う方法との関係（論文にはない見方）</strong>：<a href="../yanagi-shrink-2026/">Yanagi ら（2026）</a>の平均・分散モデルは、2件ずつの共分散の和を小さくする。DPP も2件ずつの類似度の行列を入力とするが、行列式を通して3件以上の関係もまとめて評価する。</li>
+      <li><strong>残る課題</strong>：著者らは釣り合いのパラメータ \(\theta\) を自動で学ぶことと、Algorithm 2 の理論的な分析を今後の課題に挙げている。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@inproceedings{chen2018fast,
+  title     = {Fast Greedy {MAP} Inference for Determinantal Point Process to Improve Recommendation Diversity},
+  author    = {Chen, Laming and Zhang, Guoxin and Zhou, Hanning},
+  booktitle = {Advances in Neural Information Processing Systems},
+  volume    = {31},
+  publisher = {Curran Associates, Inc.},
+  year      = {2018}
+}</pre>
+    </div>
+    <p class="src">ページの記述と数値は、arXiv 版（<a href="https://arxiv.org/abs/1709.05135">arXiv:1709.05135v2</a>、2018年5月26日、15 ページ）と NeurIPS の公開版の本文と表による。定理 1 と行列式の下限は arXiv 版の補足資料にある。所属は NeurIPS の公開版の表記に合わせた。NeurIPS のサイトの登録では第3著者の名が Eric Zhou になっているが、BibTeX は PDF に印刷された Hanning Zhou とした。論文の図は使わず、模式図と表で説明している。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deffayet ら（2023）：推薦リストを低次元の空間の点に置き換え、強化学習で長期のクリック数を増やす（論文解説）</title>
+<meta name="description" content="Generative Slate Recommendation with Reinforcement Learning（WSDM 2023）の非公式の解説。推薦リストとクリックの記録で VAE を事前学習し、強化学習がその潜在空間の点を選んで復号器がリストに直す GeMS を紹介する。先行手法が置いた仮定の比較と、6つのシミュレーション環境の結果を、環境の内部情報を使う方法と使わない方法に分けて示す。">
+<link rel="canonical" href="https://nnnnishi.github.io/misc/survey/robust-slate/papers/deffayet-2023/">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Deffayet ら（2023）：推薦リストを低次元の空間の点に置き換え、強化学習で長期のクリック数を増やす（論文解説）">
+<meta property="og:description" content="Generative Slate Recommendation with Reinforcement Learning（WSDM 2023）の非公式の解説。推薦リストとクリックの記録で VAE を事前学習し、強化学習がその潜在空間の点を選んで復号器がリストに直す GeMS を紹介する。先行手法が置いた仮定の比較と、6つのシミュレーション環境の結果を、環境の内部情報を使う方法と使わない方法に分けて示す。">
+<meta property="og:url" content="https://nnnnishi.github.io/misc/survey/robust-slate/papers/deffayet-2023/">
+<meta property="og:image" content="https://nnnnishi.github.io/assets/og-image.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = earlier ways to decompose a slate, and the assumptions they need; second-best results;
+            --b (blue)   = GeMS (the VAE latent space the agent acts in)
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+@media (max-width: 760px) { .notice a { white-space: normal; } }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-ja); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.3rem/1.15 var(--font-ja); letter-spacing: 0; }
+.points .k .katex { font-size: 1.1em; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-ja); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.4rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl.txt th, table.tbl.txt td { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { max-width: var(--prose); overflow-x: auto; }
+
+/* ---------- BibTeX & source note ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+p.src { font-size: 0.9rem; color: var(--muted); overflow-wrap: anywhere; }
+p.src code { overflow-wrap: anywhere; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。読んだのは arXiv 版（2301.08632v2、2023年1月24日）で、ACM の版とは照合していません。正確な内容は論文本文を確認してください。<a href="../../">← 不確実性のもとでの推薦リスト最適化 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">WSDM 2023</div>
+  <h1>Generative Slate Recommendation with Reinforcement Learning</h1>
+  <p class="subtitle">強化学習による生成的なリスト推薦</p>
+
+  <ul class="authors">
+    <li><b>Romain Deffayet</b><span>Naver Labs Europe / University of Amsterdam</span></li>
+    <li><b>Thibaut Thonet</b><span>Naver Labs Europe</span></li>
+    <li><b>Jean-Michel Renders</b><span>Naver Labs Europe</span></li>
+    <li><b>Maarten de Rijke</b><span>University of Amsterdam</span></li>
+  </ul>
+
+  <p class="lead">推薦のたびに10件のリストを出すとき、強化学習が選べるリストの数は膨大になる。先行研究は<span class="A">リストをアイテムごとに分解して</span>計算を軽くしたが、そのために強い仮定が必要だった。論文は過去のリストとクリックの記録から低次元の潜在空間を学び、<span class="B">強化学習がその空間の点を選ぶ</span> GeMS を提案した。シミュレーションでは、環境の内部情報を使わない方法の中で平均クリック数が最も多かった。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://doi.org/10.1145/3539597.3570412">論文（ACM）</a>
+    <a class="btn" href="https://arxiv.org/abs/2301.08632">arXiv</a>
+    <a class="btn" href="https://github.com/naver/gems">コード（著者）</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。リストの数の多さ、先行手法が置いた仮定、潜在空間の点を選んでリストに復号する GeMS、6つの環境での平均クリック数、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">約 \(9.6\times10^{29}\) 通り</span><span class="d">1,000 件から10件を選んで並べるリストの数。1つずつ試して評価する強化学習は使えない。</span></li>
+    <li><span class="k">必要なのは記録だけ</span><span class="d">GeMS の仮定は、過去に出したリストとクリックの記録があることだけで、クリックの起こり方やアイテムどうしの独立性は仮定しない。</span></li>
+    <li><span class="k">6環境すべてで1位</span><span class="d">環境の内部情報を使わない5つの方法の中での順位。うち3環境では、ほかの4つとの差が統計的に有意だった（Table 2）。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>リスト全体を1つの行動とみると、選択肢が多すぎて強化学習をそのまま使えない</h2>
+    <p>関心に合うものばかりを薦め続けると、利用者は飽き、似た内容に閉じ込められることもある。推薦が利用者のその後の行動を変えることまで含めて長期の指標を最大にする方法として、強化学習が使われてきた。</p>
+    <p>難しいのは、1回の推薦で複数のアイテムを並べたリスト（論文の用語では slate）を出す場合である。論文が想定するのは、候補が約 1,000 件あり、毎回10件を選んで並べる場面で、多くのサービスの2段目の順位づけにあたる。リストの数は約 \(9.6\times10^{29}\) 通りになり、試行錯誤ですべての行動を評価することはできない。</p>
+    <p>先行研究は<span class="A">リストを扱いやすい部品に分解して</span>この数を減らした。その代わり、アイテムどうしが独立である、利用者のクリックの起こり方が分かっている、質のよいアイテムの埋め込みがある、クリックは1リストに高々1件である、といった仮定を置いた。</p>
+  </section>
+
+  <section id="problem">
+    <div class="kicker">問題設定</div>
+    <h2>一人の利用者とのやりとり全体で、クリック数の合計を最大にする</h2>
+    <p>やりとりは \(T\) 回続く。各回 \(t\) に、推薦側は \(k\) 件のリスト \(a_t=(i_t^1,\dots,i_t^k)\) を出し、利用者は0件以上をクリックする。各枠のクリックの有無を並べたベクトルを \(c_t\in\{0,1\}^k\) とし、報酬はその回のクリック数とする。</p>
+    <div class="eq">\[ \max_{\pi}\ \mathbb E_{\tau\sim\pi}\Bigl[\sum_{t=1}^{T} r_t\Bigr], \qquad r_t=\sum_{j=1}^{k} c_t^{\,j} \]</div>
+    <p>利用者の心の状態は観測できず、推薦側に見えるのは前回のクリックだけなので、論文はこれを部分観測マルコフ決定過程（POMDP）として定式化する。方策 \(\pi\) はやりとりの履歴を要約したベクトルを状態の代わりに使う。</p>
+  </section>
+
+  <section id="method">
+    <div class="kicker">手法</div>
+    <h2>リストを VAE で低次元の空間に写し、強化学習はその空間の点を1つ選ぶ</h2>
+    <p>GeMS（generative modeling of slates）は2段階で学習する。</p>
+    <ul class="def">
+      <li><strong>事前学習</strong>：過去に出したリスト \(a\) とクリック \(c\) の記録で変分オートエンコーダ（VAE）を学習する。符号化器はリストとクリックを潜在ベクトル \(z\) に写し、復号器は \(z\) から各枠のアイテムとクリックの確率を出す。</li>
+      <li><strong>強化学習</strong>：復号器を固定し、方策は<span class="B">潜在空間の点 \(z\) を行動として選ぶ</span>。各枠には、復号器が最も高い確率をつけたアイテムを入れる。方策の学習には連続値の行動を扱う SAC、履歴の要約には GRU という標準的な手法を使う。</li>
+    </ul>
+
+    <figure>
+      <svg class="fig" viewBox="0 0 640 330" role="img" aria-label="模式図。上段は記録で VAE を事前学習する段階、下段は固定した復号器を使って強化学習が潜在空間の点からリストを作る段階。">
+        <text x="16" y="28" font-size="15" font-weight="650" fill="#16202E">1. 事前学習（過去の記録を使う）</text>
+        <g font-size="14" text-anchor="middle">
+          <rect x="16" y="46" width="120" height="58" rx="8" fill="#F2F4F7" stroke="#CBD2DC"/><text x="76" y="71" fill="#16202E">リスト a と</text><text x="76" y="91" fill="#16202E">クリック c</text>
+          <rect x="176" y="46" width="100" height="58" rx="8" fill="#fff" stroke="#1D4ED8" stroke-width="1.5"/><text x="226" y="80" fill="#1D4ED8" font-weight="650">符号化器</text>
+          <circle cx="330" cy="75" r="22" fill="#1D4ED8"/><text x="330" y="80" fill="#fff" font-weight="650">z</text>
+          <rect x="384" y="46" width="100" height="58" rx="8" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.5"/><text x="434" y="80" fill="#1D4ED8" font-weight="650">復号器</text>
+          <rect x="524" y="46" width="100" height="58" rx="8" fill="#F2F4F7" stroke="#CBD2DC"/><text x="574" y="71" fill="#16202E">a と c を</text><text x="574" y="91" fill="#16202E">再構成</text>
+        </g>
+        <g stroke="#5B6676" stroke-width="1.8" fill="none"><path d="M140 75H170M163 69L171 75L163 81"/><path d="M280 75H302M295 69L303 75L295 81"/><path d="M356 75H378M371 69L379 75L371 81"/><path d="M488 75H518M511 69L519 75L511 81"/><path d="M434 108V212" stroke-dasharray="5 4"/><path d="M428 207L434 215L440 207"/></g>
+        <text x="444" y="146" font-size="14" fill="#5B6676">復号器を固定して使う</text>
+        <text x="16" y="186" font-size="15" font-weight="650" fill="#16202E">2. 強化学習</text>
+        <g font-size="14" text-anchor="middle">
+          <rect x="16" y="218" width="120" height="58" rx="8" fill="#F2F4F7" stroke="#CBD2DC"/><text x="76" y="243" fill="#16202E">履歴の要約</text><text x="76" y="263" fill="#16202E">（状態）</text>
+          <rect x="176" y="218" width="100" height="58" rx="8" fill="#fff" stroke="#1D4ED8" stroke-width="1.5"/><text x="226" y="252" fill="#1D4ED8" font-weight="650">方策</text>
+          <circle cx="330" cy="247" r="22" fill="#1D4ED8"/><text x="330" y="252" fill="#fff" font-weight="650">z</text>
+          <rect x="384" y="218" width="100" height="58" rx="8" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.5"/><text x="434" y="252" fill="#1D4ED8" font-weight="650">復号器</text>
+          <rect x="524" y="218" width="100" height="58" rx="8" fill="#F2F4F7" stroke="#CBD2DC"/><text x="574" y="243" fill="#16202E">リストを</text><text x="574" y="263" fill="#16202E">利用者に出す</text>
+        </g>
+        <g stroke="#5B6676" stroke-width="1.8" fill="none"><path d="M140 247H170M163 241L171 247L163 253"/><path d="M280 247H302M295 241L303 247L295 253"/><path d="M356 247H378M371 241L379 247L371 253"/><path d="M488 247H518M511 241L519 247L511 253"/><path d="M574 280V304H76V282M70 290L76 281L82 290"/></g>
+        <text x="325" y="322" font-size="14" fill="#5B6676" text-anchor="middle">クリック</text>
+      </svg>
+      <figcaption>図1　GeMS の2段階（解説者による模式図）。強化学習が選ぶのは \(z\) だけで、アイテムを1件ずつは選ばない。</figcaption>
+    </figure>
+
+    <p>VAE の学習では次の3つの項を釣り合わせる。\(q_\phi(z\mid a,c)\) が符号化器、\(p_\theta\) が復号器、\(p(z)\) が標準正規分布である。</p>
+    <div class="eq">\[ \max_{\theta,\phi}\ \mathbb E\Bigl[\sum_{j}\log p_\theta(a^j\mid z)+\lambda\sum_{j}\log p_\theta(c^j\mid z)\Bigr]-\beta\,\mathrm{KL}\bigl(q_\phi(z\mid a,c)\,\|\,p(z)\bigr) \]</div>
+    <p>リストの再構成だけを重んじると、潜在空間の滑らかさや構造が乏しくなり、よい方策を見つけにくくなる可能性がある。係数 \(\beta\) はその釣り合いを決める。クリックも再構成させるのは、反応の似たリストを近くに集めるためで、その強さを \(\lambda\) で決める。</p>
+  </section>
+
+  <section id="assumptions">
+    <div class="kicker">先行手法との違い</div>
+    <h2>先行手法はリストを分解するためにそれぞれ別の仮定を置いている</h2>
+    <p>論文は先行手法の仮定を共通の用語で整理した。TopK は先行研究にはなく、自然な比較相手として著者らが加えたものである。</p>
+    <figure>
+      <div class="tblwrap">
+        <table class="tbl txt" style="min-width: 34rem">
+          <thead><tr><th>方法</th><th>リストの作り方</th><th>置いている仮定</th></tr></thead>
+          <tbody>
+            <tr><td class="A">SoftMax</td><td>全アイテムのソフトマックスから枠の数だけ引く</td><td>クリックは1リストに高々1件／リストの Q 値がアイテムごとの値の線形和になる／アイテムの収益が互いに独立</td></tr>
+            <tr><td class="A">SlateQ</td><td>クリックモデルを与えて Q 学習で計画する</td><td>クリックは高々1件／Q 値の線形和／真の関連度とクリックモデルが分かる</td></tr>
+            <tr><td class="A">WkNN</td><td>枠ごとに埋め込みを選び、近いアイテムを候補にする</td><td>Q 値の線形和／上から順に見られ、下ほどクリックされにくい／短期に外す危険の高い推薦は長期でも得にならない／記録がある</td></tr>
+            <tr><td class="A">TopK</td><td>埋め込みを1つ選び、近い順に \(k\) 件を並べる</td><td>上から順に見られ、下ほどクリックされにくい／記録がある</td></tr>
+            <tr><td class="B">GeMS</td><td>潜在空間の点を1つ選び、リストに復号する</td><td>記録がある</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <figcaption>表1　各手法の仮定（論文の Table 1 と4節の内容を文章に直した）。</figcaption>
+    </figure>
+    <p>記録があるという仮定は企業の推薦システムではふつう満たされるので、厳しい制約ではないと著者らは述べる。</p>
+  </section>
+
+  <section id="experiments">
+    <div class="kicker">実験</div>
+    <h2>環境の内部情報を使わない方法の中では、6つの環境すべてで平均クリック数が最も多かった</h2>
+    <p>実験はすべて著者らの作ったシミュレータで行われた。アイテムは 1,000 件で、利用者とアイテムには10の話題に対応する 20 次元の埋め込みを割り当てる。利用者の関心は、クリックしたアイテムの方向へ少しずつ動く。直近のクリック 10 件のうち5件が同じ話題になると利用者はその話題に飽き、5回のあいだ関心が 0 になる。</p>
+    <p>環境はアイテムの埋め込み2種類（話題が絞られた Focused と、広がった Diffuse）と、クリックの起こり方3種類の組合せで6つある。クリックの起こり方は、上ほど見られやすい TopDown、上からも下からも見られる Mixed、Mixed と同じ見られ方で、同じ話題が4件を超えるとクリックされにくくなる DivPen である。</p>
+    <figure>
+      <div class="tblwrap">
+        <table class="tbl" style="min-width: 40rem">
+          <thead>
+            <tr><th>方法</th><th>Focused<br>TopDown</th><th>Focused<br>Mixed</th><th>Focused<br>DivPen</th><th>Diffuse<br>TopDown</th><th>Diffuse<br>Mixed</th><th>Diffuse<br>DivPen</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>ランダム</td><td>33.8</td><td>33.9</td><td>33.6</td><td>33.3</td><td>33.2</td><td>32.9</td></tr>
+            <tr><td>SoftMax</td><td>248.1</td><td>233.5</td><td>249.1</td><td>249.5</td><td>214.7</td><td>213.8</td></tr>
+            <tr><td>WkNN</td><td>98.5</td><td>97.7</td><td>95.5</td><td>107.2</td><td>89.8</td><td>92.5</td></tr>
+            <tr><td>TopK（行列分解）</td><td>254.4</td><td>232.7</td><td>242.2</td><td>249.7</td><td>184.1</td><td>231.4</td></tr>
+            <tr><td class="B">GeMS</td><td class="B">305.3†</td><td class="B">242.6</td><td class="B">254.1</td><td class="B">300.0†</td><td class="B">260.6†</td><td class="B">249.6</td></tr>
+            <tr><td colspan="7" style="color: var(--muted)">次の3つは環境の内部情報を使うため、上の方法と公平には比べられない</td></tr>
+            <tr><td>短期の最適（oracle）</td><td>107.7</td><td>101.6</td><td>85.4</td><td>96.7</td><td>94.6</td><td>78.8</td></tr>
+            <tr><td style="white-space: nowrap">TopK（真の埋め込み）</td><td>429.0</td><td>384.1</td><td>386.3</td><td>373.9</td><td>371.9</td><td>341.3</td></tr>
+            <tr><td>SlateQ</td><td>206.5</td><td>202.7</td><td>119.0</td><td>209.5</td><td>192.7</td><td>117.8</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <figcaption>表2　テスト用の利用者 500 人での平均クリック数。一人あたり 100 回の推薦の合計で、10 個の乱数の種の平均（論文の Table 2）。† は上の段のほかの方法より統計的に有意に多いことを示す（95% 水準、Welch の t 検定）。信頼区間は省いた。</figcaption>
+    </figure>
+    <ul class="def">
+      <li><strong>有意な差がついたのは3環境</strong>：残りの Focused の Mixed、DivPen と Diffuse の DivPen では平均は最も高いが、† はついていない。</li>
+      <li><strong>真の埋め込みを使う TopK は GeMS より高い</strong>：著者らはこの結果から、実際に使える方法も分野の知識を足せば改善しうるとみている。行列分解で学んだ埋め込みに替えると値が大きく下がるので、TopK は埋め込みの質に左右されやすい。</li>
+      <li><strong>SoftMax は強い比較相手だった</strong>：ただし学習は不安定で収束せず、値が高いのは検証で最もよかった時点のものである。著者らは信頼性に欠ける可能性を指摘している。</li>
+    </ul>
+  </section>
+
+  <section id="boredom">
+    <div class="kicker">実験の分析</div>
+    <h2>将来の報酬も数えると、目先の関連度を少し下げて飽きを避ける方策になる</h2>
+    <p>GeMS が飽きにどう対処しているかを、Focused の TopDown 環境で調べた。割引率 \(\gamma=0\) は将来の報酬を明示的には数えない設定である。</p>
+    <figure>
+      <div class="tblwrap">
+        <table class="tbl">
+          <thead><tr><th>方法</th><th>平均クリック数</th></tr></thead>
+          <tbody>
+            <tr><td class="A">短期の最適（oracle）</td><td>107.7</td></tr>
+            <tr><td class="A">GeMS（\(\gamma=0\)）</td><td>194.3</td></tr>
+            <tr><td class="B">GeMS（\(\gamma=0.8\)、提案の設定）</td><td>305.3</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <figcaption>表3　割引率による違い（論文の 6.2 節の本文の値）。</figcaption>
+    </figure>
+    <p>短期の最適は、飽きが起きていない間は関連度のとても高いアイテムを薦める。しかし飽きを多く招くため、推薦したアイテムの平均の関連度はかえって低くなる。\(\gamma=0.8\) の GeMS は目先の関連度を一部あきらめる代わりに、飽きをほとんど起こさない。</p>
+    <p>係数の影響も調べている。\(\beta\) には適度な値があり、潜在空間が 16 次元でも 32 次元でも \(\beta=1.0\) が最もよかった。\(\lambda\) の影響はそれより小さいが、クリックの再構成を適切な重みで加えると最終的な性能が上がった。</p>
+    <p>著者らは限界として、実験が利用者とやりとりしながら学習する設定である点を挙げる。実際のサービスでは費用と危険が大きいため記録だけから学習する必要があり、その場合の課題は扱っていない。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">不確実性のもとでの推薦リスト最適化の研究の中での位置づけ</div>
+    <h2>リストを丸ごと1つの点として扱うので、アイテムごとの反応の足し算に頼らずに選べる</h2>
+    <ul class="def">
+      <li><strong>最大にするもの</strong>：利用者の意図と反応確率 \(p\) からリストの価値を式で書く研究では、少なくとも1件が反応する確率 \(1-\prod_i(1-p_i)\) などを直接最大にする。この論文は式を置かず、やりとりから得たクリック数の合計を報酬にする。1リストの中の多様性を目的に入れるわけではなく、飽きや DivPen の減点がある環境で、報酬を増やした結果として多様なリストが出てくる。</li>
+      <li><strong>少なくとも1件の反応を目的にするなら</strong>：（論文にはない見方）報酬 \(r_t\) を「1件以上クリックされたか」に替えれば、同じ枠組みでこの目的を扱う形になる。報酬はリスト全体に対して1つ返ればよく、アイテムごとに分ける必要がないためである。論文では試していない。</li>
+      <li><strong>不確実性の扱い</strong>：観測できない利用者の状態は、履歴の要約ベクトルで代用する。意図の分布や反応確率の推定が外れた場合に備える仕組みはない。選んだリストが最適にどれだけ近いかの保証もなく、根拠はシミュレーションの結果である。</li>
+      <li><strong>作れるリストの範囲</strong>：（論文にはない見方）復号器は過去の記録から学ぶので、記録にほとんど現れない組合せをどこまで作れるかは記録に左右される。論文の実験で使った記録では、リストの各アイテムを半々の確率で、一様ランダムか、環境の内部を知る方策（oracle）で選んでいる。</li>
+      <li><strong>関連する論文</strong>：<a href="../bello-2018/">Bello ら（2018）</a>の Seq2Slate も並び全体を考えてリストを作るが、アイテムを1件ずつ順に選ぶ。記録だけからリストの方策を評価する問題は <a href="../swaminathan-2017/">Swaminathan ら（2017）</a>、上から順に見る利用者を仮定して反応確率を学びながらリストを出す問題は <a href="../kveton-2015/">Kveton ら（2015）</a>が扱う。1つのリストの多様性を目的関数に入れて選ぶ方法には <a href="../chen-dpp-2018/">Chen ら（2018）</a>がある。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@inproceedings{deffayet2023generative,
+  title     = {Generative Slate Recommendation with Reinforcement Learning},
+  author    = {Deffayet, Romain and Thonet, Thibaut and Renders, Jean-Michel and de Rijke, Maarten},
+  booktitle = {Proceedings of the Sixteenth ACM International Conference on Web Search and Data Mining},
+  pages     = {580--588},
+  year      = {2023},
+  doi       = {10.1145/3539597.3570412}
+}</pre>
+    </div>
+    <p class="src">ページの記述と数値は arXiv 版（<a href="https://arxiv.org/abs/2301.08632">2301.08632v2</a>、9 ページ、WSDM ’23 の著作権表示つき）の本文と表による。BibTeX のページ番号は Crossref の登録による。図でしか示されていない値（関連度の分布、\(\beta\) と \(\lambda\) ごとのクリック数）は載せていない。論文の図は使わず、模式図と本文の値で説明している。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>C. Zhao ら（2025）：雑音を除いてから最悪の分布に備え、重みの偏りも抑えるグラフ推薦（論文解説）</title>
+<meta name="description" content="Distributionally Robust Graph Out-of-Distribution Recommendation via Diffusion Model（WWW 2025）の非公式の解説。最悪の場合に備える学習が雑音の多い標本に大きな重みを与えやすいという問題を指摘し、拡散モデルで埋め込みの雑音を除き、エントロピー正則化で重みの偏りを抑える DRGO と、4つのデータでの実験を紹介する。">
+<link rel="canonical" href="https://nnnnishi.github.io/misc/survey/robust-slate/papers/zhao-2025/">
+<meta property="og:type" content="article">
+<meta property="og:title" content="C. Zhao ら（2025）：雑音を除いてから最悪の分布に備え、重みの偏りも抑えるグラフ推薦（論文解説）">
+<meta property="og:description" content="Distributionally Robust Graph Out-of-Distribution Recommendation via Diffusion Model（WWW 2025）の非公式の解説。最悪の場合に備える学習が雑音の多い標本に大きな重みを与えやすいという問題を指摘し、拡散モデルで埋め込みの雑音を除き、エントロピー正則化で重みの偏りを抑える DRGO と、4つのデータでの実験を紹介する。">
+<meta property="og:url" content="https://nnnnishi.github.io/misc/survey/robust-slate/papers/zhao-2025/">
+<meta property="og:image" content="https://nnnnishi.github.io/assets/og-image.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = existing DRO, which can put large weights on noisy samples;
+            --b (blue)   = DRGO, which denoises embeddings and regularises the group weights with entropy
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+@media (max-width: 760px) { .notice a { white-space: normal; } }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-ja); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.3rem/1.15 var(--font-ja); letter-spacing: 0; }
+.points .k .katex { font-size: 1.1em; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-ja); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.4rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl.txt th, table.tbl.txt td { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { max-width: var(--prose); overflow-x: auto; }
+
+/* ---------- BibTeX & source note ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+p.src { font-size: 0.9rem; color: var(--muted); overflow-wrap: anywhere; }
+p.src code { overflow-wrap: anywhere; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+@media (max-width: 760px) { table.tbl.cmp { font-size: 0.8rem; } table.tbl.cmp th, table.tbl.cmp td { padding: 0.4rem 0.32rem; } }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。読んだのは arXiv 版（arXiv:2501.15555v1、2025年1月、付録つき 14 ページ）で、ACM のサイトの版とは照合していません。正確な内容は論文本文を確認してください。<a href="../../">← 不確実性のもとでの推薦リスト最適化 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">WWW 2025</div>
+  <h1>Distributionally Robust Graph Out-of-Distribution Recommendation via Diffusion Model</h1>
+  <p class="subtitle">拡散モデルを使った、分布の変化に強い分布ロバストなグラフ推薦</p>
+
+  <ul class="authors">
+    <li><b>Chu Zhao</b><span>Northeastern University（Shenyang, China）</span></li>
+    <li><b>Enneng Yang</b><span>Northeastern University（Shenyang, China）</span></li>
+    <li><b>Yuliang Liang</b><span>Northeastern University（Shenyang, China）</span></li>
+    <li><b>Jianzhe Zhao</b><span>Northeastern University（Shenyang, China）</span></li>
+    <li><b>Guibing Guo</b><span>Northeastern University（Shenyang, China）</span></li>
+    <li><b>Xingwei Wang</b><span>Northeastern University（Shenyang, China）</span></li>
+  </ul>
+
+  <p class="lead">損失の大きい標本を重く見て最悪の場合に備える学習では、<span class="A">誤った反応などの雑音に重みが集まる</span>ことがある。論文は<span class="B">拡散モデルで雑音を除いてから備え、重みが極端に偏らないよう罰則も加える DRGO</span> を提案した。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://doi.org/10.1145/3696410.3714848">論文（ACM）</a>
+    <a class="btn" href="https://arxiv.org/abs/2501.15555">arXiv</a>
+    <a class="btn" href="https://github.com/user683/DRGO">コード</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。最悪の場合に備える学習で雑音の群に重みが集まること、拡散モデルで埋め込みの雑音を除くこと、エントロピーの罰則で重みがならされること、分布が変わったテストでの NDCG@20 の比較、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">雑音に重みが集まる</span><span class="d">最悪の分布を探すと、雑音の多い標本に大きな重みがつき、学習が引きずられると著者らは指摘する。</span></li>
+    <li><span class="k">対処は2つ</span><span class="d">拡散モデルで埋め込みの雑音を減らす。さらに、群の重みを均等に近づけるエントロピーの項を目的関数に入れる。</span></li>
+    <li><span class="k">0.0279 → 0.0310</span><span class="d">時間で分布が変わる Food での NDCG@20。左が比較した方法の中で最も高い DR-GNN、右が DRGO（論文の Table 1）。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>最悪の分布に備える学習は、学習データの雑音に引きずられることがある</h2>
+    <p>グラフニューラルネット（GNN）の推薦モデルの多くは、学習とテストの分布が同じだとみなしている。季節、休日、政策などで利用者の行動が変わると、この前提は崩れる。分布ロバスト最適化（<span class="A">DRO</span>）はありうる分布の中で最悪のものに備えるので、この問題への対策として使われてきた。著者らは既存の DRO の推薦に2つの課題があると指摘する。</p>
+    <ul class="def">
+      <li><strong>雑音への重み</strong>：最悪の分布を探すと、雑音の多い標本に大きな重みがつく。著者らは Yelp2018 に雑音の群を加えて重みの動きを調べ、パラメータの学習が雑音に左右されると述べる。</li>
+      <li><strong>分布が重ならない場合</strong>：KL ダイバージェンスで範囲を決める方法は、学習とテストの分布に重なりがあることを前提とする。学習データにないものがテストに現れると KL ダイバージェンスは無限大になり、範囲に入れられない。</li>
+    </ul>
+  </section>
+
+  <section id="problem">
+    <div class="kicker">問題設定</div>
+    <h2>利用者を群に分け、基準の分布の近くで最悪になる群の重みに備える</h2>
+    <p>DRO は次の問題を解く。\(P_{\mathrm{train}}\) は基準の分布、\(\rho\) は範囲の半径、\(D\) は分布の間の距離である。</p>
+    <div class="eq">\[ \min_{\theta}\ \sup_{Q:\, D(Q, P_{\mathrm{train}}) \le \rho}\ \mathbb E_{(x, y) \sim Q}\bigl[\mathcal L(f_\theta(x), y)\bigr] \]</div>
+    <p>論文は \(D\) に <strong>Sinkhorn 距離</strong>を使う。一方の分布を他方に移すのにかかる最小の費用（Wasserstein 距離）を、エントロピーの正則化で滑らかにしたものである。2つの分布が重ならなくても値が無限大にならない。</p>
+    <ul class="def">
+      <li><strong>基準の分布</strong>：グラフの中で、ほかの点どうしの最短経路によく現れる点（媒介中心性の高い点）の上位 \(n\)% の埋め込みで作る。影響力の強い利用者やアイテムが、まだ見ていない群にも影響するという仮定に立つ。</li>
+      <li><strong>群</strong>：雑音を除いた利用者の埋め込みを K-means で \(k\) 個に分け、\(q_1, \dots, q_k\) とする。</li>
+    </ul>
+  </section>
+
+  <section id="method">
+    <div class="kicker">手法</div>
+    <h2>DRGO は雑音を減らす段階と、重みの偏りを抑える項を組み合わせる</h2>
+    <p>反応のグラフはそのまま拡散モデルに入れられない。そこで、グラフを変分オートエンコーダ（VGAE）で低い次元の埋め込みに移し、そこで<span class="B">ノイズを加えてから取り除く拡散モデル</span>を学習する。取り除いた後の埋め込みを、上の群分けと推薦に使う。</p>
+    <p>全体の目的関数は次のとおりで、群の重み \(w_{q_i}\) は合計が 1 である。\(\mathcal L_{\mathrm{rec}}\) は、反応のあったアイテムの点数を反応のないアイテムより高くする損失（BPR）である。</p>
+    <div class="eq">\[ \begin{aligned} & \min_\theta\ \sup_{Q:\, W_{c,\lambda}(P_{\mathrm{train}}, Q) \le \rho} \Bigl\{ \sum_{i=1}^{k} w_{q_i} \mathcal L_{\mathrm{rec}} \\ & \qquad - \beta \sum_{i=1}^{k} w_{q_i} \log w_{q_i} + \mathcal L_{\mathrm{denoise}} \Bigr\} \end{aligned} \]</div>
+    <p>\(W_{c,\lambda}\) は Sinkhorn 距離、\(\mathcal L_{\mathrm{denoise}}\) は雑音を減らす段階（VGAE と拡散モデル）の損失である。2つ目の項は重みのエントロピーに \(\beta\) を掛けたもので、<span class="B">重みが均等なほど大きい</span>。1つの群に重みを集めるとこの項が小さくなるので、最悪の分布は極端になりにくい。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 640 300" role="img" aria-label="模式図。β が小さいと損失の大きい雑音の群に重みの大半が集まり、β が大きいと3つの群の重みが均等に近づく">
+        <text x="20" y="30" font-size="15" font-weight="600" fill="#16202E">模式図：エントロピーの項の強さと群の重み</text>
+        <g font-size="14" fill="#5B6676" text-anchor="middle"><text x="225" y="64">β = 0.2</text><text x="380" y="64">β = 1</text><text x="535" y="64">β = 3</text></g>
+        <g font-size="15" fill="#16202E"><text x="20" y="108">多数派（損失 0.3）</text><text x="20" y="164">少数派（損失 0.6）</text><text x="20" y="220">雑音（損失 1.2）</text></g>
+        <g fill="#C2410C"><rect x="170" y="90" width="3" height="26" rx="1"/><rect x="170" y="146" width="5" height="26" rx="2"/><rect x="170" y="202" width="94" height="26" rx="4"/></g>
+        <g fill="#8FA9EE"><rect x="335" y="90" width="21" height="26" rx="4"/><rect x="335" y="146" width="28" height="26" rx="4"/><rect x="335" y="202" width="51" height="26" rx="4"/></g>
+        <g fill="#1D4ED8"><rect x="490" y="90" width="29" height="26" rx="4"/><rect x="490" y="146" width="32" height="26" rx="4"/><rect x="490" y="202" width="39" height="26" rx="4"/></g>
+        <g font-size="14" fill="#16202E"><text x="180" y="108">0.01</text><text x="182" y="164">0.05</text><text x="271" y="220">0.94</text><text x="363" y="108">0.21</text><text x="370" y="164">0.28</text><text x="393" y="220">0.51</text><text x="526" y="108">0.29</text><text x="529" y="164">0.32</text><text x="536" y="220">0.39</text></g>
+        <text x="20" y="274" font-size="14" fill="#5B6676">損失は解説者が置いた値。距離の制約がないとして exp(損失/β) に比例させて計算</text>
+      </svg>
+      <figcaption>図1　エントロピーの項が重みの偏りを抑える働き（模式図）。</figcaption>
+    </figure>
+    <p>論文は一般化誤差の上限も示している（ここでは扱わない）。</p>
+  </section>
+
+  <section id="experiments">
+    <div class="kicker">実験</div>
+    <h2>分布が変わった4つのテストで最も高く、分布が同じテストでは1つのデータで及ばなかった</h2>
+    <p>分布の変化は3種類で、Food は時間、KuaiRec は露出、Yelp2018 と Douban は人気の変化を試す。DRGO は LightGCN をもとに作り、11 の方法と比べた。</p>
+    <div class="tblwrap">
+      <table class="tbl cmp">
+        <thead><tr><th>分布が変わったテスト</th><th>Food</th><th>KuaiRec</th><th>Yelp2018</th><th>Douban</th></tr></thead>
+        <tbody>
+          <tr><td>LightGCN</td><td>0.0242</td><td>0.4268</td><td>0.0016</td><td>0.0019</td></tr>
+          <tr><td>SimGCL</td><td>0.0269</td><td>0.4446</td><td>0.0047</td><td>0.0073</td></tr>
+          <tr><td>AdvInfoNCE</td><td>0.0159</td><td>0.4305</td><td>0.0038</td><td>0.0053</td></tr>
+          <tr><td>DDRM（拡散）</td><td>0.0049</td><td>0.0128</td><td>0.0007</td><td>0.0010</td></tr>
+          <tr><td class="A">DR-GNN（DRO）</td><td>0.0279</td><td>0.4556</td><td>0.0041</td><td>0.0017</td></tr>
+          <tr><td class="B">DRGO</td><td class="B">0.0310</td><td class="B">0.6367</td><td class="B">0.0068</td><td class="B">0.0103</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="tblwrap">
+      <table class="tbl cmp">
+        <thead><tr><th>分布が同じテスト</th><th>Food</th><th>KuaiRec</th><th>Yelp2018</th><th>Douban</th></tr></thead>
+        <tbody>
+          <tr><td>LightGCN</td><td>0.0240</td><td>0.0210</td><td>0.0807</td><td>0.0503</td></tr>
+          <tr><td>SimGCL</td><td>0.0303</td><td>0.0531</td><td>0.1057</td><td>0.0612</td></tr>
+          <tr><td>AdvInfoNCE</td><td>0.0300</td><td>0.0162</td><td>0.0976</td><td>0.0647</td></tr>
+          <tr><td>DDRM（拡散）</td><td>0.0299</td><td>0.0455</td><td>0.0800</td><td>0.0518</td></tr>
+          <tr><td class="A">DR-GNN（DRO）</td><td>0.0291</td><td>0.0147</td><td>0.0911</td><td>0.0550</td></tr>
+          <tr><td class="B">DRGO</td><td class="B">0.0323</td><td class="B">0.0683</td><td class="B">0.1106</td><td class="B">0.0634</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">論文の Table 1、2、5 から、一部の方法の NDCG を抜き出した。Food、KuaiRec、Yelp2018 は上位 20 件の値。Douban の表には件数が書かれていない。</p>
+    <ul class="def">
+      <li><strong>分布が同じ Douban</strong>：Recall でも AdvInfoNCE の 0.0622 が DRGO の 0.0598 を上回る。</li>
+      <li><strong>部品ごとの効果</strong>：Yelp2018 の NDCG は拡散モデルを外すと 0.0060、エントロピーの項を外すと 0.0061、利用者やアイテムの属性を外すと 0.0063 で、すべて使うと 0.0068 だった（論文の Table 3）。もとのモデルを SimGCL に替えると 0.0070 に上がった。</li>
+      <li><strong>雑音を増やした場合</strong>：反応の辺の 5〜25% を偽の辺に置き換えて学習し直した。DRGO の落ち込みはほかの方法より小さく、25% でも優位を保ったと著者らは述べる（論文の Figure 3）。</li>
+      <li><strong>設定の影響</strong>：群の数は 5、半径 \(\rho\) は 0.05、基準の分布に使う点は上位 10% のときに最も良かった。群が多すぎると性能は下がった。</li>
+    </ul>
+  </section>
+
+  <section id="position">
+    <div class="kicker">不確実性のもとでの推薦リスト最適化の研究の中での位置づけ</div>
+    <h2>最悪の場合に備えるとき、雑音まで重く見ないための工夫を示した</h2>
+    <ul class="def">
+      <li><strong>扱う不確実性</strong>：利用者の群の分布の変化と、学習データの雑音である。求めるのはモデルのパラメータで、推薦リストの選び方は変えない。利用者の意図 \(z\) や、少なくとも1件が反応する確率 \(1 - \prod_i (1 - p_i)\) は出てこない。</li>
+      <li><strong>DR-GNN との違い</strong>：<a href="../wang-drgcn-2024/">B. Wang ら（2024）</a>の DR-GNN は、グラフの隣の重みを KL の範囲で最悪に合わせる。DRGO は利用者の群の重みを動かし、KL の代わりに Sinkhorn 距離を使う。</li>
+      <li><strong>群の重みに備える研究</strong>：<a href="../wen-2022/">Wen ら（2022）</a>は利用者の群、<a href="../lin-tdro-2024/">Lin ら（2024）</a>はアイテムの群を使う。どちらも損失の大きい群の重みを増やす。損失の大きさが雑音によるものかどうかを区別しない点が、この論文の問題意識に当たる（論文にはない見方）。</li>
+      <li><strong>距離の選び方</strong>：<a href="../esfahani-kuhn-2018/">Mohajerin Esfahani と Kuhn（2018）</a>の Wasserstein 距離の球も、もとの分布にない値を範囲に含められる。Sinkhorn 距離はその距離を滑らかにしたものである。</li>
+      <li><strong>推薦リストの選択への当てはめ（論文にはない見方）</strong>：意図 \(z\) の重みを最悪に動かしてリストを選ぶ場合も、反応確率の推定が大きく外れた意図に重みが集まりうる。重みの偏りを抑える項は、<a href="../kaya-2024/">Kaya と Hashemi（2024）</a>が集合の選択に使った相対エントロピーの項と似ている。この論文は均等な重みに近づけ、Kaya らは基準の重みに近づける。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@inproceedings{zhao2025distributionally,
+  title     = {Distributionally Robust Graph Out-of-Distribution Recommendation via Diffusion Model},
+  author    = {Zhao, Chu and Yang, Enneng and Liang, Yuliang and Zhao, Jianzhe and Guo, Guibing and Wang, Xingwei},
+  booktitle = {Proceedings of the ACM on Web Conference 2025},
+  pages     = {2018--2031},
+  year      = {2025},
+  doi       = {10.1145/3696410.3714848}
+}</pre>
+    </div>
+    <p class="src">ページの記述と数値は、<a href="https://arxiv.org/abs/2501.15555">arXiv 版（v1）</a>の本文、表、付録による。コードの URL は論文の要旨にあるもの。BibTeX のページ番号は Crossref の登録による。論文の図は使わず、模式図と表で説明している。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

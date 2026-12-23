@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Capannini ら（2011）：検索結果の多様化を速くするため、文書ごとの点数の和を最大にする形に変える（論文解説）</title>
+<meta name="description" content="Efficient Diversification of Web Search Results（PVLDB 2011）の非公式の解説。クエリログから検索語のあいまいさと意図の確率を見積もる方法、文書ごとの点数の和を最大にする OptSelect、IA-Select・xQuAD との計算時間と有効性の比較を紹介する。">
+<link rel="canonical" href="https://nnnnishi.github.io/misc/survey/robust-slate/papers/capannini-2011/">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Capannini ら（2011）：検索結果の多様化を速くするため、文書ごとの点数の和を最大にする形に変える（論文解説）">
+<meta property="og:description" content="Efficient Diversification of Web Search Results（PVLDB 2011）の非公式の解説。クエリログから検索語のあいまいさと意図の確率を見積もる方法、文書ごとの点数の和を最大にする OptSelect、IA-Select・xQuAD との計算時間と有効性の比較を紹介する。">
+<meta property="og:url" content="https://nnnnishi.github.io/misc/survey/robust-slate/papers/capannini-2011/">
+<meta property="og:image" content="https://nnnnishi.github.io/assets/og-image.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = greedy methods that rescore every remaining document after each pick (IA-Select, xQuAD);
+            --b (blue)   = OptSelect, which scores each document once and keeps the best ones in small heaps
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+@media (max-width: 760px) { .notice a { white-space: normal; } }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-ja); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.3rem/1.15 var(--font-ja); letter-spacing: 0; }
+.points .k .katex { font-size: 1.1em; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-ja); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.4rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl.txt th, table.tbl.txt td { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { max-width: var(--prose); overflow-x: auto; }
+
+/* ---------- BibTeX & source note ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+p.src { font-size: 0.9rem; color: var(--muted); overflow-wrap: anywhere; }
+p.src code { overflow-wrap: anywhere; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。読んだのは、arXiv で公開されている第1版（arXiv:1105.4255v1）です。掲載誌と同じ 451 から 459 のページ番号と、VLDB Endowment の著作権表示がついています。正確な内容は論文本文を確認してください。<a href="../../">← 不確実性のもとでの推薦リスト最適化 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">PVLDB 2011</div>
+  <h1>Efficient Diversification of Web Search Results</h1>
+  <p class="subtitle">ウェブ検索結果の効率的な多様化</p>
+
+  <ul class="authors">
+    <li><b>Gabriele Capannini</b><span>ISTI–CNR - Pisa, Italy</span></li>
+    <li><b>Franco Maria Nardini</b><span>ISTI–CNR - Pisa, Italy</span></li>
+    <li><b>Raffaele Perego</b><span>ISTI–CNR - Pisa, Italy</span></li>
+    <li><b>Fabrizio Silvestri</b><span>ISTI–CNR - Pisa, Italy</span></li>
+  </ul>
+
+  <p class="lead">検索結果を多様にする <span class="A">IA-Select や xQuAD</span> は、文書を1件選ぶたびに残りの候補の点数を計算し直すので、件数が多いと時間がかかる。論文は、検索語があいまいかどうかと意図の確率をクエリログから見積もり、<span class="B">文書ごとの点数の和を最大にする形に問題を変えた OptSelect</span> を提案した。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://doi.org/10.14778/1988776.1988781">論文（PVLDB）</a>
+    <a class="btn" href="https://arxiv.org/abs/1105.4255">arXiv</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。1件選ぶたびに点数を計算し直す方法、クエリログから意図の確率を見積もること、OptSelect のヒープを使った選び方、3つの方法の計算時間の比較、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">\(O(nk)\) → \(O(n \log_2 k)\)</span><span class="d">候補 \(n\) 件から \(k\) 件を選ぶ計算量。左が IA-Select と xQuAD、右が OptSelect（論文の Table 1）。</span></li>
+    <li><span class="k">2,849.83 → 13.92 ミリ秒</span><span class="d">候補 10 万件から 1,000 件を選ぶ平均時間。左が xQuAD、右が OptSelect（論文の Table 2）。</span></li>
+    <li><span class="k">有効性は xQuAD と同程度</span><span class="d">TREC 2009 の多様性タスクで比べた。OptSelect とほかの方法の差について、論文は統計的に有意と言えるものはないとしている。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>多様化の研究は効果を詳しく調べてきたが、計算の速さはほとんど扱ってこなかった</h2>
+    <p>「apple」は企業も果物も旅行会社も指しうる。検索エンジンは、利用者の意図が分からなければ、複数の解釈に応える結果を1ページに収めたい。そのための方法は多く提案されたが、応答時間や規模の問題を扱うものは少なかった。著者らの知る限り、検索結果の多様化の効率を論じた研究はこの論文が最初だという（WWW 2011 の短い論文を拡張したもの）。</p>
+    <p>比べる相手は次の2つである。どちらも、最も良い文書を1件ずつ選ぶ貪欲法で動く。</p>
+    <ul class="def">
+      <li><strong class="A">IA-Select</strong>：<a href="../agrawal-2009/">Agrawal ら（2009）</a>の方法。検索語の意図（カテゴリ）の確率で重みをつけ、少なくとも1件が利用者を満足させる確率を大きくする。</li>
+      <li><strong class="A">xQuAD</strong>：<a href="../santos-2010/">Santos ら（2010）</a>の枠組み。元の検索語への関連度と、まだ満たされていない側面への応え方を \(\lambda\) で混ぜる。側面は、商用の検索エンジンが出す言い換えから作った。</li>
+    </ul>
+    <p>この論文は側面をクエリログに残った利用者の行動から取り出し、その人気の割合も使う。</p>
+  </section>
+
+  <section id="problem">
+    <div class="kicker">問題設定</div>
+    <h2>利用者が検索語をどう絞り込んだかの記録から、あいまいさと意図の確率を見積もる</h2>
+    <p>同じ利用者が続けて入力した検索語のうち、\(q\) より具体的に要求を述べた \(q'\) を、\(q\) の<strong>絞り込み</strong>（specialization）と呼ぶ。たとえば「leopard」には「leopard mac OS X」「leopard tank」「leopard pictures」がある。複数の利用者が同じ絞り込みをしていれば、元の検索語はあいまいだと考えられる。</p>
+    <p>検索語の推薦アルゴリズムで \(q\) の絞り込みの候補を集め、頻度 \(f(q')\) が \(f(q)/s\) 以上のものを残す（\(s\) は整数のパラメータ）。残った集合 \(S_q\) が2つ以上の絞り込みを含むときだけ、\(q\) の結果を多様化する。絞り込みの確率は頻度の割合で決める。</p>
+    <div class="eq">\[ P(q' \mid q) = \frac{f(q')}{\sum_{q'' \in S_q} f(q'')} \]</div>
+    <p>論文は、この分布が既知で、起こりうる絞り込みをすべて含むと仮定する。クエリログからすべての絞り込みが分かるわけではないことも認めたうえで、長い期間の大きなログなら人気のある解釈は含まれると見込んでいる。</p>
+    <p>文書 \(d\) が絞り込み \(q'\) にどれだけ役立つかは、\(q'\) の検索結果 \(R_{q'}\) との類似度で測る。\(R_{q'}\) の上位の文書に似ているほど大きい。</p>
+    <div class="eq">\[ \tilde U(d \mid R_{q'}) = \frac{1}{H_{|R_{q'}|}} \sum_{d' \in R_{q'}} \frac{\cos(d, d')}{\mathrm{rank}(d', R_{q'})} \]</div>
+    <p>\(H_m\) は \(1 + 1/2 + \dots + 1/m\) で、値を 0 以上 1 以下にそろえるために割る。元の \(q\) に対する検索結果 \(R_q\)（\(n\) 件）から、\(k\) 件の集合 \(S\) を選ぶのが問題である。</p>
+  </section>
+
+  <section id="method">
+    <div class="kicker">手法</div>
+    <h2>文書ごとの点数の和を最大にする形なら、1件選ぶたびの再計算が要らない</h2>
+    <p>IA-Select が大きくしようとする値は、論文の記号では次のようになる。</p>
+    <div class="eq">\[ P(S \mid q) = \sum_{q' \in S_q} P(q' \mid q) \Bigl( 1 - \prod_{d \in S} \bigl( 1 - \tilde U(d \mid R_{q'}) \bigr) \Bigr) \]</div>
+    <p>ある文書を足したときの増分は、すでに選んだ文書によって変わる。そのため IA-Select は<span class="A">1件選ぶたびに残りの候補すべての増分を計算し直す</span>。xQuAD も同じである。論文が新しく立てた問題 MaxUtility Diversify(k) は、次の値を最大にする。</p>
+    <div class="eq">\[ \tilde U(S \mid q) = \sum_{d \in S} \tilde U(d \mid q) \]</div>
+    <div class="eq">\[ \tilde U(d \mid q) = \sum_{q' \in S_q} \bigl[ (1-\lambda) P(d \mid q) + \lambda P(q' \mid q)\, \tilde U(d \mid R_{q'}) \bigr] \]</div>
+    <p>\(P(d \mid q)\) は元の検索語に対する関連度、\(\lambda\) は 0 以上 1 以下の混ぜ方のパラメータである。文書の点数 \(\tilde U(d \mid q)\) はほかにどの文書を選んだかによらないので、<span class="B">1回計算すれば済む</span>。</p>
+    <p>ただし、点数の高い順に選ぶだけでは1つの絞り込みに偏る恐れがある。そこで、どの絞り込みにも確率に比例した件数の文書を割り当てるという制約を加える。件数の下限は \(\lfloor k\, P(q' \mid q) \rfloor\) で、効用 \(\tilde U(d \mid R_{q'})\) が正の文書を数える。（解説者の注）論文の式は候補全体 \(R_q\) の中の件数で書かれているが、ここでは文章の説明に合わせて、選んだ \(S\) の中の件数と読んだ。</p>
+    <p>OptSelect の擬似コード（論文の Algorithm 2）は次のように進む。</p>
+    <ul class="def">
+      <li>絞り込みごとに、大きさ \(\lfloor k\, P(q' \mid q) \rfloor + 1\) のヒープを用意する。別に大きさ \(k\) のヒープ \(M\) も用意する。ヒープには、入れた文書のうち点数の高いものだけが残る。</li>
+      <li>絞り込みと文書の組ごとに、効用が正ならその絞り込みのヒープに、そうでなければ \(M\) に入れる。</li>
+      <li>各絞り込みのヒープから、点数が最大の文書を1件ずつ \(S\) に移す。</li>
+      <li>\(k\) 件になるまで、\(M\) から点数の高い順に \(S\) に移す。</li>
+    </ul>
+    <figure>
+      <svg class="fig" viewBox="0 0 640 360" role="img" aria-label="模式図。候補の文書を、効用が正なら絞り込みごとのヒープへ、そうでなければヒープ M へ入れる。絞り込みのヒープから1件ずつ、残りは M から、結果 S に移す。">
+        <g fill="#EEF0F3"><rect x="16" y="112" width="130" height="110" rx="10"/></g>
+        <g text-anchor="middle" fill="#16202E"><text x="81" y="150" font-size="16" font-weight="650">候補の文書</text><text x="81" y="176" font-size="15">n 件</text><text x="81" y="202" font-size="14" fill="#5B6676">点数は1回計算</text></g>
+        <g stroke="#1D4ED8" stroke-width="2" fill="none"><path d="M150 150 L222 54"/><path d="M150 160 L222 134"/><path d="M150 172 L222 212"/></g>
+        <path d="M150 186 L222 292" stroke="#5B6676" stroke-width="2" stroke-dasharray="6 4" fill="none"/>
+        <g fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.5"><rect x="226" y="24" width="224" height="62" rx="8"/><rect x="226" y="104" width="224" height="62" rx="8"/><rect x="226" y="184" width="224" height="62" rx="8"/></g>
+        <rect x="226" y="264" width="224" height="62" rx="8" fill="#F2F4F7" stroke="#5B6676" stroke-width="1.5"/>
+        <g font-size="15" font-weight="650" fill="#1D4ED8"><text x="240" y="50">leopard mac OS X</text><text x="240" y="130">leopard tank</text><text x="240" y="210">leopard pictures</text></g>
+        <text x="240" y="290" font-size="15" font-weight="650" fill="#16202E">M（効用が 0 の組）</text>
+        <g font-size="14" fill="#16202E"><text x="240" y="74">確率 0.5、大きさ 5 + 1</text><text x="240" y="154">確率 0.3、大きさ 3 + 1</text><text x="240" y="234">確率 0.2、大きさ 2 + 1</text><text x="240" y="314">大きさ k = 10</text></g>
+        <g stroke="#1D4ED8" stroke-width="2" fill="none"><path d="M454 55 L514 140"/><path d="M454 135 L514 158"/><path d="M454 215 L514 178"/></g>
+        <path d="M454 295 L514 204" stroke="#5B6676" stroke-width="2" stroke-dasharray="6 4" fill="none"/>
+        <rect x="518" y="112" width="106" height="110" rx="10" fill="#1D4ED8"/>
+        <g text-anchor="middle" fill="#fff"><text x="571" y="156" font-size="16" font-weight="650">結果 S</text><text x="571" y="184" font-size="15">10 件</text></g>
+        <text x="500" y="66" font-size="14" fill="#1D4ED8" font-weight="600">先に1件ずつ</text>
+        <text x="500" y="290" font-size="14" fill="#5B6676" font-weight="600">残りを点数順に</text>
+        <text x="16" y="350" font-size="14" fill="#5B6676">k = 10。絞り込みの例は論文から、確率は解説者が置いた値</text>
+      </svg>
+      <figcaption>図1　OptSelect の擬似コードの流れの模式図。ヒープの大きさは件数の下限 \(\lfloor k\, P(q' \mid q) \rfloor\) に 1 を足したもの。</figcaption>
+    </figure>
+    <p>ヒープの大きさは \(k\) 以下なので、1件の出し入れにかかる手間は \(\log_2 k\) で済み、全体の計算量は \(n |S_q| \log_2 k\) になる。IA-Select と xQuAD では \(|S_q|\) と \(n\) と \(k\) の積に比例する。論文は \(|S_q|\) を定数とみなし、それぞれ \(O(n \log_2 k)\) と \(O(nk)\) とまとめた。OptSelect が返す集合の最適性についての論文の主張は、ここでは扱わない。</p>
+  </section>
+
+  <section id="efficiency">
+    <div class="kicker">実験 1：計算時間</div>
+    <h2>候補も選ぶ件数も多いほど差は開き、最も大きい設定では 200 倍を超えた</h2>
+    <p>TREC 2009 Web track の多様性タスクの 50 の検索語について、多様化にかかる平均時間を測った。計算機は Intel Core 2 Quad、メモリ 8 GB である。</p>
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead><tr><th>候補</th><th>\(k\)</th><th class="B">OptSelect</th><th class="A">xQuAD</th><th class="A" style="white-space: nowrap">IA-Select</th></tr></thead>
+        <tbody>
+          <tr><td>1,000</td><td>10</td><td>0.34</td><td>0.43</td><td>0.57</td></tr>
+          <tr><td>1,000</td><td>100</td><td>0.66</td><td>3.31</td><td>3.92</td></tr>
+          <tr><td>1,000</td><td>1,000</td><td>0.98</td><td>30.18</td><td>39.82</td></tr>
+          <tr><td>10,000</td><td>10</td><td>1.36</td><td>3.27</td><td>4.23</td></tr>
+          <tr><td>10,000</td><td>100</td><td>2.46</td><td>32.22</td><td>40.82</td></tr>
+          <tr><td>10,000</td><td>1,000</td><td>3.57</td><td>298.63</td><td>409.43</td></tr>
+          <tr><td>100,000</td><td>10</td><td>4.81</td><td>36.27</td><td>48.04</td></tr>
+          <tr><td>100,000</td><td>100</td><td>9.57</td><td>285.69</td><td>408.61</td></tr>
+          <tr><td>100,000</td><td>1,000</td><td>13.92</td><td>2,849.83</td><td>4,071.81</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">候補の件数と選ぶ件数 \(k\) ごとの平均時間（ミリ秒）。論文の Table 2 から、\(k\) が 10、100、1,000 の値を抜き出した（論文には 50 と 500 の値もある）。</p>
+    <p>論文はこの結果を、OptSelect は2桁速いとまとめている。表から比を計算すると（解説者の計算）、候補 10 万件で 1,000 件を選ぶとき、xQuAD の約 205 分の1、IA-Select の約 293 分の1の時間である。10 件だけを選ぶときの差は、候補 10 万件で約 7.5 倍と約 10 倍、1,000 件で約 1.3 倍と約 1.7 倍にとどまる。</p>
+    <p>多様化には、あいまいな検索語、その絞り込みと確率、絞り込みごとに関連度の高い文書があればよく、分類体系をあらかじめ作る必要はない。絞り込みごとに持つ文書は、並べ替える候補よりずっと少ない。文書の全体ではなく短い要約を使っても、精度は大きくは落ちないと論文は述べている。</p>
+  </section>
+
+  <section id="effectiveness">
+    <div class="kicker">実験 2：有効性</div>
+    <h2>OptSelect の有効性は xQuAD と同程度で、最も良い設定の <span style="white-space: nowrap">IA-Select</span> より高かった</h2>
+    <p>同じ 50 の検索語で、5,000 万件の英語のウェブ文書（ClueWeb-B）を検索した結果を並べ替えた。元の並びは DPH という検索モデルによる。絞り込みは AOL と MSN のクエリログから取り出した。候補は 25,000 件、選ぶのは 1,000 件、絞り込みごとの文書は 20 件で、\(\lambda = 0.15\) とした。\(\lambda\) は、xQuAD の論文で α-NDCG@20 が最大になった値である。</p>
+    <p>効用は検索エンジンが出す抜粋どうしで計算し、しきい値 \(c\) を下回れば 0 とした。\(c\) は9通りを試した。下の表は、論文が本文で取り上げた \(c\) の結果である。</p>
+    <div class="tblwrap">
+      <table class="tbl" style="min-width: 38rem">
+        <thead>
+          <tr><th rowspan="2">方法</th><th rowspan="2">\(c\)</th><th colspan="3" style="text-align: center">α-NDCG</th><th colspan="3" style="text-align: center">IA-P</th></tr>
+          <tr><th style="text-align: right">@5</th><th>@10</th><th>@20</th><th>@5</th><th>@10</th><th>@20</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>元の並び（DPH）</td><td>なし</td><td>0.190</td><td>0.212</td><td>0.240</td><td>0.092</td><td>0.093</td><td>0.088</td></tr>
+          <tr><td class="A">IA-Select</td><td>0</td><td>0.206</td><td>0.215</td><td>0.245</td><td>0.097</td><td>0.089</td><td>0.079</td></tr>
+          <tr><td class="A">xQuAD</td><td>0.05</td><td>0.214</td><td>0.242</td><td>0.260</td><td>0.108</td><td>0.103</td><td>0.089</td></tr>
+          <tr><td class="B">OptSelect</td><td>0.05</td><td>0.213</td><td>0.228</td><td>0.256</td><td>0.112</td><td>0.101</td><td>0.091</td></tr>
+          <tr><td class="B">OptSelect</td><td>0.20</td><td>0.214</td><td>0.241</td><td>0.262</td><td>0.110</td><td>0.101</td><td>0.090</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">論文の Table 3 から抜き出した。Table 3 には残りの \(c\) と、上位 100 件と 1,000 件の値もある。</p>
+    <ul class="def">
+      <li><strong>有意差</strong>：OptSelect の結果をほかの2つと比べた段落で、論文は「これらの差」のどれも統計的に有意とは言えないと書いている（Wilcoxon の符号順位検定、有意水準 0.05）。</li>
+      <li><strong>IA-Select の値</strong>：しきい値を使わない \(c = 0\) で最も良くなると論文は述べる。それでも IA-P@10 と IA-P@20 は元の並びより低い。</li>
+      <li><strong>しきい値の影響</strong>：\(c\) を大きくすると有効性は下がり始め、0.75 以上では3つとも元の並びとほとんど変わらない。</li>
+      <li><strong>xQuAD の値</strong>：この論文の xQuAD は、もとの論文の報告より良い値になった。著者らは効用の測り方と絞り込みの求め方の違いで説明できる可能性を挙げ、分析は今後の課題とした。</li>
+    </ul>
+    <p>付録ではクエリログの約 7 割で学習し、残りで評価した。別の検索エンジン（Yahoo! BOSS）の上位 200 件を OptSelect で 20 件に並べ替えると、論文の効用の合計は元の上位 20 件の 5 から 10 倍になった。この効用は論文が定義したもので、利用者の評価ではない。利用者が実際に絞り込みを行った場面のうち、多様化した結果を出せたのは AOL で 61%、MSN で 65% だった。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">不確実性のもとでの推薦リスト最適化の研究の中での位置づけ</div>
+    <h2>速さと引き換えに、選んだものどうしの重なりは点数に入れず、件数の下限で多様さを保つ</h2>
+    <p>論文は推薦を扱っていない。（論文にはない見方）絞り込み \(q'\) を利用者の意図 \(z\)、\(P(q' \mid q)\) を意図の確率 \(P(z)\)、効用 \(\tilde U(d \mid R_{q'})\) を意図 \(z\) のもとでアイテム \(i\) に反応する確率 \(p_{zi}\) と読み替えると、2つの目的関数の違いは次のように表せる。上が IA-Select、下が OptSelect の \(\lambda\) の項（定数倍を除く）である。</p>
+    <div class="eq">\[ \sum_{z} P(z) \Bigl( 1 - \prod_{i \in S} (1 - p_{zi}) \Bigr) \]</div>
+    <div class="eq">\[ \sum_{i \in S} \sum_{z} P(z)\, p_{zi} \]</div>
+    <ul class="def">
+      <li><strong>測るものの違い</strong>：（論文にはない見方）上は少なくとも1件が反応する確率、下は反応する件数の期待値にあたる。下では、同じ意図に応えるアイテムがすでにあっても、次の1件の価値は下がらない。どの意図にも応えるリストにする役目は、件数の下限が担う。</li>
+      <li><strong>割合に比例した件数</strong>：<a href="../agrawal-2009/">Agrawal ら（2009）</a>は、良い文書を1件出したあとは同じ意図の文書を足す価値が下がるとして、割合どおりの配分を退けた。OptSelect は割合に比例した件数を下限として使う。推薦では <a href="../steck-2018/">Steck（2018）</a>が過去の関心の割合をリストに反映させる較正を提案している。</li>
+      <li><strong>近似の保証</strong>：IA-Select の目的関数については、貪欲法で選んだ \(k\) 件の1つの集合が最適値の \(1 - 1/e\) 倍以上になることが知られている。OptSelect は別の目的関数を使う。OptSelect の選んだ集合が IA-Select の目的関数でどれだけ良いかは、論文では示されていない。</li>
+      <li><strong>扱う不確実性</strong>：確率で表すのは、検索語だけでは意図が決まらないことである。意図の確率はログの頻度から見積もり、既知の値として使う。推定誤差や、ログにない意図に備える仕組みはない。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@article{capannini2011efficient,
+  title   = {Efficient Diversification of Web Search Results},
+  author  = {Capannini, Gabriele and Nardini, Franco Maria and Perego, Raffaele and Silvestri, Fabrizio},
+  journal = {Proceedings of the VLDB Endowment},
+  volume  = {4},
+  number  = {7},
+  pages   = {451--459},
+  year    = {2011},
+  doi     = {10.14778/1988776.1988781}
+}</pre>
+    </div>
+    <p class="src">ページの記述と数値は、arXiv の PDF（<code>https://arxiv.org/pdf/1105.4255v1</code>、9 ページ）の本文、表、付録による。絞り込みの数ごとの効用は図で示されているため、本文に書かれた範囲だけを載せた。PDF の著作権表示は配布の範囲を教室での利用と個人の利用に限っている。そのため論文の図は使わず、模式図と本文の値で説明している。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Réda ら（2026）：履歴に似たものを除く DPP と、多様性の強さを利用者ごとに決める手順（論文解説）</title>
+<meta name="description" content="Adaptive Quality-Diversity Trade-offs for Large-Scale Batch Recommendation（arXiv、2026）の非公式の解説。利用者の履歴に似すぎたアイテムを除いてから、関連度と多様性の釣り合う数件を選ぶ B-DivRec と、反応を見ながら多様性の強さを利用者ごとに変える手順、映画の推薦と既存薬の転用のデータによる実験を紹介する。">
+<link rel="canonical" href="https://nnnnishi.github.io/misc/survey/robust-slate/papers/reda-2026/">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Réda ら（2026）：履歴に似たものを除く DPP と、多様性の強さを利用者ごとに決める手順（論文解説）">
+<meta property="og:description" content="Adaptive Quality-Diversity Trade-offs for Large-Scale Batch Recommendation（arXiv、2026）の非公式の解説。利用者の履歴に似すぎたアイテムを除いてから、関連度と多様性の釣り合う数件を選ぶ B-DivRec と、反応を見ながら多様性の強さを利用者ごとに変える手順、映画の推薦と既存薬の転用のデータによる実験を紹介する。">
+<meta property="og:url" content="https://nnnnishi.github.io/misc/survey/robust-slate/papers/reda-2026/">
+<meta property="og:image" content="https://nnnnishi.github.io/assets/og-image.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = existing approaches: relevance-first methods (MMR, xQuAD) and DPPs conditioned on the full history;
+            --b (blue)   = the paper's B-DivRec and the adaptive weight lambda
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+@media (max-width: 760px) { .notice a { white-space: normal; } }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-ja); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.3rem/1.15 var(--font-ja); letter-spacing: 0; }
+.points .k .katex { font-size: 1.1em; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-ja); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.4rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl.txt th, table.tbl.txt td { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { max-width: var(--prose); overflow-x: auto; }
+
+/* ---------- BibTeX & source note ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+p.src { font-size: 0.9rem; color: var(--muted); overflow-wrap: anywhere; }
+p.src code { overflow-wrap: anywhere; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。arXiv で公開されているプレプリント（2602.02024v1、2026年2月2日、付録を含む全27ページ）を読みました。査読を経た版ではなく、今後内容が変わるかもしれません。正確な内容は論文本文を確認してください。<a href="../../">← 不確実性のもとでの推薦リスト最適化 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">arXiv · 2026</div>
+  <h1>Adaptive Quality-Diversity <span style="white-space: nowrap">Trade-offs</span> for Large-Scale Batch Recommendation</h1>
+  <p class="subtitle">大規模なバッチ推薦のための、品質と多様性の適応的な釣り合わせ</p>
+
+  <ul class="authors">
+    <li><b>Clémence Réda</b><span>Ecole Normale Supérieure PSL</span></li>
+    <li><b>Tomas Rigaux</b><span>Kyoto University</span></li>
+    <li><b>Hiba Bederina</b><span>Soda, Inria Paris Saclay</span></li>
+    <li><b>Koh Takeuchi</b><span>Kyoto University</span></li>
+    <li><b>Hisashi Kashima</b><span>Kyoto University</span></li>
+    <li><b>Jill-Jênn Vie</b><span>Soda, Inria Paris Saclay</span></li>
+  </ul>
+
+  <p class="lead">一度に出す数件が互いに違っていても、過去に薦めたものと似ていれば利用者には代わり映えがしない。だが、<span class="A">履歴の全体と違うものを選ぶ従来の計算</span>は、履歴が長いと重い。論文は<span class="B">履歴に似すぎた候補を先に除く B-DivRec</span> と、多様性をどれだけ重く見るかを<span class="B">反応に合わせて利用者ごとに変える手順</span>を提案する。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://arxiv.org/abs/2602.02024">論文（arXiv）</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。関連度だけで選ぶと履歴と似たものが続くこと、履歴全体で条件づける計算が重いこと、履歴に似た候補を除いてから張る面積の大きい組を選ぶ B-DivRec、実データでの有効な多様性の比較、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">履歴も含めて多様にする</span><span class="d">一度に出す数件の中の違いに加えて、それまでに薦めたものとの違いも見る。</span></li>
+    <li><span class="k">900 件を 0.32 秒で選ぶ</span><span class="d">候補が 1,500 件の人工データで、MMR は 4.16 秒だった。5 件を選ぶなら MMR のほうが速い（論文の Table 2）。</span></li>
+    <li><span class="k">重み \(\lambda\) を反応から決める</span><span class="d">関連度と多様性の釣り合いを、1人の利用者に薦めるたびに見直す。この調整に事前の学習データは要らない。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>過去に薦めたものとの違いまで見る方法は少なく、計算も重かった</h2>
+    <p>多様性には2種類ある。一度に出す数件（バッチ）の中の違いと、それまでに薦めたものも含めた全体での違いである。論文は前者を局所的、後者を大域的な多様性と呼ぶ。推薦の研究の多くは前者を扱ってきた。</p>
+    <p>互いに似ていない集合に高い確率を与える DPP（行列式点過程）なら、履歴を条件にした確率も式で書ける。ただし、<span class="A">その計算には履歴の件数の3乗以上の手間がかかる</span>。1件ずつ選ぶ MMR は過去の推薦との類似度を引く形に書き直せるが、比べるのは2件ずつの類似度だけである。</p>
+    <p>多様な推薦をどれだけ受け入れるかも利用者によって違う。著者らによれば、利用者の反応を見ながら多様性の強さをその場で調整する方法は、これまで提案されていなかった。</p>
+  </section>
+
+  <section id="problem">
+    <div class="kicker">問題設定</div>
+    <h2>毎回 B 件を薦め、反応の良さと、履歴を含めた多様さの両方を高める</h2>
+    <p>各回 \(t\) に、利用者 \(h\) へ \(N\) 件の候補から \(B\) 件の集合 \(S\) を選んで見せ、反応を受け取る。それまでに薦めたものの集合が履歴 \(\mathcal H\) である。反応の予測値 \(q_\Theta(\phi_i, h) > 0\) を返すモデルは、初めは正確で既知とする。</p>
+    <p>多様さは体積で測る。アイテムの埋め込みから計算した類似度の行列を \(K_{S,S}\) とすると、集合の体積は \(\mathrm{vol}(S) = \sqrt{\det K_{S,S}}\) で、似たものが含まれるほど小さい。</p>
+    <ul class="def">
+      <li><strong>関連度 rel</strong>：出した \(B\) 件の予測値の平均。</li>
+      <li><strong>大域的な多様性 div<sup>G</sup></strong>：出した \(B\) 件と履歴を合わせた集合の体積。局所的な多様性 div<sup>L</sup> は出した \(B\) 件だけの体積である。</li>
+      <li><strong>有効な多様性 div<sup>+</sup></strong>：薦めたもののうち、予測値がしきい値 \(\tau\) 以上のものだけを集めた体積。好まれるものを、どれだけ幅広く薦めたかを1つの値で表す。</li>
+    </ul>
+  </section>
+
+  <section id="method">
+    <div class="kicker">手法 1：B-DivRec</div>
+    <h2>履歴に似すぎた候補を除き、関連度と多様性を掛け合わせた行列式で選ぶ</h2>
+    <p>著者らは関連度と多様性の重みを \(\lambda \in [0, 1]\) で動かせる DPP の族を定める。集合 \(S\) を選ぶときの基準は、次の行列の行列式である。</p>
+    <div class="eq">\[ L^{\lambda}_f(S; h) = Q_{h,S}^{2\lambda} \; f(k, S, \mathcal H)^{2(1-\lambda)} \; Q_{h,S}^{2\lambda} \]</div>
+    <ul class="def">
+      <li>\(Q_{h,S}\)：反応の予測値を並べた対角行列。関連度を表す。</li>
+      <li>\(f(k, S, \mathcal H)\)：類似度の関数 \(k\) から作る行列。集合の中の多様さと、履歴との違いを表す。</li>
+      <li>\(\lambda\)：1 なら関連度だけ、0 なら多様性だけを見る。</li>
+    </ul>
+    <p>\(f\) の決め方で、関連度と類似度を組み合わせた従来の DPP や、履歴を条件にした DPP も表せる。<span class="B">B-DivRec では、履歴のどれかとのコサイン類似度が \(1 - \alpha\) 以上の候補は、自分自身のベクトルを引かれて 0 になる</span>。似すぎたものは候補から外れ、残りの候補どうしの多様さを行列式で測る。\(\alpha\) が大きいほど多くの候補が外れる。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 640 372" role="img" aria-label="模式図。履歴のアイテムと向きが近い候補1と2が外れ、残りの3、4、5の中で張る面積が最も大きい3と5が選ばれる">
+        <text x="20" y="30" font-size="15" font-weight="600" fill="#16202E">模式図：5件の候補から2件を選ぶ（α = 0.05）</text>
+        <path d="M250 320 L465.9 252.9 A226 226 0 0 0 383.0 137.3 Z" fill="#FCEBDF"/>
+        <polygon points="250,320 280.6,146.7 147.2,69.7 116.6,243" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.4" stroke-dasharray="5 4"/>
+        <line x1="250" y1="320" x2="432.8" y2="187.2" stroke="#C2410C" stroke-width="3.5"/><circle cx="432.8" cy="187.2" r="6" fill="#C2410C"/>
+        <g stroke="#AEB7C4" stroke-width="2.4"><line x1="250" y1="320" x2="446.4" y2="248.5"/><line x1="250" y1="320" x2="371.9" y2="164"/></g>
+        <g fill="#AEB7C4"><circle cx="446.4" cy="248.5" r="5"/><circle cx="371.9" cy="164" r="5"/></g>
+        <line x1="250" y1="320" x2="215.7" y2="158.6" stroke="#5B6676" stroke-width="2.4"/><circle cx="215.7" cy="158.6" r="5" fill="#5B6676"/>
+        <g stroke="#1D4ED8" stroke-width="3.5"><line x1="250" y1="320" x2="280.6" y2="146.7"/><line x1="250" y1="320" x2="116.6" y2="243"/></g>
+        <g fill="#1D4ED8"><circle cx="280.6" cy="146.7" r="6"/><circle cx="116.6" cy="243" r="6"/></g>
+        <circle cx="250" cy="320" r="4" fill="#16202E"/>
+        <g font-size="15"><text x="446" y="184" fill="#C2410C" font-weight="600">履歴にあるもの</text><text x="460" y="256" fill="#5B6676">候補 1（外れる）</text><text x="384" y="152" fill="#5B6676">候補 2（外れる）</text><text x="290" y="140" fill="#1D4ED8" font-weight="600">候補 3</text><text x="196" y="146" fill="#5B6676" text-anchor="end">候補 4</text><text x="104" y="240" fill="#1D4ED8" font-weight="600" text-anchor="end">候補 5</text></g>
+        <text x="20" y="356" font-size="14" fill="#5B6676">矢印の長さは反応の予測値。残った3件の中で、張る面積が最大の 3 と 5 を選ぶ</text>
+      </svg>
+      <figcaption>図1　B-DivRec の選び方の模式図。向きと予測値は解説者が置いた値で、\(\lambda = 0.5\) とした。橙の扇形は履歴とのコサイン類似度が 0.95 以上の範囲である。</figcaption>
+    </figure>
+    <p>行列式からリストを決めるには、確率に従って引く方法と、行列式が大きい集合を貪欲法で探す方法がある。著者らの実験では後者のほうが関連度と多様性の釣り合いが良く、主な比較には後者だけを使った。貪欲法には <a href="../chen-dpp-2018/">Chen ら（2018）</a>の速い実装を使う。論文は選んだ集合についての近似の保証を新しく示してはいない。</p>
+    <p><strong>候補が多いとき。</strong>\(N \times N\) の行列を作ると、そのままでは \(O(N^3)\) の計算になる。著者らは無作為に選んだ一部のアイテムから類似度の行列を近似する（ナイストローム近似）。履歴の中の最も近いアイテムも近似的な最近傍探索で見つけ、計算量を \(N\) について線形に抑える。</p>
+  </section>
+
+  <section id="adaptive">
+    <div class="kicker">手法 2：釣り合いの調整</div>
+    <h2>反応を受け取るたびに、関連度と多様性のどちらに寄せるかを見直す</h2>
+    <p>釣り合いの重み \(\lambda\) を、1人の利用者とのやりとりの中で更新する。1回の推薦の良さは受け取った反応 \(y_1, \dots, y_B\) を使って次の値で測る。</p>
+    <div class="eq">\[ 4(1-\lambda) \log \mathrm{vol}\bigl(f(k, S, \mathcal H)\bigr) + 4\lambda \sum_{i=1}^{B} \log y_i \]</div>
+    <p>この値は \(\lambda\) の1次式なので、「多様性を重く見る」「関連度を重く見る」という2人の助言者の重みを更新する問題とみなせる。<span class="B">反応の項が体積の項を上回れば関連度の側に、下回れば多様性の側に寄せる</span>。更新には AdaHedge という既存のオンライン学習の方法を使う。全体の回数や値の幅を前もって知らなくてよい点が、選んだ理由である。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 640 250" role="img" aria-label="模式図。B 件を選び、反応を受け取り、重みを更新して次の回に戻る流れ">
+        <text x="20" y="30" font-size="15" font-weight="600" fill="#16202E">模式図：1人の利用者とのやりとりの繰り返し</text>
+        <g stroke-width="1.6"><rect x="20" y="60" width="176" height="76" rx="10" fill="#E7EEFC" stroke="#1D4ED8"/><rect x="232" y="60" width="176" height="76" rx="10" fill="#F2F4F7" stroke="#CBD2DC"/><rect x="444" y="60" width="176" height="76" rx="10" fill="#E7EEFC" stroke="#1D4ED8"/></g>
+        <g text-anchor="middle"><g font-size="16" font-weight="600"><text x="108" y="92" fill="#1D4ED8">B 件を選ぶ</text><text x="320" y="92" fill="#16202E">反応を受け取る</text><text x="532" y="92" fill="#1D4ED8">λ を更新する</text></g><g font-size="14" fill="#5B6676"><text x="108" y="118">今の λ で B-DivRec</text><text x="320" y="118">y₁, …, y<tspan dy="4" font-size="11">B</tspan></text><text x="532" y="118">反応と体積を比べる</text></g></g>
+        <g stroke="#5B6676" stroke-width="1.8" fill="none"><path d="M200 98 H226 M218 91 L227 98 L218 105"/><path d="M412 98 H438 M430 91 L439 98 L430 105"/><path d="M532 142 V190 H108 V144 M101 153 L108 143 L115 153"/></g>
+        <text x="320" y="214" font-size="14" fill="#5B6676" text-anchor="middle">薦めたものを履歴に加え、次の回へ</text>
+      </svg>
+      <figcaption>図2　\(\lambda\) を更新する手順の模式図。学ぶのは \(\lambda\) だけで、反応の予測モデルは学び直さない。</figcaption>
+    </figure>
+    <p>この手順は上の族に入る DPP ならどれにも使える。著者らは後悔（あとから見て最良の固定した \(\lambda\) との差）の上界を定理 5.1 に挙げているが、このページでは扱わない。</p>
+  </section>
+
+  <section id="experiments">
+    <div class="kicker">実験</div>
+    <h2>多くのデータで有効な多様性が最も高く、関連度は MMR に譲ることが多い</h2>
+    <p>実際の利用者には出しておらず、オフラインの実験である。反応には過去の評価から学んだモデルの予測値を使う。以下の結果はデータごとに 3〜6 人の利用者についてのもので、特に断りがなければ \(B = 3\)、\(\lambda = 0.5\)、\(\alpha = 0\) である。既存薬の転用のデータでは病気を利用者、薬をアイテムとみなす。</p>
+    <div class="tblwrap">
+      <table class="tbl" style="white-space: nowrap">
+        <thead><tr><th>データ</th><th class="A">rel<br>MMR</th><th class="B">rel<br>B-DivRec</th><th class="A">div⁺<br>MMR</th><th class="B">div⁺<br>B-DivRec</th></tr></thead>
+        <tbody>
+          <tr><td>Cdataset（薬）</td><td>0.91</td><td>0.79</td><td>0.36</td><td class="B">0.52</td></tr>
+          <tr><td>DNdataset（薬）</td><td>0.33</td><td>0.31</td><td>0.19</td><td class="B">0.25</td></tr>
+          <tr><td>Fdataset（薬）</td><td>0.95</td><td>0.81</td><td>0.35</td><td class="B">0.64</td></tr>
+          <tr><td>Gottlieb（薬）</td><td>0.94</td><td>0.82</td><td>0.64</td><td class="B">0.78</td></tr>
+          <tr><td>LRSSL（薬）</td><td>0.97</td><td>0.83</td><td>0.82</td><td class="B">0.86</td></tr>
+          <tr><td>PREDICT（薬）</td><td>0.66</td><td>0.76</td><td>0.70</td><td class="B">1.02</td></tr>
+          <tr><td>MovieLens（映画）</td><td>3.78</td><td>3.49</td><td class="A">0.77</td><td>0.60</td></tr>
+          <tr><td>Epinions</td><td>0.04</td><td>0.02</td><td>0.0</td><td>0.0</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">論文の Table 4 から、MMR と B-DivRec の平均を抜き出した。rel の尺度はデータによって違う。論文は xQuAD と Deep DPP とも比べている。</p>
+    <ul class="def">
+      <li><strong>MovieLens の例外</strong>：利用者の履歴に、ほとんど同じ埋め込みの映画が含まれている。そのため履歴を合わせた体積が 0 に近くなり、体積を使う B-DivRec は不利になる。MMR は2件ずつの類似度の最大値しか使わないので影響が小さい、と著者らは説明する。</li>
+      <li><strong>\(\alpha\) の影響</strong>：750 件の人工データで \(\alpha\) を 0 から 0.98 に上げると、大域的な多様性は 0.95 から 0.97 に上がり、関連度は 0.61 から 0.57 に下がった。\(\alpha = 1\) ではほとんどの候補が外れ、\(B\) 件を十分に多様に選べなくなった。</li>
+    </ul>
+    <p><strong>計算の時間。</strong>候補が 1,500 件の人工データで、1回の推薦にかかる秒数を比べた。</p>
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead><tr><th>選ぶ件数 B</th><th>5</th><th>50</th><th>500</th><th>900</th></tr></thead>
+        <tbody>
+          <tr><td class="A">MMR</td><td>0.03</td><td>0.19</td><td>2.05</td><td>4.16</td></tr>
+          <tr><td class="B">B-DivRec</td><td>0.07</td><td class="B">0.08</td><td class="B">0.21</td><td class="B">0.32</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">論文の Table 2 による。</p>
+    <p>候補が 300 万件の人工データ（SYNTHETIC3M）でも計算できたが、1回の推薦に B-DivRec で 372.8 秒、MMR で 569.72 秒かかった（論文の Table 9）。このデータの関連度は B-DivRec が 0.55、MMR が 0.73 で、大域的な多様性は 0.97 と 0.0 だった。</p>
+    <p><strong>\(\lambda\) の自動調整。</strong>各データで利用者1人だけを対象に、\(\lambda = 0.5\) に固定した場合と比べた。雑音ありの行では予測値の代わりに、実際の評価や臨床試験の結果を表す値を反応として受け取る。</p>
+    <div class="tblwrap">
+      <table class="tbl" style="white-space: nowrap">
+        <thead><tr><th>データと反応</th><th>rel<br>固定</th><th class="B">rel<br>調整</th><th>div⁺<br>固定</th><th class="B">div⁺<br>調整</th></tr></thead>
+        <tbody>
+          <tr><td>MovieLens</td><td>4.38</td><td class="B">4.49</td><td>0.78</td><td>0.77</td></tr>
+          <tr><td>PREDICT</td><td>0.79</td><td>0.79</td><td>0.72</td><td>0.72</td></tr>
+          <tr><td>MovieLens（雑音あり）</td><td>2.57</td><td class="B">5.00</td><td>0.94</td><td>0.94</td></tr>
+          <tr><td>PREDICT（雑音あり）</td><td>0.28</td><td class="B">0.41</td><td>0.83</td><td>0.54</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">論文の Table 5 から抜き出した。人工データでは雑音の有無によらず rel も div⁺ も変わらなかった。調整を加えると、計算時間は平均で 8 倍になったという。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">不確実性のもとでの推薦リスト最適化の研究の中での位置づけ</div>
+    <h2>利用者ごとの多様性の好みを反応から学び、予測値の誤差には備えない</h2>
+    <ul class="def">
+      <li><strong>扱う不確実性</strong>：利用者が多様な推薦をどれだけ好むかが初めはわからないことを扱い、\(\lambda\) を反応から調整する。リストを選ぶときの反応の予測値はそのまま使い、推定誤差に備える仕組みはない。</li>
+      <li><strong>少なくとも1件が反応する確率との違い（論文にはない見方）</strong>：予測値を反応確率 \(p_i\) とみなし、\(\lambda = 0.5\) で履歴のどれとも似ていない2件を選ぶとする。2件のコサイン類似度を \(s\) とすると、行列式は \((p_i p_j)^2 (1 - s^2)\) で、似た組ほど小さい。どちらか1件が反応すればよい \(1 - (1 - p_i)(1 - p_j)\) とは違い、片方の \(p_i\) が小さいだけで値が大きく下がる。</li>
+      <li><strong>意図を使う方法との違い</strong>：著者らは意図を網羅する方法について、検索語の側面やカテゴリの定義が要ると述べ、自分たちの方法は埋め込みだけで足りる点を利点に挙げる。比較した xQuAD は <a href="../santos-2010/">Santos ら（2010）</a>の方法だが、副検索語の代わりに履歴の似たアイテムを使っている。</li>
+      <li><strong>類似度を使うほかの方法</strong>：関連度と多様性を掛け合わせる DPP は、<a href="../kulesza-taskar-2012/">Kulesza と Taskar（2012）</a>が詳しく解説している。<a href="../carbonell-1998/">MMR（Carbonell と Goldstein、1998）</a>は比較相手である。<a href="../chen-dpp-2018/">Chen ら（2018）</a>は長いリストで直近の数件だけとの違いを見る変種も示したが、著者らは、それは利用者とのやりとりが長く続き、古い推薦を忘れてよい場合に合うと述べる。</li>
+      <li><strong>残る課題</strong>：\(\alpha\) が大きいと候補が足りなくなることと、よく似たものが履歴にあると多様性の値がつぶれることを、著者らは限界に挙げる。履歴のうち代表的なものか新しいものだけを残すことが、対策の候補である。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@article{reda2026adaptive,
+  title   = {Adaptive Quality-Diversity Trade-offs for Large-Scale Batch Recommendation},
+  author  = {R{\'e}da, Cl{\'e}mence and Rigaux, Tomas and Bederina, Hiba and Takeuchi, Koh and Kashima, Hisashi and Vie, Jill-J{\^e}nn},
+  journal = {arXiv preprint arXiv:2602.02024},
+  year    = {2026}
+}</pre>
+    </div>
+    <p class="src">ページの記述と数値は、arXiv のプレプリント（<a href="https://arxiv.org/abs/2602.02024v1">arXiv:2602.02024v1</a>）の本文、表、付録による。所属もこの版の表示に従った。論文の Figure 2 は図だけで値が示されているので、数値を載せていない。論文の図は使わず、模式図と表で説明している。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Steck（2018）：過去の関心の割合が推薦リストにも表れるように並べ替える（論文解説）</title>
+<meta name="description" content="Calibrated Recommendations（RecSys 2018）の非公式の解説。精度だけを目標にした推薦では利用者の小さい関心が押し出されやすいことを示し、過去の視聴のジャンルの割合とリストの割合の差を KL ダイバージェンスで測る指標と、貪欲法による後処理の並べ替えを、MovieLens 20M の実験とともに紹介する。">
+<link rel="canonical" href="https://nnnnishi.github.io/misc/survey/robust-slate/papers/steck-2018/">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Steck（2018）：過去の関心の割合が推薦リストにも表れるように並べ替える（論文解説）">
+<meta property="og:description" content="Calibrated Recommendations（RecSys 2018）の非公式の解説。精度だけを目標にした推薦では利用者の小さい関心が押し出されやすいことを示し、過去の視聴のジャンルの割合とリストの割合の差を KL ダイバージェンスで測る指標と、貪欲法による後処理の並べ替えを、MovieLens 20M の実験とともに紹介する。">
+<meta property="og:url" content="https://nnnnishi.github.io/misc/survey/robust-slate/papers/steck-2018/">
+<meta property="og:image" content="https://nnnnishi.github.io/assets/og-image.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = ranking by the accuracy-oriented score alone (before calibration);
+            --b (blue)   = calibrated re-ranking (genre proportions of the list close to the play history)
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+@media (max-width: 760px) { .notice a { white-space: normal; } }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-ja); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.3rem/1.15 var(--font-ja); letter-spacing: 0; }
+.points .k .katex { font-size: 1.1em; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-ja); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { position: relative; max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.4rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl.txt th, table.tbl.txt td { text-align: left; }
+table.tbl.txt th:first-child, table.tbl.txt td:first-child { white-space: nowrap; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { position: relative; max-width: var(--prose); overflow-x: auto; }
+
+/* ---------- BibTeX & source note ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+p.src { font-size: 0.9rem; color: var(--muted); overflow-wrap: anywhere; }
+.lead { text-wrap: pretty; }
+p.src code { overflow-wrap: anywhere; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。読んだのは ACM Digital Library の掲載版（RecSys ’18、154〜162 ページ）です。正確な内容は論文本文を確認してください。<a href="../../">← 不確実性のもとでの推薦リスト最適化 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">RecSys 2018</div>
+  <h1>Calibrated Recommendations</h1>
+  <p class="subtitle">較正された推薦</p>
+
+  <ul class="authors">
+    <li><b>Harald Steck</b><span>Netflix, Los Gatos, California</span></li>
+  </ul>
+
+  <p class="lead">恋愛映画を 70 本、アクション映画を 30 本見た人には、恋愛が約 70%、アクションが約 30% の推薦リストを期待するのが自然である。ところが<span class="A">精度だけを目標にした推薦</span>では、小さい関心がリストから押し出されやすい。論文は、過去の割合がリストにも表れることを<strong>較正</strong>（calibration）と呼び、その度合いを測る指標と、<span class="B">推薦器の出力を並べ替えて割合を近づける貪欲法</span>を示した。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://doi.org/10.1145/3240323.3240372">論文（ACM）</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。スコア順の推薦が恋愛映画だけになる例、その理由となる確率の比、較正の指標が小さくなるように1本ずつ選ぶ過程、MovieLens 20M での recall と較正の指標の変化、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">過去の割合をリストにも</span><span class="d">過去に見た映画のジャンルの割合を目標にし、リストの割合との差を KL ダイバージェンスで測る。</span></li>
+    <li><span class="k">0.185 → 0.092</span><span class="d">較正の強さ λ を 0 から 0.8 にしたときの、50 件のリストの較正の指標（小さいほど良い）。recall@50 は 0.464 から 0.463 に変わった（論文の Table 2）。</span></li>
+    <li><span class="k">後処理だけで使える</span><span class="d">推薦器を学習し直さず、出力されたスコアとジャンルの情報から1本ずつ選んで並べ替える。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>精度だけを目標にすると、利用者の小さい関心は推薦から押し出されやすい</h2>
+    <p>論文が考えるのは、過去の利用のデータを学習用とテスト用に分け、利用者がテスト用のデータで使ったアイテムをどれだけ当てられるかを評価する、よくあるオフラインの設定である。恋愛映画を 70 本、アクション映画を 30 本見た利用者に 10 本を薦める思考実験で、偏りの起こり方を示した。</p>
+    <ul class="def">
+      <li><strong>ジャンルの好みしか分からないとき</strong>：10 本すべてを恋愛にするのが、精度の上では最もよい。2値の分類で、70% の確率で +1 になるデータにいつも +1 と答えれば 70% 当たるのに対し、70% と 30% の確率でランダムに答えると 58% しか当たらないのと同じである。</li>
+      <li><strong>映画ごとの確率も分かるとき</strong>：映画 \(i\) を見る確率は \(p(i \mid u) = p(i \mid g)\, p(g \mid u)\) で決まる。MovieLens 20M のデータでは、恋愛で 10 番目に見られやすい映画の確率は、1番目の映画の \(1/2.1\) ほどだった。好みの比は \(0.7 / 0.3 \approx 2.33\) なので、10 番目の恋愛映画がアクションの1番目を上回り、やはり 10 本すべてが恋愛になる。どちらのジャンルでも、1番目の映画の条件つき確率は同じだと仮定している。</li>
+    </ul>
+    <p>こうした偏りが続くと、利用者の関心の範囲がだんだん狭まる恐れがある。1つのアカウントを複数人で使う場合は、あまり使わない人の関心が押し出されることもある。</p>
+  </section>
+
+  <section id="problem">
+    <div class="kicker">問題設定</div>
+    <h2>過去に見た映画のジャンルの割合と、推薦リストの割合の差を測る</h2>
+    <p>映画 \(i\) のジャンルの分布 \(p(g \mid i)\) は与えられているとする。利用者 \(u\) が過去に見た映画の集合を \(\mathcal{H}\)、推薦リストを \(\mathcal{I}\) とし、2つの割合を計算する。</p>
+    <div class="eq">\[ p(g \mid u) = \frac{\sum_{i \in \mathcal{H}} w_{u,i}\, p(g \mid i)}{\sum_{i \in \mathcal{H}} w_{u,i}} \]</div>
+    <div class="eq">\[ q(g \mid u) = \frac{\sum_{i \in \mathcal{I}} w_{r(i)}\, p(g \mid i)}{\sum_{i \in \mathcal{I}} w_{r(i)}} \]</div>
+    <p>\(w_{u,i}\) は見た時期の新しさなどによる重み、\(w_{r(i)}\) はリストの中の順位 \(r(i)\) による重みである。較正の指標は \(p\) を目標とする KL ダイバージェンスで決める。小さいほど良い。</p>
+    <div class="eq">\[ C_{\mathrm{KL}}(p, q) = \sum_{g} p(g \mid u) \log \frac{p(g \mid u)}{\tilde q(g \mid u)} \]</div>
+    <div class="eq">\[ \tilde q(g \mid u) = (1 - \alpha)\, q(g \mid u) + \alpha\, p(g \mid u) \]</div>
+    <p>\(\tilde q\) は、リストに1本もないジャンルで値が発散するのを防ぐためのもので、実験では \({\alpha = 0.01}\) を使った。KL ダイバージェンスを選んだ理由は3つある。</p>
+    <ul class="def">
+      <li>割合が完全に一致すると 0 になる。</li>
+      <li>割合の小さいジャンルのずれに敏感である。過去の 2% のジャンルを 1% しか薦めないときのずれは、50% のジャンルを 49% 薦めるときより大きく評価される。</li>
+      <li>極端でない分布を好む。過去の割合が 30% のジャンルなら、31% 薦めるほうが 29% より良い。目標が 70% 対 30% の 10 本のリストでは、6 対 4 の指標が 0.0212、8 対 2 が 0.0275 になる（論文の Table 1）。</li>
+    </ul>
+    <figure>
+      <svg class="fig" viewBox="0 0 640 316" role="img" aria-label="模式図。恋愛映画とアクション映画からなる10本のリスト3種。スコアだけの順は恋愛10本、ジャンルが最も多様なリストは5本ずつ、較正されたリストは恋愛7本とアクション3本で、較正の指標はこの順に1.134、0.081、0になる">
+<text x="24" y="28" font-size="14" fill="#5B6676">過去に見た映画：恋愛（恋）70 本、アクション（ア）30 本</text>
+<text x="24" y="64" font-size="15" font-weight="600" fill="#C2410C">スコアの高い順</text><rect x="24" y="76" width="38" height="34" rx="5" fill="#5B6676" stroke="#5B6676" stroke-width="1.8"/><text x="43" y="98" font-size="14" text-anchor="middle" fill="#FFFFFF">恋</text><rect x="68" y="76" width="38" height="34" rx="5" fill="#5B6676" stroke="#5B6676" stroke-width="1.8"/><text x="87" y="98" font-size="14" text-anchor="middle" fill="#FFFFFF">恋</text><rect x="112" y="76" width="38" height="34" rx="5" fill="#5B6676" stroke="#5B6676" stroke-width="1.8"/><text x="131" y="98" font-size="14" text-anchor="middle" fill="#FFFFFF">恋</text><rect x="156" y="76" width="38" height="34" rx="5" fill="#5B6676" stroke="#5B6676" stroke-width="1.8"/><text x="175" y="98" font-size="14" text-anchor="middle" fill="#FFFFFF">恋</text><rect x="200" y="76" width="38" height="34" rx="5" fill="#5B6676" stroke="#5B6676" stroke-width="1.8"/><text x="219" y="98" font-size="14" text-anchor="middle" fill="#FFFFFF">恋</text><rect x="244" y="76" width="38" height="34" rx="5" fill="#5B6676" stroke="#5B6676" stroke-width="1.8"/><text x="263" y="98" font-size="14" text-anchor="middle" fill="#FFFFFF">恋</text><rect x="288" y="76" width="38" height="34" rx="5" fill="#5B6676" stroke="#5B6676" stroke-width="1.8"/><text x="307" y="98" font-size="14" text-anchor="middle" fill="#FFFFFF">恋</text><rect x="332" y="76" width="38" height="34" rx="5" fill="#5B6676" stroke="#5B6676" stroke-width="1.8"/><text x="351" y="98" font-size="14" text-anchor="middle" fill="#FFFFFF">恋</text><rect x="376" y="76" width="38" height="34" rx="5" fill="#5B6676" stroke="#5B6676" stroke-width="1.8"/><text x="395" y="98" font-size="14" text-anchor="middle" fill="#FFFFFF">恋</text><rect x="420" y="76" width="38" height="34" rx="5" fill="#5B6676" stroke="#5B6676" stroke-width="1.8"/><text x="439" y="98" font-size="14" text-anchor="middle" fill="#FFFFFF">恋</text><text x="490" y="99" font-size="16" font-weight="650" fill="#C2410C">C<tspan dy="4" font-size="14">KL</tspan><tspan dy="-4"> = 1.134</tspan></text>
+<text x="24" y="144" font-size="15" font-weight="600" fill="#16202E">ジャンルが最も多様</text><rect x="24" y="156" width="38" height="34" rx="5" fill="#5B6676" stroke="#5B6676" stroke-width="1.8"/><text x="43" y="178" font-size="14" text-anchor="middle" fill="#FFFFFF">恋</text><rect x="68" y="156" width="38" height="34" rx="5" fill="#5B6676" stroke="#5B6676" stroke-width="1.8"/><text x="87" y="178" font-size="14" text-anchor="middle" fill="#FFFFFF">恋</text><rect x="112" y="156" width="38" height="34" rx="5" fill="#5B6676" stroke="#5B6676" stroke-width="1.8"/><text x="131" y="178" font-size="14" text-anchor="middle" fill="#FFFFFF">恋</text><rect x="156" y="156" width="38" height="34" rx="5" fill="#5B6676" stroke="#5B6676" stroke-width="1.8"/><text x="175" y="178" font-size="14" text-anchor="middle" fill="#FFFFFF">恋</text><rect x="200" y="156" width="38" height="34" rx="5" fill="#5B6676" stroke="#5B6676" stroke-width="1.8"/><text x="219" y="178" font-size="14" text-anchor="middle" fill="#FFFFFF">恋</text><rect x="244" y="156" width="38" height="34" rx="5" fill="#FFFFFF" stroke="#5B6676" stroke-width="1.8"/><text x="263" y="178" font-size="14" text-anchor="middle" fill="#5B6676">ア</text><rect x="288" y="156" width="38" height="34" rx="5" fill="#FFFFFF" stroke="#5B6676" stroke-width="1.8"/><text x="307" y="178" font-size="14" text-anchor="middle" fill="#5B6676">ア</text><rect x="332" y="156" width="38" height="34" rx="5" fill="#FFFFFF" stroke="#5B6676" stroke-width="1.8"/><text x="351" y="178" font-size="14" text-anchor="middle" fill="#5B6676">ア</text><rect x="376" y="156" width="38" height="34" rx="5" fill="#FFFFFF" stroke="#5B6676" stroke-width="1.8"/><text x="395" y="178" font-size="14" text-anchor="middle" fill="#5B6676">ア</text><rect x="420" y="156" width="38" height="34" rx="5" fill="#FFFFFF" stroke="#5B6676" stroke-width="1.8"/><text x="439" y="178" font-size="14" text-anchor="middle" fill="#5B6676">ア</text><text x="490" y="179" font-size="16" font-weight="650" fill="#16202E">C<tspan dy="4" font-size="14">KL</tspan><tspan dy="-4"> = 0.081</tspan></text>
+<text x="24" y="224" font-size="15" font-weight="600" fill="#1D4ED8">較正されたリスト</text><rect x="24" y="236" width="38" height="34" rx="5" fill="#5B6676" stroke="#5B6676" stroke-width="1.8"/><text x="43" y="258" font-size="14" text-anchor="middle" fill="#FFFFFF">恋</text><rect x="68" y="236" width="38" height="34" rx="5" fill="#5B6676" stroke="#5B6676" stroke-width="1.8"/><text x="87" y="258" font-size="14" text-anchor="middle" fill="#FFFFFF">恋</text><rect x="112" y="236" width="38" height="34" rx="5" fill="#5B6676" stroke="#5B6676" stroke-width="1.8"/><text x="131" y="258" font-size="14" text-anchor="middle" fill="#FFFFFF">恋</text><rect x="156" y="236" width="38" height="34" rx="5" fill="#5B6676" stroke="#5B6676" stroke-width="1.8"/><text x="175" y="258" font-size="14" text-anchor="middle" fill="#FFFFFF">恋</text><rect x="200" y="236" width="38" height="34" rx="5" fill="#5B6676" stroke="#5B6676" stroke-width="1.8"/><text x="219" y="258" font-size="14" text-anchor="middle" fill="#FFFFFF">恋</text><rect x="244" y="236" width="38" height="34" rx="5" fill="#5B6676" stroke="#5B6676" stroke-width="1.8"/><text x="263" y="258" font-size="14" text-anchor="middle" fill="#FFFFFF">恋</text><rect x="288" y="236" width="38" height="34" rx="5" fill="#5B6676" stroke="#5B6676" stroke-width="1.8"/><text x="307" y="258" font-size="14" text-anchor="middle" fill="#FFFFFF">恋</text><rect x="332" y="236" width="38" height="34" rx="5" fill="#FFFFFF" stroke="#5B6676" stroke-width="1.8"/><text x="351" y="258" font-size="14" text-anchor="middle" fill="#5B6676">ア</text><rect x="376" y="236" width="38" height="34" rx="5" fill="#FFFFFF" stroke="#5B6676" stroke-width="1.8"/><text x="395" y="258" font-size="14" text-anchor="middle" fill="#5B6676">ア</text><rect x="420" y="236" width="38" height="34" rx="5" fill="#FFFFFF" stroke="#5B6676" stroke-width="1.8"/><text x="439" y="258" font-size="14" text-anchor="middle" fill="#5B6676">ア</text><text x="490" y="259" font-size="16" font-weight="650" fill="#1D4ED8">C<tspan dy="4" font-size="14">KL</tspan><tspan dy="-4"> = 0</tspan></text>
+<text x="24" y="300" font-size="14" fill="#5B6676">指標の値は、上の式（α = 0.01、順位の重みなし）で解説者が計算した</text></svg>
+      <figcaption>図1　模式図。スコア順、多様性だけを見たリスト、較正されたリストの違い。前の2つは、論文が本文で挙げた例による。</figcaption>
+    </figure>
+    <p>論文は多様性と較正を区別する。リストの中の重複を減らすという意味の多様性なら、2つのジャンルしかないとき、最も多様なリストは5本ずつになる。精度と多様性の釣り合いをうまく選べば 7 対 3 に近づくこともあるが、適切な釣り合いは利用者ごとに違うかもしれず、実際に合わせるのは難しい可能性がある。</p>
+  </section>
+
+  <section id="method">
+    <div class="kicker">手法</div>
+    <h2>推薦スコアと較正を足し合わせた目的関数で、1本ずつ選んで並べ替える</h2>
+    <p>推薦器の多くはアイテムを1件ずつ、または2件の組で学習するので、リスト全体の性質である較正を学習に組み込みにくい。そこで、推薦器が出したスコア \(s(i)\) を使い、後処理で \(N\) 本の集合を選び直す。</p>
+    <div class="eq">\[ \max_{|\mathcal{I}| = N} \; (1 - \lambda) \sum_{i \in \mathcal{I}} s(i) - \lambda\, C_{\mathrm{KL}}\bigl(p, q(\mathcal{I})\bigr) \]</div>
+    <p>\(\lambda \in [0, 1]\) が大きいほど較正を重く見る。著者は、較正はリストの重要な性質なので \(\lambda\) を大きめにとるべきだと考えている。この問題は一般に NP 困難なので、空のリストから始め、目的関数の値が最大になる映画を1本ずつ足す貪欲法を使う。順序つきのリストが得られるので、利用者が先頭の数本しか見ない場合にも使える。</p>
+    <p>映画が複数のジャンルに属していてもよい。言語や、映画かテレビ番組かなど、別の分類についても較正したければ、分類ごとに較正の項を足せばよい。</p>
+    <p>較正だけでは、過去に見たことのないジャンルをリストに入れる働きがない。その範囲から出るための拡張として、論文はすべてのジャンルに正の値をもつ分布 \(p_0\) を混ぜた目標を示した。\(p_0\) の候補は一様分布と、全利用者の分布の平均である。</p>
+    <div class="eq">\[ \bar p(g \mid u) = \beta\, p_0(g) + (1 - \beta)\, p(g \mid u) \]</div>
+    <p>\(\beta \in [0, 1]\) は、多様性と較正の釣り合いを決める。</p>
+  </section>
+
+  <section id="theory">
+    <div class="kicker">理論</div>
+    <h2>1 − 1/e の保証は、貪欲法が同じ映画を選ぶ、別の目的関数に対するものである</h2>
+    <p>較正の指標は3つの項に分けられる（論文の付録の式 8）。\(H(p)\) は \(p\) のエントロピーで、\(\tilde q(g \mid i) = (1 - \alpha)\, p(g \mid i) + \alpha\, p(g \mid u)\) である。</p>
+    <div class="eq">\[ \begin{aligned} C_{\mathrm{KL}}(p, q) ={}& -H(p) + \log \sum_{i \in \mathcal{I}} w_{r(i)} \\ &- \sum_{g} p(g \mid u) \log \sum_{i \in \mathcal{I}} w_{r(i)}\, \tilde q(g \mid i) \end{aligned} \]</div>
+    <p>本数を決めれば、最初の2項は定数になる。残る第3項だけを使うと、次の目的関数になる（式 9）。</p>
+    <div class="eq">\[ \begin{aligned} &(1 - \lambda) \sum_{i \in \mathcal{I}} s(i) \\ &\quad + \lambda \sum_{g} p(g \mid u) \log \sum_{i \in \mathcal{I}} w_{r(i)}\, \tilde q(g \mid i) \end{aligned} \]</div>
+    <ul class="def">
+      <li><strong>選ばれる映画は同じ</strong>：貪欲法の各回では本数が同じ集合どうしを比べるので、元の目的関数を使っても式 9 を使っても、選ばれる映画は変わらない。</li>
+      <li><strong>保証の対象</strong>：論文は、式 9 が劣モジュラなので、貪欲法で \(1 - 1/e\) の保証が得られるとしている。対象は件数 \(N\) を守った1つのリストの、式 9 の値である。元の目的関数や \(C_{\mathrm{KL}}\) の値がこの割合以内に収まるという保証ではない。著者も、保証は式 9 についてのものだと断っている。</li>
+      <li><strong>途中のリスト</strong>：先頭の \(n\) 本（\(n < N\)）で切ったリストにも、\(n\) 本のリストの中で同じ保証があるとしている。</li>
+      <li><strong>順位の重みが違う場合</strong>：後の <a href="../kleinberg-2024/">Kleinberg ら（2024）</a>は、順位で重みが変わると目的関数は集合の関数でなくなり、値の符号も一定でなくなるので、この保証は重みが等しい場合に限られると指摘している。</li>
+    </ul>
+  </section>
+
+  <section id="experiments">
+    <div class="kicker">実験</div>
+    <h2>50 件のリストでは、recall をほとんど下げずに較正を大きく改善できた</h2>
+    <p>MovieLens 20M の評価値のうち星4つ以上だけを「見た」とみなし、約 1,000 万件の視聴、約 2.1 万本の映画、約 14 万人の利用者のデータを作った。99% を学習に、1%（約 10 万件）をテストに使う。元の推薦器は、recall@50 が最大になるように調整した 50 次元の行列分解である。較正では順位や時期の重みも、分布 \(p_0\) も使っていない。</p>
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead><tr><th>λ</th><th>recall@10</th><th>recall@50</th><th>\(C_{\mathrm{KL}}\)@10</th><th>\(C_{\mathrm{KL}}\)@50</th></tr></thead>
+        <tbody>
+          <tr><td class="A">0</td><td>0.209</td><td>0.464</td><td>0.677</td><td>0.185</td></tr>
+          <tr><td>0.2</td><td>0.209</td><td>0.464</td><td>0.465</td><td>0.171</td></tr>
+          <tr><td>0.5</td><td>0.199</td><td>0.464</td><td>0.274</td><td>0.141</td></tr>
+          <tr><td>0.8</td><td>0.170</td><td>0.463</td><td>0.128</td><td>0.092</td></tr>
+          <tr><td>0.9</td><td>0.146</td><td>0.460</td><td>0.084</td><td>0.061</td></tr>
+          <tr><td>0.95</td><td>0.121</td><td>0.453</td><td>0.065</td><td>0.037</td></tr>
+          <tr><td>0.99</td><td>0.090</td><td>0.417</td><td>0.054</td><td>0.009</td></tr>
+          <tr><td>0.999</td><td>0.082</td><td>0.339</td><td>0.054</td><td>0.005</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">論文の Table 2（テスト利用者の平均）による。λ = 0 は較正なしの元の推薦である。recall は大きいほど、\(C_{\mathrm{KL}}\) は小さいほど良い。</p>
+    <ul class="def">
+      <li><strong>件数による違い</strong>：50 件では λ = 0.95 あたりまで recall があまり変わらない。10 件では、小さい λ でも較正がかなり良くなる一方、λ を大きくすると recall が大きく下がる。著者はここから、貪欲法で選び進めながら λ を小さい値から大きい値へ変える使い方が有用かもしれないと述べている。</li>
+      <li><strong>押し出されていたジャンル</strong>：較正が最も悪い 10% の利用者を見ると、ドキュメンタリーは視聴の約 3% を占めるのに、元の推薦の上位 50 件にはほとんど現れなかった。IMAX、ミュージカル、西部劇も大幅に少なかった。λ = 0.99 で並べ替えると、過去の割合にかなり近づいた。</li>
+    </ul>
+    <p>論文の実験の目的は、提案した方法が期待どおりに働くと示すことにある。ほかの多様化の手法とは比べておらず、評価は過去のデータだけによる。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">不確実性のもとでの推薦リスト最適化の研究の中での位置づけ</div>
+    <h2>関心の割合に合うリストを目指し、少なくとも1件が反応する確率は目的にしていない</h2>
+    <p>（論文にはない見方）ジャンル \(g\) を利用者の意図 \(z\) と読み替えると、\(p(g \mid u)\) は意図の分布 \(P(z)\) にあたる。論文が近づけるのはリストの中の意図の割合であり、少なくとも1件が反応する確率 \(\sum_z P(z) \bigl(1 - \prod_{i \in S} (1 - p_{zi})\bigr)\) ではない。</p>
+    <ul class="def">
+      <li><strong>割合どおりのリストの良し悪し</strong>：<a href="../agrawal-2009/">Agrawal ら（2009）</a>は検索で、良い文書を1件出したあとは同じ意図の文書を足す価値が下がるとして、意図の割合どおりの配分を退けた。<a href="../peng-2024/">Peng ら（2024）</a>は Steck の例を取り上げ、映画の価値が指数分布に従い、利用者が1本だけ見るなら、価値の期待値を最大にするリストは近似的に割合どおりになると説明した。どちらのリストがよいかは、反応の確率や価値の分布の仮定で変わる。</li>
+      <li><strong>平均した確率で並べることの弱点</strong>：背景の節の例は意図で平均した確率 \(p(i \mid u) = \sum_g p(i \mid g)\, p(g \mid u)\) の高い順に並べると、リストが1つの意図に偏ることを示す例とも読める（論文にはない見方）。論文は LDA（潜在的ディリクレ配分）を例に、ジャンルを明示的に使わず潜在的な話題を使うモデルでも同じことが起こると述べている。</li>
+      <li><strong>扱わない不確実性</strong>：論文は、過去の視聴とリストの本数が限られるため、2つの割合が有限のデータからの推定であることを認め、仮説検定で調べる方法も挙げている。そのうえで、件数の影響は無視して割合を直接比べることを提案した。目標の \(p(g \mid u)\) がずれている場合への備えはない。\(p_0\) を混ぜるのは、過去の関心の外のジャンルも薦めるためである。</li>
+      <li><strong>関連する論文</strong>：割合どおりに並べる考え方は、Dang と Croft（2012）が検索結果の多様化で先に示しており、論文はその指標と自分の指標を比べている。目的関数の形は MMR（<a href="../carbonell-1998/">Carbonell と Goldstein、1998</a>）による。Kleinberg ら（2024）は順位で注意が減る場合の近似保証を与え、<a href="../naghiaei-2022/">Naghiaei ら（2022）</a>は貪欲法を整数計画に置き換えた。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@inproceedings{steck2018calibrated,
+  title     = {Calibrated Recommendations},
+  author    = {Steck, Harald},
+  booktitle = {Proceedings of the 12th ACM Conference on Recommender Systems},
+  pages     = {154--162},
+  year      = {2018},
+  doi       = {10.1145/3240323.3240372}
+}</pre>
+    </div>
+    <p class="src">ページの記述と数値は、<a href="https://doi.org/10.1145/3240323.3240372">ACM Digital Library の掲載版</a>（9 ページ）の本文、Table 1、Table 2、付録による。論文の Figure 1〜3 からは値を読み取らず、本文で説明されている内容だけを書いた。PDF には再利用を認める表示がないため論文の図は使わず、模式図と表の値で説明している。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

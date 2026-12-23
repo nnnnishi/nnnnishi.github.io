@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Urmian ら（2026）：予測スコアが揺れても推薦リストが変わらないことを、貪欲法の各段の差から確かめる（論文解説）</title>
+<meta name="description" content="Decoupled Learning and Selection in Slate Recommendation for Privacy and Stability Under Noisy Scores（RecSys 2026）の非公式の解説。スコアの学習とリストの選択を分けて考え、貪欲法の各段で1位と次点の差が十分大きければスコアが揺れても同じリストになるという条件、固定したスコアを混ぜる効果、差分プライバシーが及ぶ範囲を、4つのデータでの実験とともに紹介する。">
+<link rel="canonical" href="https://nnnnishi.github.io/misc/survey/robust-slate/papers/urmian-2026/">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Urmian ら（2026）：予測スコアが揺れても推薦リストが変わらないことを、貪欲法の各段の差から確かめる（論文解説）">
+<meta property="og:description" content="Decoupled Learning and Selection in Slate Recommendation for Privacy and Stability Under Noisy Scores（RecSys 2026）の非公式の解説。スコアの学習とリストの選択を分けて考え、貪欲法の各段で1位と次点の差が十分大きければスコアが揺れても同じリストになるという条件、固定したスコアを混ぜる効果、差分プライバシーが及ぶ範囲を、4つのデータでの実験とともに紹介する。">
+<meta property="og:url" content="https://nnnnishi.github.io/misc/survey/robust-slate/papers/urmian-2026/">
+<meta property="og:image" content="https://nnnnishi.github.io/assets/og-image.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = score noise and how far it moves the selector objective (M);
+            --b (blue)   = decision margins and the anchor score, i.e. what keeps the slate unchanged (this paper)
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+@media (max-width: 760px) { .notice a { white-space: normal; } }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-ja); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.3rem/1.15 var(--font-ja); letter-spacing: 0; }
+.points .k .katex { font-size: 1.1em; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-ja); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.4rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl.txt th, table.tbl.txt td { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { max-width: var(--prose); overflow-x: auto; }
+
+/* ---------- BibTeX & source note ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+p.src { font-size: 0.9rem; color: var(--muted); overflow-wrap: anywhere; }
+p.src code { overflow-wrap: anywhere; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。読んだのは補足の付録を含む arXiv 版（2609.29453v1、2026年9月24日）で、ACM の掲載版とは照合していません。正確な内容は論文本文を確認してください。<a href="../../">← 不確実性のもとでの推薦リスト最適化 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">RecSys 2026</div>
+  <h1>Decoupled Learning and Selection in Slate Recommendation for Privacy and Stability Under Noisy Scores</h1>
+  <p class="subtitle">スレート推薦における学習と選択の分離：雑音のあるスコアのもとでのプライバシーと安定性</p>
+
+  <ul class="authors">
+    <li><b>Sam Urmian</b><span>University of Bergen</span></li>
+    <li><b>Qinyi Liu</b><span>City University of Macau</span></li>
+    <li><b>Mohammad Khalil</b><span>University of Bergen</span></li>
+  </ul>
+
+  <p class="lead">推薦リストの多くは、学習したモデルが候補に点数をつけ、決まった規則が点数からリストを選ぶという2段階で作られる。論文はこの2段階を分けて考え、<span class="A">点数の揺れ</span>がリストを変えるかどうかを調べた。貪欲法の<span class="B">各段で1位と次点の差が揺れの2倍より大きければ</span>、リストは順番まで変わらない。この条件は記録から計算して確かめられる。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://doi.org/10.1145/3773078.3831836">論文（ACM）</a>
+    <a class="btn" href="https://arxiv.org/abs/2609.29453">arXiv</a>
+    <a class="btn" href="https://github.com/mlgorithm/decoupled-slate-recommendation-recsys-2026">コード（著者）</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。スコアの学習とリストの選択の2段階、点数の揺れで順位が入れ替わる例、差の半分より揺れが小さければリストが変わらない条件、固定したスコアを混ぜたときの上位 K 件の変化の割合、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">\(M<\Gamma/2\) なら同じリスト</span><span class="d">\(\Gamma\) は貪欲法の各段での1位と次点の差の最小値、\(M\) は点数の揺れで目的関数が動く幅の上限（定理 1）。</span></li>
+    <li><span class="k">0.372 → 0.107</span><span class="d">OULAD で点数に雑音（標準偏差 0.05）を加えたとき、上位 K 件の顔ぶれが変わった割合。左は固定したスコアを混ぜない場合、右は重み 0.75 で混ぜた場合。</span></li>
+    <li><span class="k">雑音 0.0005 では 1.2%</span><span class="d">OULAD で条件を満たした試行の割合。実際には 91% でリストの順番まで同じだった。条件は十分条件なので、満たさなくてもリストが変わるとは限らない。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>学習したモデルの保証は、そのあとでリストを選ぶ規則にまで自動では及ばない</h2>
+    <p>推薦では、学習したモデルが点数をつけたあとに、出せないアイテムを除いたり、似たものを減らしたり、件数を決めたりする規則が働く。この規則は多くの場合、同じ入力なら同じリストを返す決定的なものである。</p>
+    <p>モデルには差分プライバシーや公平性などの保証がつくことがある。しかし、その保証が最終的なリストでも成り立つとは限らない。推薦の全体を1つの学習モデルとみなすと、保証が実際の仮定より広く見えてしまうと著者らは指摘する。</p>
+    <p>そこで論文は、「まず点数を学び、次に決定的な規則でリストを選ぶ」という形に限ったとき、プライバシー、記録からの再現、推薦の内容の変わり方、点数の揺れへの安定性について何が言えるかを整理した。新しい推薦の手法を提案する論文ではなく、この形が最適だとも主張していない。</p>
+  </section>
+
+  <section id="problem">
+    <div class="kicker">問題設定</div>
+    <h2>確率的な学習が点数を出し、決定的な規則が点数からリストを選ぶ</h2>
+    <p>各回 \(t\) に、候補の集合 \(C_t\) から \(K_t\) 件のリスト \(S_t\) を選んで見せ、利用者の反応を受け取る。論文は処理を2つに分ける。</p>
+    <ul class="def">
+      <li><strong>学習 \(\mathcal L\)</strong>：過去の記録から、候補 \(i\) の点数 \(\mu_t(i)\) を出す。乱数を使うのはここだけとする。</li>
+      <li><strong>選択 \(\mathcal S\)</strong>：点数、利用者の状態、調整用の係数を受け取り、決定的にリストを選ぶ。使った値と結果を記録に残すので、あとから同じリストを再現できる。</li>
+    </ul>
+    <p>実験で使う選択の規則は貪欲法で、次の値が最大のアイテムを1件ずつ足す（MMR に新しさの加点を加えた形）。\(\tilde\mu_t(i)\) は、点数に目標の難しさへの近さや探索の加点を足した値である。</p>
+    <div class="eq">\[ (1-\lambda_t)\,\tilde\mu_t(i)-\lambda_t\max_{j\in S}\mathrm{sim}(i,j)+\nu\,\mathbb I\{i\notin H_t\} \]</div>
+    <p>\(\lambda_t\) は多様性の重み、\(H_t\) は最近見せたアイテムの集まりである。</p>
+  </section>
+
+  <section id="method">
+    <div class="kicker">安定性の条件</div>
+    <h2>どの段でも1位と次点の差が揺れの幅の2倍より大きければ、リストは順番まで変わらない</h2>
+    <p>基準になる点数 \(\mu^0\) で貪欲法を動かし、各段 \(q\) で、選んだアイテムと残りの中の次点との目的関数の差 \(\Gamma_q\) を記録する。<span class="B">その最小値が \(\Gamma\)</span> である。一方、点数が \(\mu\) に変わったとき、<span class="A">目的関数の値がどの候補でも \(M\) 以下しか動かない</span>とする。</p>
+    <div class="eq">\[ \Gamma>0\ \text{かつ}\ M<\frac{\Gamma}{2}\ \Longrightarrow\ S(\mu)=S(\mu^0) \]</div>
+    <p>右側の等号は選ばれるアイテムだけでなく並び順も同じことを表す（定理 1）。1位が \(M\) 下がり、次点が \(M\) 上がっても、差は \(\Gamma-2M>0\) だけ残るので順位は入れ替わらない。これが1段目から順に成り立つ。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 640 300" role="img" aria-label="模式図。左は1位と次点の差が揺れの幅の2倍より大きく、範囲が重ならない。右は差が小さく、範囲が重なって順位が入れ替わりうる">
+        <text x="20" y="28" font-size="15" fill="#5B6676">模式図：貪欲法の1つの段での目的関数の値と、揺れの範囲 ± M</text>
+        <g stroke="#16202E" stroke-width="1.5"><line x1="50" y1="236" x2="290" y2="236"/><line x1="360" y1="236" x2="600" y2="236"/></g>
+        <g fill="#FCEBDF"><rect x="92" y="66" width="56" height="48" rx="6"/><rect x="192" y="142" width="56" height="48" rx="6"/><rect x="402" y="66" width="56" height="48" rx="6"/><rect x="502" y="96" width="56" height="48" rx="6"/></g>
+        <g stroke="#C2410C" stroke-width="2"><path d="M120 66V114M112 66H128M112 114H128"/><path d="M220 142V190M212 142H228M212 190H228"/><path d="M430 66V114M422 66H438M422 114H438"/><path d="M530 96V144M522 96H538M522 144H538"/></g>
+        <g fill="#16202E"><circle cx="120" cy="90" r="6"/><circle cx="220" cy="166" r="6"/><circle cx="430" cy="90" r="6"/><circle cx="530" cy="120" r="6"/></g>
+        <g stroke="#1D4ED8" stroke-width="1.8" fill="none"><path d="M128 90H176" stroke-dasharray="4 4"/><path d="M170 92V164M164 98L170 90L176 98M164 158L170 166L176 158"/><path d="M212 166H164" stroke-dasharray="4 4"/><path d="M438 90H486" stroke-dasharray="4 4"/><path d="M480 92V118M475 97L480 90L485 97M475 113L480 120L485 113"/><path d="M522 120H474" stroke-dasharray="4 4"/></g>
+        <g font-size="15" font-weight="650" fill="#1D4ED8"><text x="178" y="132">差 Γ</text><text x="488" y="88">差 Γ</text></g>
+        <g font-size="14" fill="#5B6676" text-anchor="middle"><text x="120" y="256">1位</text><text x="220" y="256">次点</text><text x="430" y="256">1位</text><text x="530" y="256">次点</text></g>
+        <g font-size="15" font-weight="650" text-anchor="middle"><text x="170" y="286" fill="#1D4ED8">M &lt; Γ/2：選択は変わらない</text><text x="480" y="286" fill="#C2410C">M ≧ Γ/2：保証できない</text></g>
+      </svg>
+      <figcaption>図1　安定性の条件（解説者による模式図）。右の場合も必ず入れ替わるわけではなく、変わらないと言い切れないだけである。</figcaption>
+    </figure>
+    <p>実験の選択の規則では、候補や利用者の状態、加点が変わらず点数だけが揺れるなら、\(M=(1-\lambda_t)\,\|\mu-\mu^0\|_\infty\) とできる。各候補の点数の誤差が劣ガウス分布（分散の目安を \(\sigma^2\) とする）に従うなら、リストが変わる確率は次の値以下になる（系 4）。</p>
+    <div class="eq">\[ 2\,|C_t|\exp\!\left(-\frac{\Gamma_t^2}{8(1-\lambda_t)^2\sigma^2}\right) \]</div>
+  </section>
+
+  <section id="anchor">
+    <div class="kicker">固定したスコアを混ぜる効果</div>
+    <h2>揺れないスコアを混ぜる重みを上げると、上位 K 件が変わる確率の上界が指数的に下がる</h2>
+    <p>点数の高い順に上から \(K\) 件を取るだけの場合は、もっと簡単な式になる。<span class="B">固定したスコア（アンカー）\(\mu^0\)</span> を重み \(w\) で、<span class="A">揺れのあるスコア \(\mu^0+\xi\)</span> を重み \(1-w\) で混ぜるとする。\(\gamma\) を、\(\mu^0\) での上位 \(K\) 件とそれ以外の候補との点数の差の最小値とする。</p>
+    <p>\(\gamma>0\) で、上位と圏外のどの組でも誤差の差 \(\xi_j-\xi_i\) の上側の裾が \(\exp(-u^2/(2\tau^2))\) 以下なら、上位 \(K\) 件の顔ぶれが変わる確率は次の値以下になる（系 2）。</p>
+    <div class="eq">\[ K(|C|-K)\exp\!\left(-\frac{\gamma^2}{2(1-w)^2\tau^2}\right) \]</div>
+    <p>差 \(\gamma\) が大きいほど、また固定したスコアの重み \(w\) が大きいほど変わりにくい。ただし \(w\) を上げれば、新しい反応から学んだ点数の影響も小さくなる。固定したスコアが正しい点数から最大 \(\beta\) ずれている場合は、\(\gamma\) を \(\gamma-2\beta\)（負なら 0）に置き換える。</p>
+  </section>
+
+  <section id="privacy">
+    <div class="kicker">プライバシーの及ぶ範囲</div>
+    <h2>差分プライバシーが最後のリストまで及ぶのは、選択に使う入力もすべて条件を満たすときだけ</h2>
+    <p>学習が差分プライバシーを満たすなら、その出力を決定的な規則で加工しても保証は保たれる。論文はこの既知の性質を2段階の推薦に当てはめ、条件を明確にした。リストまで保証が及ぶのは、選択の規則に入る点数以外の情報が次のどれかである場合に限られる。</p>
+    <ul class="def">
+      <li>公開の情報か、保護したいデータと無関係な情報</li>
+      <li>すでに差分プライバシーで保護された出力か、それを加工したもの</li>
+      <li>別に差分プライバシーで保護し、その分の予算を合計に加えたもの</li>
+    </ul>
+    <p>利用者の生の状態などを「固定されたもの」として扱うと、その値を条件とした保証しか得られず、その値自体は保護されない。保護したいデータからふつうに学習した固定スコアを混ぜる場合も同じで、安定性は調べられるが、全体の差分プライバシーは主張できない。論文の実験の固定スコアはこれにあたる。</p>
+  </section>
+
+  <section id="experiments">
+    <div class="kicker">実験 1：点数の揺れと上位 K 件</div>
+    <h2>固定したスコアの重みを 0.75 にすると、上位 K 件の変化が3つのデータで 53〜81% 減った</h2>
+    <p>教育データの OULAD、映画の MovieLens-25M、楽器の通販レビューの Amazon Musical Instruments で、点数に正規分布の雑音を加え、上位 \(K\) 件の顔ぶれが1件でも変わった割合を測った。</p>
+    <figure>
+      <div class="tblwrap">
+        <table class="tbl" style="min-width: 32rem">
+          <thead><tr><th>データ</th><th>雑音の標準偏差</th><th><i>w</i> = 0</th><th><i>w</i> = 0.5</th><th><i>w</i> = 0.75</th></tr></thead>
+          <tbody>
+            <tr><td>OULAD</td><td>0.02</td><td class="A">0.167</td><td>0.080</td><td class="B">0.032</td></tr>
+            <tr><td></td><td>0.05</td><td class="A">0.372</td><td>0.211</td><td class="B">0.107</td></tr>
+            <tr><td></td><td>0.10</td><td class="A">0.603</td><td>0.368</td><td class="B">0.216</td></tr>
+            <tr><td>MovieLens-25M</td><td>0.05</td><td class="A">0.410</td><td>0.229</td><td class="B">0.114</td></tr>
+            <tr><td></td><td>0.10</td><td class="A">0.653</td><td>0.412</td><td class="B">0.229</td></tr>
+            <tr><td></td><td>0.20</td><td class="A">0.875</td><td>0.648</td><td class="B">0.410</td></tr>
+            <tr><td>Amazon</td><td>0.05</td><td class="A">0.266</td><td>0.126</td><td class="B">0.066</td></tr>
+            <tr><td></td><td>0.10</td><td class="A">0.494</td><td>0.264</td><td class="B">0.128</td></tr>
+            <tr><td></td><td>0.20</td><td class="A">0.752</td><td>0.493</td><td class="B">0.262</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <figcaption>表1　独立な雑音を加えたときに上位 \(K\) 件の顔ぶれが変わった割合（論文の Table 11 の一部）。\(w\) は固定したスコアの重み。</figcaption>
+    </figure>
+    <p>差 \(\gamma\) をあらかじめ決めた合成の候補（100 件から 10 件）では、変わる確率の対数と \(\gamma^2/((1-w)^2\sigma^2)\) がほぼ直線の関係になった。傾きは \(-0.220\)（95% 信頼区間 \([-0.231,-0.210]\)）で、理論の式の \(-0.25\) より少しゆるい。</p>
+  </section>
+
+  <section id="certificate">
+    <div class="kicker">実験 2：条件の確認</div>
+    <h2>条件を満たした試行ではリストは一度も変わらなかったが、条件を満たすのは揺れがごく小さいときに限られた</h2>
+    <p>OULAD と EdNet の候補 640 組で、多様性なども含む貪欲法の差 \(\Gamma_t\) を記録し、点数に雑音を加えて定理 1 の条件を確かめた。差はすべて正で、条件を満たした試行でリストが変わったことは一度もない。定理から当然の結果なので、著者らは定理の新しい証拠ではなく、実装の点検だと断っている。</p>
+    <figure>
+      <div class="tblwrap">
+        <table class="tbl" style="min-width: 30rem">
+          <thead><tr><th>雑音の標準偏差</th><th>OULAD<br>条件を満たす</th><th>OULAD<br>順番まで同じ</th><th>EdNet<br>条件を満たす</th><th>EdNet<br>順番まで同じ</th></tr></thead>
+          <tbody>
+            <tr><td>0.00005</td><td class="B">99.6%</td><td>100%</td><td class="B">59.3%</td><td>95.2%</td></tr>
+            <tr><td>0.0001</td><td class="B">98.4%</td><td>100%</td><td class="B">39.4%</td><td>89.3%</td></tr>
+            <tr><td>0.0002</td><td class="B">43.1%</td><td>99.8%</td><td class="B">18.6%</td><td>82.8%</td></tr>
+            <tr><td>0.0005</td><td class="B">1.2%</td><td>91.3%</td><td class="B">0.3%</td><td>66.7%</td></tr>
+            <tr><td>0.001</td><td class="B">0%</td><td>65.7%</td><td class="B">0%</td><td>42.8%</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <figcaption>表2　条件 \(M_t<\Gamma_t/2\) を満たした試行と、リストが順番まで同じだった試行の割合（論文の Table 13 と Table 15 の値を % に直した）。</figcaption>
+    </figure>
+    <p>貪欲法の差 \(\Gamma_t\) の中央値は OULAD で \(7.33\times10^{-4}\)、EdNet で \(2.79\times10^{-4}\) と小さい。このため、条件が役立つかどうかは揺れの幅が十分に小さいかどうかで決まる。</p>
+  </section>
+
+  <section id="closedloop">
+    <div class="kicker">実験 3：シミュレーション</div>
+    <h2>点数の順位は安定するが、推薦の成果まで良くなるとは限らない</h2>
+    <p>練習問題を薦める場面のシミュレーションで、学習と推薦を 20 回繰り返した。利用者の反応は模擬的に作ったもので、著者らは傾向の比較にとどまり、実際の効果の大きさを示すものではないと断っている。</p>
+    <ul class="def">
+      <li><strong>順位の安定</strong>：EdNet で点数に雑音を加えると、加える前との順位の一致度（ケンドールの \(\tau\)）は、固定したスコアを混ぜない場合が 0.748〜0.904、重み 0.75 で混ぜた場合が 0.928〜0.993 だった。</li>
+      <li><strong>成果</strong>：正答率などの変化は小さく、向きもまちまちだった。著者らは、点数の雑音の影響が弱まるとは言えるが、成果が一般に良くなるとは言えないとまとめる。</li>
+      <li><strong>難しさの急な変化</strong>：選ぶアイテムの難しさを目標の近くに制限する規則なら、平均の難しさが次の回に変わる幅に上限をつけられる（補題 3）。</li>
+    </ul>
+    <p>差分プライバシーの強さを変えた実験も行っているが、公開した実装からは差分プライバシーの条件をすべては確かめられないため、著者らは検証済みのプライバシーの結果とは呼ばず、負荷の試験と位置づけている。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">不確実性のもとでの推薦リスト最適化の研究の中での位置づけ</div>
+    <h2>推定の誤差に備えてリストを選び直すのではなく、誤差でリストが変わらないかを確かめる</h2>
+    <p>次の1つ目から3つ目までは論文にはない見方である。</p>
+    <ul class="def">
+      <li><strong>ほかの目的関数で貪欲法を使う場合</strong>：定理 1 は1件ずつ選ぶ貪欲法なら目的関数の形を問わない。利用者の意図 \(z\) と反応確率 \(p\) から計算する「少なくとも1件が反応する確率」 \(1-\prod_i(1-p_i)\) の増分を各段で比べる場合にも、差 \(\Gamma\) は同じように記録できる。ただし、\(p\) や意図の確率の誤差で増分がどれだけ動くか（\(M\)）は、その目的関数に合わせて求める必要がある。</li>
+      <li><strong>保証しているもの</strong>：保証は「件数を守った1つのリストが、基準の点数で選んだリストと同じ」ことで、そのリストの良さではない。基準の点数そのものが偏っていれば、偏ったリストが安定して選ばれる。</li>
+      <li><strong>差が小さいとき</strong>：似たアイテムが多い候補では、1位と次点がほぼ同点になりやすく、条件を満たしにくいと考えられる。その場合に入れ替わる2つは、目的関数の値もほぼ同じである。</li>
+      <li><strong>扱う不確実性</strong>：予測した点数の雑音である。利用者の意図の分布や、最悪の場合の反応は扱っていない。</li>
+      <li><strong>関連する論文</strong>：選択の規則は <a href="../carbonell-1998/">Carbonell と Goldstein（1998）</a>の MMR をもとにしている。<a href="../he-kempe-2016/">He と Kempe（2016）</a>は影響最大化で、推定の誤差で最適な答えがどれだけ変わるかと、誤差に備えた選び方の両方を調べた。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@inproceedings{urmian2026decoupled,
+  title     = {Decoupled Learning and Selection in Slate Recommendation for Privacy and Stability Under Noisy Scores},
+  author    = {Urmian, Sam and Liu, Qinyi and Khalil, Mohammad},
+  booktitle = {Proceedings of the 20th ACM Conference on Recommender Systems},
+  pages     = {154--162},
+  year      = {2026},
+  doi       = {10.1145/3773078.3831836}
+}</pre>
+    </div>
+    <p class="src">定理、表、実験の条件は arXiv 版（<a href="https://arxiv.org/abs/2609.29453">2609.29453v1</a>、付録を含む 20 ページ）による。BibTeX のページ番号は Crossref の登録による。所属は arXiv 版の印刷に従った。論文の図は使っていない。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

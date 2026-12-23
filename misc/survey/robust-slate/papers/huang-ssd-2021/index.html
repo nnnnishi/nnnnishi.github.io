@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Huang ら（2021）：長いフィードの多様性を、重ねたスライド窓の体積で測る SSD（論文解説）</title>
+<meta name="description" content="Sliding Spectrum Decomposition for Diversified Recommendation（KDD 2021）の非公式の解説。フィードを時系列とみなし、スライド窓を重ねたテンソルの体積で系列全体の多様性を測る SSD と、窓の幅によらない計算量の貪欲法、反応の少ないアイテムにも使える埋め込み、小紅書でのオンライン A/B テストの結果を紹介する。">
+<link rel="canonical" href="https://nnnnishi.github.io/misc/survey/robust-slate/papers/huang-ssd-2021/">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Huang ら（2021）：長いフィードの多様性を、重ねたスライド窓の体積で測る SSD（論文解説）">
+<meta property="og:description" content="Sliding Spectrum Decomposition for Diversified Recommendation（KDD 2021）の非公式の解説。フィードを時系列とみなし、スライド窓を重ねたテンソルの体積で系列全体の多様性を測る SSD と、窓の幅によらない計算量の貪欲法、反応の少ないアイテムにも使える埋め込み、小紅書でのオンライン A/B テストの結果を紹介する。">
+<meta property="og:url" content="https://nnnnishi.github.io/misc/survey/robust-slate/papers/huang-ssd-2021/">
+<meta property="og:image" content="https://nnnnishi.github.io/assets/og-image.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = earlier window-based methods (DPP etc.) that drop out-of-window items, and CF-only similarity;
+            --b (blue)   = the paper's SSD (sliding spectrum decomposition) and its CB2CF item embedding
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+@media (max-width: 760px) { .notice a { white-space: normal; } }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-ja); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.3rem/1.15 var(--font-ja); letter-spacing: 0; }
+.points .k .katex { font-size: 1.1em; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-ja); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.4rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl.txt th, table.tbl.txt td { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { max-width: var(--prose); overflow-x: auto; }
+
+/* ---------- BibTeX & source note ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+p.src { font-size: 0.9rem; color: var(--muted); overflow-wrap: anywhere; }
+p.src code { overflow-wrap: anywhere; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。arXiv 版（2107.05204v1、2021年7月12日、全9ページ）を読みました。KDD 2021 の掲載版とは照らし合わせていません。正確な内容は論文本文を確認してください。<a href="../../">← 不確実性のもとでの推薦リスト最適化 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">KDD 2021</div>
+  <h1>Sliding Spectrum Decomposition for Diversified Recommendation</h1>
+  <p class="subtitle">多様な推薦のためのスライド窓によるスペクトル分解</p>
+
+  <ul class="authors">
+    <li><b>Yanhua Huang</b><span>Xiaohongshu Inc., Shanghai</span></li>
+    <li><b>Weikun Wang</b><span>Xiaohongshu Inc., Shanghai</span></li>
+    <li><b>Lei Zhang</b><span>Xiaohongshu Inc., Shanghai</span></li>
+    <li><b>Ruiwen Xu</b><span>Xiaohongshu Inc., Shanghai</span></li>
+  </ul>
+
+  <p class="lead">長く続くフィードを多様にするとき、それまでの方法の多くは<span class="A">直近の数件だけを窓で見て、窓から外れたアイテムを計算に入れなかった</span>。論文はフィードを利用者が観測する時系列とみなし、<span class="B">ずらした窓を重ねて系列全体の多様性を測る SSD</span> を提案する。小紅書（Xiaohongshu）のアプリで運用されている。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://doi.org/10.1145/3447548.3467108">論文（ACM）</a>
+    <a class="btn" href="https://arxiv.org/abs/2107.05204">arXiv</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。窓から外れたアイテムが計算に入らないこと、窓を広げると計算が増えること、ずらした窓を重ねて体積を測る SSD、オンライン A/B テストの結果、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">窓を重ねて系列全体を測る</span><span class="d">1件ずつずらした窓を3次元のテンソルにまとめ、その特異値の積を多様性とする。</span></li>
+    <li><span class="k">計算量は \(O(NTd)\)</span><span class="d">N は候補の数、T は並べる件数、d は埋め込みの次元。窓の幅 w は式に出てこない。</span></li>
+    <li><span class="k">滞在時間が 0.25% 増えた</span><span class="d">DPP と比べた7日間の A/B テスト。目的関数を手直しした SSD* では 0.42% だった（論文の Table 3）。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>窓から外れたアイテムも利用者の印象に残る、と著者らは考える</h2>
+    <p>フィードでは、利用者が画面を下に送りながらアイテムを次々に見ていく。多様さの感じ方に最も直接影響するのは今の画面にあるアイテムだが、すでに見終えたアイテムも記憶を通じて長く影響すると著者らは考えている。小紅書のフィードでは、1人の利用者が見るアイテムの列の平均の長さが1年半で約 50% 伸びた。</p>
+    <p>MMR や DPP（行列式点過程）を長いリストに使うときは、計算を軽くするために直近の数件だけを見る窓を使うことが多い。<span class="A">窓の外のアイテムはまったく考慮されない</span>。窓を広げれば改善するかもしれないが、計算時間が増え、応答時間の制約が厳しい本番のシステムには載せにくい。</p>
+    <p>類似度の測り方にも問題がある。ほとんどのアイテムには利用者の反応がないか、ごくわずかしかない。そのため、<span class="A">反応の記録から類似度を求める協調フィルタリング</span>は、そうしたアイテムではうまく働きにくい。</p>
+  </section>
+
+  <section id="problem">
+    <div class="kicker">問題設定</div>
+    <h2>品質の点数と埋め込みを受け取り、多様で質の高い T 件の列を作る</h2>
+    <p>対象は推薦システムの最後の段である。ランキングの段から渡された候補 \(Z = \{1, \dots, N\}\) から、アイテムの列 \(i_1, \dots, i_T\) を選ぶ。</p>
+    <ul class="def">
+      <li>\(r_i\)：アイテム \(i\) の品質。そのアイテムが利用者にもたらす効用の予測値で、ランキングの段が出す。</li>
+      <li>\(\boldsymbol v_i \in \mathbb R^d\)：アイテム \(i\) の埋め込み。2件の内積が類似度を表すように作る。</li>
+      <li>\(w\)：窓の幅。利用者が一度に見る画面や、頭の中に残っている範囲にあたる。</li>
+    </ul>
+  </section>
+
+  <section id="method">
+    <div class="kicker">手法</div>
+    <h2>ずらした窓を1つのテンソルに重ね、その体積を多様性とする</h2>
+    <p>列の上で窓を1件ずつずらし、各位置で見えるアイテムの埋め込みを1行に並べる。行を積み重ねると \(L \times w \times d\) のテンソル \(\mathcal X\) になる。\(L = \max(1, T - w + 1)\) は窓の位置の数である。\(d = 1\) なら、時系列の特異スペクトル解析（SSA）で使う行列と一致する。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 640 336" role="img" aria-label="模式図。7件の列の上で幅4の窓を1件ずつずらし、4つの窓を4行に積み重ねる">
+        <text x="20" y="30" font-size="15" font-weight="600" fill="#16202E">模式図：T = 7 件の列と、幅 w = 4 の窓</text>
+        <g fill="#F2F4F7" stroke="#CBD2DC"><rect x="60" y="50" width="64" height="38" rx="6"/><rect x="132" y="50" width="64" height="38" rx="6"/><rect x="204" y="50" width="64" height="38" rx="6"/><rect x="276" y="50" width="64" height="38" rx="6"/><rect x="348" y="50" width="64" height="38" rx="6"/><rect x="420" y="50" width="64" height="38" rx="6"/><rect x="492" y="50" width="64" height="38" rx="6"/></g>
+        <g font-size="16" fill="#16202E" text-anchor="middle"><text x="92" y="75">1</text><text x="164" y="75">2</text><text x="236" y="75">3</text><text x="308" y="75">4</text><text x="380" y="75">5</text><text x="452" y="75">6</text><text x="524" y="75">7</text></g>
+        <rect x="54" y="44" width="292" height="50" rx="9" fill="none" stroke="#1D4ED8" stroke-width="2.4"/>
+        <g stroke="#1D4ED8" stroke-width="2" fill="none"><path d="M200 104 V124 M193 117 L200 125 L207 117"/></g>
+        <text x="216" y="119" font-size="14" fill="#1D4ED8">1件ずつずらして積み重ねる</text>
+        <g fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.2">
+          <rect x="130" y="136" width="58" height="34" rx="5"/><rect x="194" y="136" width="58" height="34" rx="5"/><rect x="258" y="136" width="58" height="34" rx="5"/><rect x="322" y="136" width="58" height="34" rx="5"/>
+          <rect x="130" y="176" width="58" height="34" rx="5"/><rect x="194" y="176" width="58" height="34" rx="5"/><rect x="258" y="176" width="58" height="34" rx="5"/><rect x="322" y="176" width="58" height="34" rx="5"/>
+          <rect x="130" y="216" width="58" height="34" rx="5"/><rect x="194" y="216" width="58" height="34" rx="5"/><rect x="258" y="216" width="58" height="34" rx="5"/><rect x="322" y="216" width="58" height="34" rx="5"/>
+          <rect x="130" y="256" width="58" height="34" rx="5"/><rect x="194" y="256" width="58" height="34" rx="5"/><rect x="258" y="256" width="58" height="34" rx="5"/><rect x="322" y="256" width="58" height="34" rx="5"/>
+        </g>
+        <g font-size="16" font-weight="600" fill="#1D4ED8" text-anchor="middle">
+          <text x="159" y="159">v₁</text><text x="223" y="159">v₂</text><text x="287" y="159">v₃</text><text x="351" y="159">v₄</text>
+          <text x="159" y="199">v₂</text><text x="223" y="199">v₃</text><text x="287" y="199">v₄</text><text x="351" y="199">v₅</text>
+          <text x="159" y="239">v₃</text><text x="223" y="239">v₄</text><text x="287" y="239">v₅</text><text x="351" y="239">v₆</text>
+          <text x="159" y="279">v₄</text><text x="223" y="279">v₅</text><text x="287" y="279">v₆</text><text x="351" y="279">v₇</text>
+        </g>
+        <g font-size="14" fill="#5B6676"><text x="58" y="159">窓 1</text><text x="58" y="199">窓 2</text><text x="58" y="239">窓 3</text><text x="58" y="279">窓 4</text></g>
+        <g font-size="14" fill="#16202E"><text x="406" y="176">v は d 次元の埋め込み</text><text x="406" y="202">なので、全体は</text><text x="406" y="228" font-weight="600">4 × 4 × d のテンソル</text></g>
+        <text x="20" y="320" font-size="14" fill="#5B6676">どのアイテムも、入っていた窓の行を通じて全体の計算に加わる</text>
+      </svg>
+      <figcaption>図1　窓を積み重ねる手順の模式図。\(T = 7\)、\(w = 4\) なので \(L = 4\) になる。</figcaption>
+    </figure>
+    <p>\(\mathcal X\) を特異値分解すると、互いに直交する向きと、その重みである特異値 \(\sigma_{ijk}\) が得られる。著者らは直交する向きをアイテムの内容が示す方向と、特異値を利用者が感じる多様性での重みと解釈する。そして、<span class="B">正の特異値の積をテンソルの体積とみなして多様性とする</span>。目的関数は品質の和に多様性を足したものである。</p>
+    <div class="eq">\[ \max_{\{i_1, \dots, i_T\} \subset Z} \;\; \sum_{t=1}^{T} r_{i_t} + \gamma \prod_{\sigma_{ijk} > 0} \sigma_{ijk} \]</div>
+    <p>\(\gamma\) は品質と多様性の釣り合いを決める。窓が1つだけなら、多様性はアイテムのベクトルが張る平行多面体の体積になる。似たアイテムどうしはベクトルの向きが近く、体積が小さい。</p>
+  </section>
+
+  <section id="inference">
+    <div class="kicker">貪欲法</div>
+    <h2>直近に選んだ1件についてだけ直交化するので、計算量が窓の幅によらない</h2>
+    <p>多様性の項を最大にする問題は NP 困難なので、1件ずつ選ぶ貪欲法を使う。\(t\) 件目には、次の値が最大の候補 \(j\) を選ぶ。</p>
+    <div class="eq">\[ r_j + \gamma\, \lVert \boldsymbol v_j^{\perp} \rVert \prod_{i \in \{i_1, \dots, i_{t-1}\}} \lVert \boldsymbol v_i^{\perp} \rVert \]</div>
+    <p>\(\boldsymbol v_j^{\perp}\) は、窓の中の選択済みアイテムと重なる成分を \(\boldsymbol v_j\) から引いた残りである。重なりが大きいほど短くなる。\(\boldsymbol v_i^{\perp}\) は選択済みのアイテムについての同じ量で、選んだ時点の値を取っておく。論文はグラム・シュミットの直交化を1件ごとに少しずつ進める。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 640 306" role="img" aria-label="模式図。窓の幅が3のとき、4件目を選ぶ前に、窓から外れた1件目の成分を候補に足し戻し、3件目の成分を引く">
+        <text x="20" y="30" font-size="15" font-weight="600" fill="#16202E">模式図：w = 3 で4件目を選ぶときの、候補 j のベクトルの更新</text>
+        <g stroke-width="1.6"><rect x="40" y="56" width="120" height="46" rx="8" fill="#FCEBDF" stroke="#C2410C"/><rect x="190" y="56" width="120" height="46" rx="8" fill="#F2F4F7" stroke="#CBD2DC"/><rect x="340" y="56" width="120" height="46" rx="8" fill="#E7EEFC" stroke="#1D4ED8"/><rect x="490" y="56" width="120" height="46" rx="8" fill="#fff" stroke="#16202E" stroke-dasharray="5 4"/></g>
+        <g font-size="16" font-weight="600" text-anchor="middle"><text x="100" y="85" fill="#C2410C">1件目</text><text x="250" y="85" fill="#16202E">2件目</text><text x="400" y="85" fill="#1D4ED8">3件目</text><text x="550" y="85" fill="#16202E">候補 j</text></g>
+        <path d="M184 116 V124 H616 V116" fill="none" stroke="#5B6676" stroke-width="1.6"/>
+        <text x="400" y="144" font-size="14" fill="#5B6676" text-anchor="middle">4件目を選ぶときの窓</text>
+        <text x="100" y="124" font-size="14" fill="#C2410C" text-anchor="middle">窓から外れた</text>
+        <g stroke="#D9DEE6" fill="#fff"><rect x="26" y="164" width="148" height="76" rx="8"/><rect x="182" y="164" width="136" height="76" rx="8"/><rect x="326" y="164" width="148" height="76" rx="8"/></g>
+        <g font-size="14" text-anchor="middle"><text x="100" y="196" fill="#C2410C">重なる成分を</text><text x="100" y="220" fill="#C2410C" font-weight="600">足し戻す</text><text x="250" y="196" fill="#16202E">引いてある</text><text x="250" y="220" fill="#16202E" font-weight="600">そのまま</text><text x="400" y="196" fill="#1D4ED8">重なる成分を</text><text x="400" y="220" fill="#1D4ED8" font-weight="600">新しく引く</text></g>
+        <text x="20" y="284" font-size="14" fill="#5B6676">2件目のベクトルは、1件目の成分を引いたあとの形で使い続ける</text>
+      </svg>
+      <figcaption>図2　窓があるときの更新の模式図。1回に計算し直すのは、外れた1件と直近の1件の分だけである。</figcaption>
+    </figure>
+    <p>窓だけを見て直交化をやり直す方法では、外れたアイテムは計算に入らない。SSD は選択済みのアイテムの直交化の結果を取っておき、<span class="B">前の窓の情報を今の窓に引き継ぐ</span>。論文はこの手順の速さを示すが、最適な列に対する近似の保証は示していない。</p>
+    <div class="tblwrap">
+      <table class="tbl txt" style="white-space: nowrap">
+        <thead><tr><th>貪欲法</th><th>時間</th><th>メモリ</th></tr></thead>
+        <tbody>
+          <tr><td class="A">DPP（窓なし）</td><td>\(O(NTd + N^2 d)\)</td><td>\(O(Nd + N^2)\)</td></tr>
+          <tr><td class="B">SSD（窓なし）</td><td>\(O(NTd)\)</td><td>\(O(Nd)\)</td></tr>
+          <tr><td class="A">DPP（窓あり）</td><td>\(O(NTdw + N^2 d)\)</td><td>\(O(Ndw + N^2)\)</td></tr>
+          <tr><td class="B">SSD（窓あり）</td><td>\(O(NTd)\)</td><td>\(O(Nd)\)</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">論文の Table 1 による。\(N > T > w\)、\(d > w\) で、埋め込みが密なベクトルの場合。DPP の \(N^2\) の項は候補どうしの類似度の行列をその場で計算して保存する分である。</p>
+  </section>
+
+  <section id="dpp">
+    <div class="kicker">DPP との関係</div>
+    <h2>窓がなければ多様性の尺度は DPP と一致し、品質との組み合わせ方が違う</h2>
+    <p>選んだ \(t\) 件の埋め込みを並べた行列を \(X_t\) とすると、\(\det(X_t X_t^{\top}) = (\det \Sigma)^2\) が成り立つ。左辺は品質を除いた DPP の行列式、右辺は SSD の多様性の2乗である。つまり、どちらもアイテムのベクトルが張る体積を測っている。違いは次の2点にある。</p>
+    <ul class="def">
+      <li><strong>順序と窓</strong>：DPP は集合に確率を与えるモデルで、順序の考えがない。列になるのは貪欲法で1件ずつ選ぶからで、複数の窓をまとめる方法も DPP にはない。SSD は順序と窓の両方をテンソルに組み込む。</li>
+      <li><strong>品質の役割</strong>：DPP では品質が埋め込みの長さに掛かり、品質が高いほど体積が増える。SSD では品質と多様性を足し合わせる。著者らはこれを、品質で利用者の好みに応え、多様性で好みを少し探る形とみなしている。</li>
+    </ul>
+    <p>著者らは足し算にする理由を、バンディットの考え方で説明する。列の報酬は正規分布に従い、平均が品質の和、標準偏差が多様性にあたるとみなす。すると目的関数は平均に標準偏差の定数倍を足した信頼上限（UCB）の形になる。</p>
+  </section>
+
+  <section id="embedding">
+    <div class="kicker">アイテムの埋め込み</div>
+    <h2>反応の少ないアイテムの類似度は、文章と画像から学んだ埋め込みで測る</h2>
+    <p>著者らが CB2CF と呼ぶ方法では、2件のアイテムの説明文と表紙の画像を同じ構造のネットワークに入れ、似た組かどうかを当てるように学習する。入力に反応の記録を使わないので、<span class="B">反応がほとんどないアイテムにも埋め込みを計算できる</span>。</p>
+    <ul class="def">
+      <li><strong>正例</strong>：協調フィルタリング（ItemCF）で取り出され、そのうえ多くの利用者に表示された組。利用者から見て似ているかどうかを、文章と画像だけから当てられるようにするねらいがある。</li>
+      <li><strong>長さをそろえる</strong>：類似度にはコサインを使い、埋め込みの長さを全アイテムで同じにする。長さが違うと、体積への寄与がアイテムによって偏るためである。</li>
+      <li><strong>次元を1つ足す</strong>：長さを1にしたベクトルの末尾に値 1 の成分を付ける。コサインが −1 の正反対の組で内積が 0 になり、体積の考え方と合う。</li>
+    </ul>
+  </section>
+
+  <section id="experiments">
+    <div class="kicker">実験</div>
+    <h2>オンライン A/B テストで、滞在時間も多様性も DPP を上回った</h2>
+    <p><strong>類似度の比較（オフライン）。</strong>1か月の反応が3件未満のアイテムを 10 万件選び、それぞれに似た上位 10 件を取り出した。次の表は取り出した中で元のアイテムと同じ分類だったものの割合である。分類は類似度の大まかな代わりとして使っている。</p>
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead><tr><th>元のアイテムの分類</th><th class="A">協調フィルタリング</th><th class="B">CB2CF</th></tr></thead>
+        <tbody>
+          <tr><td>スポーツ</td><td>43.9%</td><td class="B">74.5%</td></tr>
+          <tr><td>ファッション</td><td>47.0%</td><td class="B">86.9%</td></tr>
+          <tr><td>旅行</td><td>30.8%</td><td class="B">71.6%</td></tr>
+          <tr><td>食べ物</td><td>48.0%</td><td class="B">87.7%</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">論文の Table 2 から、分類が一致した欄を抜き出した。</p>
+    <p><strong>オンライン A/B テスト。</strong>候補 \(N = 600\) 件から \(T = 80\) 件を並べる。利用者の 10% を無作為に選んで <span class="A">DPP の貪欲法（<a href="../chen-dpp-2018/">Chen ら、2018</a>）</span>を使い、別の 10% ずつに SSD か SSD* を使った。\(w\) と \(\gamma\) は方法ごとに格子探索で決め、最も良い結果どうしを比べている。埋め込みは3つの方法で共通である。</p>
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead><tr><th>DPP からの増加</th><th>滞在時間</th><th>反応の数</th><th>ILAD</th><th>MRT</th></tr></thead>
+        <tbody>
+          <tr><td>SSD</td><td>0.25%</td><td>0.71%</td><td>0.37%</td><td>0.53%</td></tr>
+          <tr><td class="B">SSD*</td><td class="B">0.42%</td><td class="B">0.81%</td><td class="B">0.32%</td><td class="B">0.68%</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">論文の Table 3 による。7日間の平均。ILAD は見たアイテムどうしの「1 − 類似度」の平均、MRT は1人がクリックしたアイテムの分類の数の平均で、どちらも多様性の指標である。信頼区間や検定の結果は書かれていない。</p>
+    <ul class="def">
+      <li><strong>SSD* とは</strong>：目的関数を \(r_j + \gamma \lVert \boldsymbol v_j^{\perp} \rVert\) に置き換えた変種である。関心が偏った利用者では多様性の値が品質より速く下がり、\(\gamma\) の調整が不安定になったため、選択済みの分の積を外した。</li>
+      <li><strong>計算の負担</strong>：SSD は最後の段の応答時間の 99% 点を7ミリ秒縮め、メモリの使用量を 27% 減らした。</li>
+      <li><strong>品質の標準化</strong>：点数の幅は利用者によって違うため、1回の要求の候補全体で品質の点数を標準化して使うと、同じ \(\gamma\) でもうまく働いたという。</li>
+    </ul>
+  </section>
+
+  <section id="position">
+    <div class="kicker">不確実性のもとでの推薦リスト最適化の研究の中での位置づけ</div>
+    <h2>長い列の多様性を類似度で測り、意図や点数の不確実性はモデルに入れない</h2>
+    <ul class="def">
+      <li><strong>扱わない不確実性</strong>：品質 \(r_i\) と埋め込みは与えられた値として使う。利用者の意図 \(z\) は出てこず、点数の推定誤差に備える仕組みもない。</li>
+      <li><strong>少なくとも1件が反応する確率との違い（論文にはない見方）</strong>：品質 \(r_i\) に反応確率 \(p_i\) を入れると、品質の項は反応の期待件数を表す和になり、\(1 - \prod_i (1 - p_i)\) とは違う。1件当たれば足りる短いリストより、続けて何件も見るフィードに向いた形である。似たものを避ける効果は体積の項が表す。</li>
+      <li><strong>分散の向き（論文にはない見方）</strong>：著者らは多様性を報酬の標準偏差に見立て、それが大きい列を高く評価する。平均・分散モデルを推薦に使う <a href="../yanagi-2024/">Yanagi ら（2024）</a>は、逆に評価値の合計の分散が大きいリストを減点する。ただし SSD の標準偏差は埋め込みの体積から決まる値で、反応や推定誤差のばらつきを測ったものではない。</li>
+      <li><strong>類似度を使うほかの方法</strong>：<a href="../carbonell-1998/">MMR（Carbonell と Goldstein、1998）</a>は選択済みのものとの最大の類似度を引く。<a href="../chen-dpp-2018/">Chen ら（2018）</a>は DPP の貪欲法を速くし、直近の数件だけを見る変種も示した。SSD はその窓の外の情報を残す点に違いがある。</li>
+      <li><strong>意図を使う方法との違い</strong>：<a href="../agrawal-2009/">Agrawal ら（2009）</a>は意図の分布と、意図ごとに満足する確率からリストを選ぶ。SSD に要るのは品質の点数と埋め込みだけで、意図の分布は要らない。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@inproceedings{huang2021sliding,
+  title     = {Sliding Spectrum Decomposition for Diversified Recommendation},
+  author    = {Huang, Yanhua and Wang, Weikun and Zhang, Lei and Xu, Ruiwen},
+  booktitle = {Proceedings of the 27th ACM SIGKDD Conference on Knowledge Discovery \&amp; Data Mining},
+  pages     = {3041--3049},
+  publisher = {ACM},
+  year      = {2021},
+  doi       = {10.1145/3447548.3467108}
+}</pre>
+    </div>
+    <p class="src">ページの記述と数値は、arXiv 版（<a href="https://arxiv.org/abs/2107.05204v1">arXiv:2107.05204v1</a>）の本文と表による。所属もこの版の表示に従った。BibTeX のページ番号は Crossref の登録による。論文の図は使わず、模式図と表で説明している。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>
