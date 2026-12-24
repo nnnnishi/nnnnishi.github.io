@@ -1,0 +1,578 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Zhang と Hurley（2008）：好みとの近さを保ち、推薦リスト全体の多様性を上げる（論文解説）</title>
+<meta name="description" content="Avoiding Monotony: Improving the Diversity of Recommendation Lists（RecSys 2008）の非公式の解説。リストの中の組どうしの違いと、利用者の好みとの近さの釣り合いを、0 と 1 の変数の最適化問題として書く。信頼領域問題に緩めて固有値の計算で解き、値の大きい順に選ぶ。MovieLens では、好みの中でも見つけにくい映画の推薦で標準の方法を上回った。">
+<link rel="canonical" href="https://nnnnishi.github.io/misc/survey/robust-slate/papers/zhang-hurley-2008/">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Zhang と Hurley（2008）：好みとの近さを保ち、推薦リスト全体の多様性を上げる（論文解説）">
+<meta property="og:description" content="Avoiding Monotony: Improving the Diversity of Recommendation Lists（RecSys 2008）の非公式の解説。リストの中の組どうしの違いと、利用者の好みとの近さの釣り合いを、0 と 1 の変数の最適化問題として書く。信頼領域問題に緩めて固有値の計算で解き、値の大きい順に選ぶ。MovieLens では、好みの中でも見つけにくい映画の推薦で標準の方法を上回った。">
+<meta property="og:url" content="https://nnnnishi.github.io/misc/survey/robust-slate/papers/zhang-hurley-2008/">
+<meta property="og:image" content="https://nnnnishi.github.io/assets/og-image.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = matching only, i.e. ranking items by similarity to the user profile;
+            --b (blue)   = diversity, i.e. pairwise dissimilarity within the list
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+@media (max-width: 760px) { .notice a { white-space: normal; } }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-ja); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.3rem/1.15 var(--font-ja); letter-spacing: 0; }
+.points .k .katex { font-size: 1.1em; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-ja); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.4rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl.txt th, table.tbl.txt td { text-align: left; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { max-width: var(--prose); overflow-x: auto; }
+
+/* ---------- BibTeX & source note ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+p.src { font-size: 0.9rem; color: var(--muted); overflow-wrap: anywhere; }
+p.src code { overflow-wrap: anywhere; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。読んだのは、ACM Digital Library にある RecSys 2008 の掲載版（123〜130 ページ）です。正確な内容は論文本文を確認してください。<a href="../../">← 不確実性のもとでの推薦リスト最適化 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">RecSys 2008</div>
+  <h1>Avoiding Monotony: Improving the Diversity of Recommendation Lists</h1>
+  <p class="subtitle">単調さを避ける：推薦リストの多様性の改善</p>
+
+  <ul class="authors">
+    <li><b>Mi Zhang</b><span>University College Dublin / Fudan University</span></li>
+    <li><b>Neil Hurley</b><span>University College Dublin</span></li>
+  </ul>
+
+  <p class="lead"><span class="A">好みに近い順に選んだ推薦</span>は、互いに似たものばかりになりやすい。論文は<span class="B">リストの中の違いの大きさ</span>と好みとの近さの釣り合いを、リスト全体を一度に選ぶ最適化問題として書いた。<span style="white-space: nowrap">0 か 1 の条件</span>を緩めて固有値の計算で解き、最後に選ぶ・選ばないに戻す。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://doi.org/10.1145/1454008.1454030">論文（ACM）</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。似た映画が並ぶリスト、近さと多様性の比較、緩めた問題を解いて上位を選ぶ手順、実験の結果、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">リスト全体を一度に選ぶ</span><span class="d">1件ずつ足していく発見的な方法とは違い、件数の決まった集合のすべてを候補とする最適化問題にした。</span></li>
+    <li><span class="k">固有値の計算に直す</span><span class="d">選ぶ・選ばないの条件を緩めると信頼領域問題になり、大きな規模でも速く解ける。</span></li>
+    <li><span class="k">難しい推薦で測る</span><span class="d">利用者のほかの映画と似ていない映画ほど当てにくい。その新しさでテストの難しさを変えて、精度を比べた。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>精度だけで評価すると、利用者が自分で見つけられるものばかりの推薦でも良く見える</h2>
+    <p>協調フィルタリングは、似た利用者は似たものを好むという前提で推薦を作る。<span class="A">利用者の過去の好みに近いもの</span>を上から選ぶので、選ばれたものどうしも似ることが多い。</p>
+    <p>論文は学術論文の推薦を例に挙げる。すでに読んだ著者の論文ばかりを薦めるシステムは、好みに合っていても、ほかの方法で簡単に見つかるものしか出していない。ふつうの精度の指標は、当てた推薦がどれだけ難しかったかを区別しない。</p>
+    <p>リストを多様にする代表的な先行研究は、発見的な手順で選んでいた。<a href="../ziegler-2005/">Ziegler ら（2005）</a>は、多様にすると精度は下がるものの、アイテムベースの推薦では利用者の評価が上がることを示した。この論文は何を最大にするのかをはっきり決めたうえで、リスト全体を選ぶ。</p>
+  </section>
+
+  <section id="problem">
+    <div class="kicker">問題設定</div>
+    <h2>リストの多様性と好みとの近さを、選ぶなら 1、選ばないなら 0 の変数で書く</h2>
+    <p>候補が \(M\) 件あり、\(p\) 件を選ぶ。\(i\) 番目の候補を選ぶとき \(y(i) = 1\)、選ばないとき 0 とする。リストの良さは次の2つで測る。</p>
+    <ul class="def">
+      <li><strong class="B">多様性</strong>：選んだものの組ごとの距離 \(d(i, j)\) の平均。距離を並べた行列を \(\mathrm D\) とすると \(\frac{1}{p(p-1)}\, \mathbf y^{\mathsf T} \mathrm D\, \mathbf y\) になる。</li>
+      <li><strong class="A">好みとの近さ</strong>：選んだものごとの、利用者の好みや検索語との近さの和。近さを並べたベクトルを \(\mathbf m_u\) とすると \(\mathbf m_u^{\mathsf T} \mathbf y\) になる。</li>
+    </ul>
+    <p>論文は3つの問題を挙げる。近さを一定以上に保って多様性を最大にする問題、多様性を一定以上に保って近さを最大にする問題、2つを重みつきで足す問題である。主に扱うのは3つ目で、\(\theta\) を上げるほど近さを重んじる。</p>
+    <div class="eq" style="position: relative">\[ \begin{aligned} \max_{\mathbf y}\ \ & (1-\theta)\, \alpha\, \mathbf y^{\mathsf T} \mathrm D\, \mathbf y + \theta \beta\, \mathbf m_u^{\mathsf T} \mathbf y \\ \text{s.t.}\ \ & \mathbf 1^{\mathsf T} \mathbf y = p,\ \ y(i) \in \{0, 1\} \end{aligned} \]</div>
+    <p>\(\alpha\) と \(\beta\) は、2つの尺度をそろえる定数である。距離と近さの値が計算できればよく、どう測るかは問わない。推薦だけでなく、検索語に合うものを複数選ぶ問題にも使える。</p>
+  </section>
+
+  <section id="method">
+    <div class="kicker">手法</div>
+    <h2>0 か 1 の条件を外して解き、値の大きいものから p 件を選ぶ</h2>
+    <p>変数が 0 か 1 に限られた2次の最適化は難しい。論文は次の手順で近似解を求める。</p>
+    <ul class="def">
+      <li><strong>緩める</strong>：\(y(i)\) を実数の \(x(i)\) に替え、件数の条件を長さの条件に替える。
+        <div class="eq" style="position: relative">\[ \begin{aligned} \max_{\mathbf x}\ \ & (1-\theta)\, \alpha\, \mathbf x^{\mathsf T} \mathrm D\, \mathbf x + \theta \beta\, \mathbf m_u^{\mathsf T} \mathbf x \\ \text{s.t.}\ \ & \|\mathbf x\|^2 = p,\ \ \mathbf x \in \mathbb R^M \end{aligned} \]</div></li>
+      <li><strong>解く</strong>：これは信頼領域問題と呼ばれる形で、パラメータを1つ含む固有値問題に直せる。既存のソフトウェア LSTRS を使う。必要なのは行列とベクトルの積だけなので、大きな規模に向く。</li>
+      <li><strong>戻す</strong>：\(x(i)\) の大きい順に \(p\) 件を 1、残りを 0 とする。</li>
+    </ul>
+    <figure>
+      <svg class="fig" viewBox="0 0 640 392" role="img" aria-label="模式図。6本の映画から3本を選ぶ例。θが1ならSFが3本、0.7ならSFが2本と恋愛が1本、0.3ならSF、恋愛、記録映画が1本ずつ選ばれ、多様性は0.20、0.60、0.83と上がり、近さは0.85、0.78、0.65と下がる。">
+        <text x="16" y="80" font-size="15" font-weight="600" text-anchor="start" fill="#16202E">SF 1</text>
+        <text x="16" y="120" font-size="15" font-weight="600" text-anchor="start" fill="#16202E">SF 2</text>
+        <text x="16" y="160" font-size="15" font-weight="600" text-anchor="start" fill="#16202E">SF 3</text>
+        <text x="16" y="200" font-size="15" font-weight="600" text-anchor="start" fill="#16202E">恋愛 1</text>
+        <text x="16" y="240" font-size="15" font-weight="600" text-anchor="start" fill="#16202E">恋愛 2</text>
+        <text x="16" y="280" font-size="15" font-weight="600" text-anchor="start" fill="#16202E">記録映画</text>
+        <text x="16" y="336" font-size="15" font-weight="600" text-anchor="start" fill="#1D4ED8">多様性</text>
+        <text x="16" y="368" font-size="15" font-weight="600" text-anchor="start" fill="#C2410C">近さ</text>
+        <text x="230" y="34" font-size="16" font-weight="650" text-anchor="middle" fill="#C2410C">θ = 1</text>
+        <line x1="222" x2="222" y1="52" y2="296" stroke="#16202E" stroke-width="1.5"/>
+        <rect x="222.0" y="62" width="39.4" height="26" fill="#1D4ED8"/>
+        <rect x="222.0" y="102" width="37.2" height="26" fill="#1D4ED8"/>
+        <rect x="222.0" y="142" width="35.0" height="26" fill="#1D4ED8"/>
+        <rect x="222.0" y="182" width="26.2" height="26" fill="#CBD2DC"/>
+        <rect x="222.0" y="222" width="24.1" height="26" fill="#CBD2DC"/>
+        <rect x="222.0" y="262" width="19.7" height="26" fill="#CBD2DC"/>
+        <text x="230" y="336" font-size="16" font-weight="650" text-anchor="middle" fill="#1D4ED8">0.20</text>
+        <text x="230" y="368" font-size="16" font-weight="650" text-anchor="middle" fill="#C2410C">0.85</text>
+        <text x="390" y="34" font-size="16" font-weight="650" text-anchor="middle" fill="#1D4ED8">θ = 0.7</text>
+        <line x1="382" x2="382" y1="52" y2="296" stroke="#16202E" stroke-width="1.5"/>
+        <rect x="382.0" y="62" width="55.3" height="26" fill="#1D4ED8"/>
+        <rect x="382.0" y="102" width="29.2" height="26" fill="#1D4ED8"/>
+        <rect x="382.0" y="142" width="3.2" height="26" fill="#CBD2DC"/>
+        <rect x="382.0" y="182" width="29.7" height="26" fill="#1D4ED8"/>
+        <rect x="382.0" y="222" width="12.4" height="26" fill="#CBD2DC"/>
+        <rect x="382.0" y="262" width="29.1" height="26" fill="#CBD2DC"/>
+        <text x="390" y="336" font-size="16" font-weight="650" text-anchor="middle" fill="#1D4ED8">0.60</text>
+        <text x="390" y="368" font-size="16" font-weight="650" text-anchor="middle" fill="#C2410C">0.78</text>
+        <text x="550" y="34" font-size="16" font-weight="650" text-anchor="middle" fill="#1D4ED8">θ = 0.3</text>
+        <line x1="542" x2="542" y1="52" y2="296" stroke="#16202E" stroke-width="1.5"/>
+        <rect x="542.0" y="62" width="58.6" height="26" fill="#1D4ED8"/>
+        <rect x="542.0" y="102" width="5.7" height="26" fill="#CBD2DC"/>
+        <rect x="494.8" y="142" width="47.2" height="26" fill="#CBD2DC"/>
+        <rect x="542.0" y="182" width="8.1" height="26" fill="#1D4ED8"/>
+        <rect x="542.0" y="222" width="1.0" height="26" fill="#CBD2DC"/>
+        <rect x="542.0" y="262" width="6.3" height="26" fill="#1D4ED8"/>
+        <text x="550" y="336" font-size="16" font-weight="650" text-anchor="middle" fill="#1D4ED8">0.83</text>
+        <text x="550" y="368" font-size="16" font-weight="650" text-anchor="middle" fill="#C2410C">0.65</text>
+      </svg>
+      <figcaption>図1　6本の映画から3本を選ぶ模式図。棒は緩めた問題の解 \(x(i)\) で、左に伸びる棒は負の値。青が選ばれた3本である。映画と類似度は解説者が置いた。好みとの近さは上から 0.9、0.85、0.8、0.6、0.55、0.45、映画どうしの類似度は SF どうしが 0.8、恋愛どうしが 0.7、SF と恋愛、恋愛と記録映画が 0.2、SF と記録映画が 0.1 とした。下の値は、組ごとの（1 − 類似度）の平均と、近さの平均。</figcaption>
+    </figure>
+    <p>大きい順に選ぶことには理由がある。\(\theta = 0\) に当たる、固有値だけで解ける緩和では、\(\mathbf y\) と \(\mathbf x\) の内積を大きくすることが、多様性の下界を大きくすることになる。ただし、そのリストが最適な値にどれだけ近いかの保証は示していない。著者らは、固有値だけで解く緩和では丸めた解が悪くなる場合が多いことにも触れ、上の緩和を選んでいる。分枝限定法でさらに良い解を探すこともできるが、計算を減らすために、最初に得た解で止める。</p>
+  </section>
+
+  <section id="evaluation">
+    <div class="kicker">評価の方法</div>
+    <h2>利用者のほかの映画と似ていない映画を選んでテストに使い、推薦の難しさを変える</h2>
+    <p>利用者が選んだものの集合（プロファイル）の中で、ほかのものと違うほど、協調フィルタリングでは推薦しにくい。論文は同じ集合のほかのものとの距離の平均を、そのアイテムの新しさ（novelty）と呼ぶ。</p>
+    <div class="eq" style="position: relative">\[ n_R(i) = \frac{1}{p-1} \sum_{j \in R} d(i, j) \]</div>
+    <p>テストでは利用者のプロファイルの 10% を隠し、それを推薦で当てられるかを見る。隠す映画は新しさの上位 \(100\mu\)% から無作為に選ぶ。\(\mu\) が小さいほど難しい。\(\mu = 1\) なら全体から無作為に選ぶことになり、ふつうの評価と同じになる。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 640 210" role="img" aria-label="模式図。100本の映画を新しい順に並べ、μが1なら全体から、μが0.3なら新しさの上位30本から10本を選んでテストに使う。">
+        <text x="16" y="80" font-size="16" font-weight="650" text-anchor="start" fill="#16202E">μ = 1</text>
+        <rect x="100.0" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="105.2" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="110.4" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="115.6" y="60" width="4.2" height="30" fill="#1D4ED8"/>
+        <rect x="120.8" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="126.0" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="131.2" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="136.4" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="141.6" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="146.8" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="152.0" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="157.2" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="162.4" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="167.6" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="172.8" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="178.0" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="183.2" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="188.4" y="60" width="4.2" height="30" fill="#1D4ED8"/>
+        <rect x="193.6" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="198.8" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="204.0" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="209.2" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="214.4" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="219.6" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="224.8" y="60" width="4.2" height="30" fill="#1D4ED8"/>
+        <rect x="230.0" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="235.2" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="240.4" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="245.6" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="250.8" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="256.0" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="261.2" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="266.4" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="271.6" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="276.8" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="282.0" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="287.2" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="292.4" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="297.6" y="60" width="4.2" height="30" fill="#1D4ED8"/>
+        <rect x="302.8" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="308.0" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="313.2" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="318.4" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="323.6" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="328.8" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="334.0" y="60" width="4.2" height="30" fill="#1D4ED8"/>
+        <rect x="339.2" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="344.4" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="349.6" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="354.8" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="360.0" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="365.2" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="370.4" y="60" width="4.2" height="30" fill="#1D4ED8"/>
+        <rect x="375.6" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="380.8" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="386.0" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="391.2" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="396.4" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="401.6" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="406.8" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="412.0" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="417.2" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="422.4" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="427.6" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="432.8" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="438.0" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="443.2" y="60" width="4.2" height="30" fill="#1D4ED8"/>
+        <rect x="448.4" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="453.6" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="458.8" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="464.0" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="469.2" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="474.4" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="479.6" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="484.8" y="60" width="4.2" height="30" fill="#1D4ED8"/>
+        <rect x="490.0" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="495.2" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="500.4" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="505.6" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="510.8" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="516.0" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="521.2" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="526.4" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="531.6" y="60" width="4.2" height="30" fill="#1D4ED8"/>
+        <rect x="536.8" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="542.0" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="547.2" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="552.4" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="557.6" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="562.8" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="568.0" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="573.2" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="578.4" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="583.6" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="588.8" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="594.0" y="60" width="4.2" height="30" fill="#1D4ED8"/>
+        <rect x="599.2" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="604.4" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="609.6" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="614.8" y="60" width="4.2" height="30" fill="#C9D8FA"/>
+        <text x="16" y="150" font-size="16" font-weight="650" text-anchor="start" fill="#1D4ED8">μ = 0.3</text>
+        <rect x="100.0" y="130" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="105.2" y="130" width="4.2" height="30" fill="#1D4ED8"/>
+        <rect x="110.4" y="130" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="115.6" y="130" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="120.8" y="130" width="4.2" height="30" fill="#1D4ED8"/>
+        <rect x="126.0" y="130" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="131.2" y="130" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="136.4" y="130" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="141.6" y="130" width="4.2" height="30" fill="#1D4ED8"/>
+        <rect x="146.8" y="130" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="152.0" y="130" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="157.2" y="130" width="4.2" height="30" fill="#1D4ED8"/>
+        <rect x="162.4" y="130" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="167.6" y="130" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="172.8" y="130" width="4.2" height="30" fill="#1D4ED8"/>
+        <rect x="178.0" y="130" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="183.2" y="130" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="188.4" y="130" width="4.2" height="30" fill="#1D4ED8"/>
+        <rect x="193.6" y="130" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="198.8" y="130" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="204.0" y="130" width="4.2" height="30" fill="#1D4ED8"/>
+        <rect x="209.2" y="130" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="214.4" y="130" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="219.6" y="130" width="4.2" height="30" fill="#1D4ED8"/>
+        <rect x="224.8" y="130" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="230.0" y="130" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="235.2" y="130" width="4.2" height="30" fill="#1D4ED8"/>
+        <rect x="240.4" y="130" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="245.6" y="130" width="4.2" height="30" fill="#C9D8FA"/>
+        <rect x="250.8" y="130" width="4.2" height="30" fill="#1D4ED8"/>
+        <rect x="256.0" y="130" width="4.2" height="30" fill="#EEF0F3"/>
+        <rect x="261.2" y="130" width="4.2" height="30" fill="#EEF0F3"/>
+        <rect x="266.4" y="130" width="4.2" height="30" fill="#EEF0F3"/>
+        <rect x="271.6" y="130" width="4.2" height="30" fill="#EEF0F3"/>
+        <rect x="276.8" y="130" width="4.2" height="30" fill="#EEF0F3"/>
+        <rect x="282.0" y="130" width="4.2" height="30" fill="#EEF0F3"/>
+        <rect x="287.2" y="130" width="4.2" height="30" fill="#EEF0F3"/>
+        <rect x="292.4" y="130" width="4.2" height="30" fill="#EEF0F3"/>
+        <rect x="297.6" y="130" width="4.2" height="30" fill="#EEF0F3"/>
+        <rect x="302.8" y="130" width="4.2" height="30" fill="#EEF0F3"/>
+        <rect x="308.0" y="130" width="4.2" height="30" fill="#EEF0F3"/>
+        <rect x="313.2" y="130" width="4.2" height="30" fill="#EEF0F3"/>
+        <rect x="318.4" y="130" width="4.2" height="30" fill="#EEF0F3"/>
+        <rect x="323.6" y="130" width="4.2" height="30" fill="#EEF0F3"/>
+        <rect x="328.8" y="130" width="4.2" height="30" fill="#EEF0F3"/>
+        <rect x="334.0" y="130" width="4.2" height="30" fill="#EEF0F3"/>
+        <rect x="339.2" y="130" width="4.2" height="30" fill="#EEF0F3"/>
+        <rect x="344.4" y="130" width="4.2" height="30" fill="#EEF0F3"/>
+        <rect x="349.6" y="130" width="4.2" height="30" fill="#EEF0F3"/>
+        <rect x="354.8" y="130" width="4.2" height="30" fill="#EEF0F3"/>
+        <rect x="360.0" y="130" width="4.2" height="30" fill="#EEF0F3"/>
+        <rect x="365.2" y="130" width="4.2" height="30" fill="#EEF0F3"/>
+        <rect x="370.4" y="130" width="4.2" height="30" fill="#EEF0F3"/>
+        <rect x="375.6" y="130" width="4.2" height="30" fill="#EEF0F3"/>
+        <rect x="380.8" y="130" width="4.2" height="30" fill="#EEF0F3"/>
+        <rect x="386.0" y="130" width="4.2" height="30" fill="#EEF0F3"/>
+        <rect x="391.2" y="130" width="4.2" height="30" fill="#EEF0F3"/>
+        <rect x="396.4" y="130" width="4.2" height="30" fill="#EEF0F3"/>
+        <rect x="401.6" y="130" width="4.2" height="30" fill="#EEF0F3"/>
+        <rect x="406.8" y="130" width="4.2" height="30" fill="#EEF0F3"/>
+        <rect x="412.0" y="130" width="4.2" height="30" fill="#EEF0F3"/>
+        <rect x="417.2" y="130" width="4.2" height="30" fill="#EEF0F3"/>
+        <rect x="422.4" y="130" width="4.2" height="30" fill="#EEF0F3"/>
+        <rect x="427.6" y="130" width="4.2" height="30" fill="#EEF0F3"/>
+        <rect x="432.8" y="130" width="4.2" height="30" fill="#EEF0F3"/>
+        <rect x="438.0" y="130" width="4.2" height="30" fill="#EEF0F3"/>
+        <rect x="443.2" y="130" width="4.2" height="30" fill="#EEF0F3"/>
+        <rect x="448.4" y="130" width="4.2" height="30" fill="#EEF0F3"/>
+        <rect x="453.6" y="130" width="4.2" height="30" fill="#EEF0F3"/>
+        <rect x="458.8" y="130" width="4.2" height="30" fill="#EEF0F3"/>
+        <rect x="464.0" y="130" width="4.2" height="30" fill="#EEF0F3"/>
+        <rect x="469.2" y="130" width="4.2" height="30" fill="#EEF0F3"/>
+        <rect x="474.4" y="130" width="4.2" height="30" fill="#EEF0F3"/>
+        <rect x="479.6" y="130" width="4.2" height="30" fill="#EEF0F3"/>
+        <rect x="484.8" y="130" width="4.2" height="30" fill="#EEF0F3"/>
+        <rect x="490.0" y="130" width="4.2" height="30" fill="#EEF0F3"/>
+        <rect x="495.2" y="130" width="4.2" height="30" fill="#EEF0F3"/>
+        <rect x="500.4" y="130" width="4.2" height="30" fill="#EEF0F3"/>
+        <rect x="505.6" y="130" width="4.2" height="30" fill="#EEF0F3"/>
+        <rect x="510.8" y="130" width="4.2" height="30" fill="#EEF0F3"/>
+        <rect x="516.0" y="130" width="4.2" height="30" fill="#EEF0F3"/>
+        <rect x="521.2" y="130" width="4.2" height="30" fill="#EEF0F3"/>
+        <rect x="526.4" y="130" width="4.2" height="30" fill="#EEF0F3"/>
+        <rect x="531.6" y="130" width="4.2" height="30" fill="#EEF0F3"/>
+        <rect x="536.8" y="130" width="4.2" height="30" fill="#EEF0F3"/>
+        <rect x="542.0" y="130" width="4.2" height="30" fill="#EEF0F3"/>
+        <rect x="547.2" y="130" width="4.2" height="30" fill="#EEF0F3"/>
+        <rect x="552.4" y="130" width="4.2" height="30" fill="#EEF0F3"/>
+        <rect x="557.6" y="130" width="4.2" height="30" fill="#EEF0F3"/>
+        <rect x="562.8" y="130" width="4.2" height="30" fill="#EEF0F3"/>
+        <rect x="568.0" y="130" width="4.2" height="30" fill="#EEF0F3"/>
+        <rect x="573.2" y="130" width="4.2" height="30" fill="#EEF0F3"/>
+        <rect x="578.4" y="130" width="4.2" height="30" fill="#EEF0F3"/>
+        <rect x="583.6" y="130" width="4.2" height="30" fill="#EEF0F3"/>
+        <rect x="588.8" y="130" width="4.2" height="30" fill="#EEF0F3"/>
+        <rect x="594.0" y="130" width="4.2" height="30" fill="#EEF0F3"/>
+        <rect x="599.2" y="130" width="4.2" height="30" fill="#EEF0F3"/>
+        <rect x="604.4" y="130" width="4.2" height="30" fill="#EEF0F3"/>
+        <rect x="609.6" y="130" width="4.2" height="30" fill="#EEF0F3"/>
+        <rect x="614.8" y="130" width="4.2" height="30" fill="#EEF0F3"/>
+        <text x="100" y="42" font-size="14" font-weight="400" text-anchor="start" fill="#5B6676">新しさが高い</text>
+        <text x="620" y="42" font-size="14" font-weight="400" text-anchor="end" fill="#5B6676">新しさが低い</text>
+        <rect x="100" y="182" width="14" height="14" fill="#1D4ED8"/>
+        <text x="120" y="194" font-size="14" font-weight="400" text-anchor="start" fill="#16202E">隠してテストに使う10本</text>
+        <rect x="330" y="182" width="14" height="14" fill="#C9D8FA"/>
+        <text x="350" y="194" font-size="14" font-weight="400" text-anchor="start" fill="#16202E">選ぶ範囲</text>
+      </svg>
+      <figcaption>図2　テストに使う映画の選び方の模式図。100 本を見た利用者について、10 本を隠す場合を表す（本数の例は論文による）。選ばれた位置は解説者が置いた。</figcaption>
+    </figure>
+    <p>データは、6,040 人が 3,900 本の映画につけた 100 万件の評価からなる MovieLens である。評価の値は使わず、評価した映画を好んだ映画とみなす。利用者の半分で映画どうしのコサイン類似度を学び、残りの利用者で試す。</p>
+  </section>
+
+  <section id="experiments">
+    <div class="kicker">実験</div>
+    <h2>見つけにくい映画の推薦では、近さと多様性の両方を使うと標準の方法を上回った</h2>
+    <p>比べる相手は2つあり、好みに近い順に薦める標準的なアイテムベースの方法 SUGGEST と、無作為な選び方である。どれも SUGGEST で作った同じ 500 本の候補から 20 本を選ぶ。提案手法の近さはプロファイルの映画との類似度で測る。</p>
+    <div class="tblwrap" style="position: relative">
+      <table class="tbl txt" style="min-width: 32rem">
+        <thead><tr><th style="white-space: nowrap">方法</th><th>新しさの高い映画でのテスト（\(\mu\) が小さい）</th></tr></thead>
+        <tbody>
+          <tr><td class="A" style="white-space: nowrap">SUGGEST</td><td>\(\mu \le 0.3\) では精度が 0 で、1本も当たらない。\(\mu = 0.5\) までは 0 に近い</td></tr>
+          <tr><td class="B" style="white-space: nowrap">提案手法（\(\theta = 0.7\)）</td><td>SUGGEST より大きく改善した。\(\mu\) を下げたときの精度の落ち方もゆるやかで、\(\mu = 0.3\) でも精度が残る</td></tr>
+          <tr><td style="white-space: nowrap">提案手法（\(\theta = 0\)）</td><td>無作為に近い。新しさがとても高い映画では SUGGEST より良い</td></tr>
+          <tr><td style="white-space: nowrap">無作為</td><td>新しさがとても高い映画では SUGGEST より良い</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">論文の 7.5 節の文章から解説者がまとめた。精度の値は図だけで示されているので載せていない。</p>
+    <ul class="def">
+      <li><strong>\(\theta\) の働き</strong>：500 本の候補そのものを提案手法で選ぶ実験では、\(\theta\) が 0 に近いと無作為に選ぶより多様に、1 に近いと SUGGEST より近いものがそろった。近さを下げる代わりに多様性を上げられる範囲として著者らが注目するのは、候補では \(\theta\) が 0.5 から 0.8、20 本のリストでは 0.5 から 0.9 である。</li>
+      <li><strong>\(\theta\) の選び方</strong>：\(\mu = 0.5\) に固定すると、無作為と SUGGEST の両方をはっきり上回る \(\theta\) の範囲があった。</li>
+      <li><strong>ふつうの評価</strong>：要旨は精度も改善したと書く。ただし、本文の文章が改善を述べているのは新しさの高いテストで、\(\mu = 1\) での SUGGEST との優劣には触れていない。結論では見つけやすい映画でも良い性能を保ったとしている。</li>
+    </ul>
+    <p>著者らは、多様性を入れても、新しさの高い映画を薦められる確率はとても低いと認めている。近さを主な基準にして選ぶ限り、これは変わらないという。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">不確実性のもとでの推薦リスト最適化の研究の中での位置づけ</div>
+    <h2>確率を使わず、組ごとの類似度でリスト全体の重なりを抑える</h2>
+    <p>論文は多様にする動機を述べる中で、検索語などの入力が利用者の本当の要求を粗くしか表さないことに触れている。ただし、その不確かさを確率では表していない。</p>
+    <ul class="def">
+      <li><strong>少なくとも1件が反応する確率との関係</strong>：（論文にはない見方）近さの和から組ごとの類似度を引く形は、少なくとも1件が反応する確率の下界、「反応確率の和から、2件が同時に反応する確率の和を引いた値」と似ている。ただし、論文の類似度は過去の購入や評価の履歴から計算した値で、同時に反応する確率ではない。\(\theta\) も確率から決まる値ではなく、使う側が決める。</li>
+      <li><strong>利用者の意図</strong>：（論文にはない見方）意図 \(z\) ごとに反応が変わることは、モデルに入っていない。似たものがそろって外れるおそれを、類似度で代用していると見ることができる。</li>
+      <li><strong>扱わないもの</strong>：類似度と近さは推定した値をそのまま使い、誤差には備えない。求めたリストについて、最適値に対する近似の保証も示していない。</li>
+      <li><strong>同じ形の目的関数</strong>：近さの和と距離の和を足す問題は、のちに max-sum の多様化としても研究された。<a href="../gollapudi-2009/">Gollapudi と Sharma（2009）</a>と <a href="../borodin-2017/">Borodin ら（2017）</a>は、距離が三角不等式を満たす場合に、貪欲法で最適値の 1/2 倍以上を保証する。</li>
+      <li><strong>1件ずつ選ぶ方法</strong>：<a href="../carbonell-1998/">MMR（Carbonell と Goldstein、1998）</a>は、選択済みのものとの最大の類似度を引いて次の1件を決める。この論文は組ごとの類似度をすべて足し、リスト全体を一度に決める。</li>
+    </ul>
+    <p>今後の課題として、著者らは情報検索のほかの問題への適用と、新しさが高く、好みにも合う推薦を可能にする別の方法を挙げている。</p>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@inproceedings{zhang2008avoiding,
+  title     = {Avoiding Monotony: Improving the Diversity of Recommendation Lists},
+  author    = {Zhang, Mi and Hurley, Neil},
+  booktitle = {Proceedings of the 2008 ACM Conference on Recommender Systems},
+  pages     = {123--130},
+  year      = {2008},
+  doi       = {10.1145/1454008.1454030}
+}</pre>
+    </div>
+    <p class="src">記述と数値は、ACM Digital Library にある RecSys 2008 の掲載版の本文による。所属もこの版の表示に従った。論文の図は使わず、図だけで示された値も載せていない。このページの図は解説者が作った模式図である。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>

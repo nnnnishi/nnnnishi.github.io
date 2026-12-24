@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jiang ら（2019）：望ましい反応を条件に指定し、推薦リストを丸ごと生成する List-CVAE（論文解説）</title>
+<meta name="description" content="Beyond Greedy Ranking: Slate Optimization via List-CVAE（ICLR 2019）の非公式の解説。利用者の反応を条件としてリストに載る文書の同時分布を条件つき変分オートエンコーダで学び、望ましい反応を指定してリストを丸ごと生成する List-CVAE を紹介する。人工データと、実データから作った環境での実験の結果を、論文の本文にある範囲で示す。">
+<link rel="canonical" href="https://nnnnishi.github.io/misc/survey/robust-slate/papers/jiang-2019/">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Jiang ら（2019）：望ましい反応を条件に指定し、推薦リストを丸ごと生成する List-CVAE（論文解説）">
+<meta property="og:description" content="Beyond Greedy Ranking: Slate Optimization via List-CVAE（ICLR 2019）の非公式の解説。利用者の反応を条件としてリストに載る文書の同時分布を条件つき変分オートエンコーダで学び、望ましい反応を指定してリストを丸ごと生成する List-CVAE を紹介する。人工データと、実データから作った環境での実験の結果を、論文の本文にある範囲で示す。">
+<meta property="og:url" content="https://nnnnishi.github.io/misc/survey/robust-slate/papers/jiang-2019/">
+<meta property="og:image" content="https://nnnnishi.github.io/assets/og-image.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Noto+Sans+JP:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* =====================================================================
+   PAPER PROJECT PAGE (unofficial explainer, Japanese only)
+   Layout : one left-aligned column. Prose 42rem, figures 62rem.
+   Colour : --a (orange) = greedy ranking: score each document, then sort;
+            --b (blue)   = List-CVAE: generate the whole slate from the desired response (this paper)
+   Lang   : Japanese only. data-lang="ja" is fixed; it stays only because teaser-engine.js reads it.
+   ===================================================================== */
+:root {
+  --paper: #FFFFFF;
+  --ink: #16202E;
+  --muted: #5B6676;
+  --hair: #D9DEE6;
+  --panel: #F2F4F7;
+  --a: #C2410C;      --a-soft: #FCEBDF;
+  --b: #1D4ED8;      --b-soft: #E7EEFC;
+  --font-en: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-ja: 'Inter', 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --prose: 42rem;
+  --wide: 62rem;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-ja); font-size: 1.0625rem; line-height: 1.8; font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-lang="en"] body { font-family: var(--font-en); line-height: 1.62; }
+
+/* ---------- i18n switch ---------- */
+html[data-lang="ja"] [data-l="en"], html[data-lang="en"] [data-l="ja"] { display: none !important; }
+
+main, header.hero, footer { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--b); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--b); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: var(--prose); }
+.A { color: var(--a); font-weight: 600; } .B { color: var(--b); font-weight: 600; }
+.katex { font-size: 1.04em; }
+
+/* ---------- notice: unofficial explainer ---------- */
+.notice { max-width: calc(var(--wide) + 3rem); margin: 0 auto; padding: 1rem 1.5rem 0; }
+.notice p { max-width: none; font-size: 0.88rem; line-height: 1.6; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 0.7rem 1rem; }
+.notice a { white-space: nowrap; }
+@media (max-width: 760px) { .notice a { white-space: normal; } }
+
+/* ---------- hero ---------- */
+header.hero { padding-top: 2rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.venue { font: 600 0.875rem/1.4 var(--font-en); letter-spacing: 0.14em; text-transform: uppercase; color: var(--b); }
+h1 { font-family: var(--font-en); font-size: clamp(2rem, 4.8vw, 3.2rem); font-weight: 650; line-height: 1.1; letter-spacing: -0.022em; max-width: 24ch; }
+.subtitle { font-size: 1.15rem; color: var(--muted); font-weight: 500; margin-top: -0.6rem; }
+.authors { display: flex; flex-wrap: wrap; gap: 0.9rem 2.25rem; margin: 0; padding: 0; list-style: none; }
+.authors li { display: flex; flex-direction: column; line-height: 1.4; }
+.authors b { font-weight: 600; }
+.authors span { font-size: 0.875rem; color: var(--muted); }
+.lead { font-size: 1.25rem; line-height: 1.6; max-width: 40rem; }
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.05rem; border-radius: 999px;
+  font: 600 0.95rem/1.2 var(--font-en); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink); background: var(--paper); cursor: pointer;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary:hover { background: #26344A; }
+
+/* ---------- teaser ---------- */
+.teaser { max-width: var(--wide); margin: 2.75rem 0 0; }
+.stage { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: #fff; }
+.tcap { padding: 1.1rem 1.4rem 0; font-weight: 600; font-size: clamp(1rem, 2.1vw, 1.3rem); line-height: 1.5; min-height: 3.7em; max-width: none; }
+html[data-lang="ja"] .tcap { word-break: auto-phrase; }
+.tcap.in { animation: capin 0.45s ease both; }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.stage svg { display: block; width: 100%; height: auto; cursor: pointer; }
+.stage svg text { font-family: inherit; }
+.mi { font-family: 'STIX Two Text', 'Times New Roman', Times, serif; font-style: italic; }
+.tctl { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.tb { font: 600 0.82rem/1 var(--font-ja); border: 1.5px solid var(--hair); background: #fff; color: var(--ink); border-radius: 999px; padding: 0.45rem 0.85rem; cursor: pointer; }
+.tdots { display: inline-flex; gap: 4px; }
+.tdots button { width: 30px; height: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(var(--hair), var(--hair)) center / 100% 5px no-repeat; }
+.tdots button[aria-current="step"] { background-image: linear-gradient(var(--ink), var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .tcap.in { animation: none; } }
+
+/* ---------- key points ---------- */
+.points { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; max-width: var(--wide); }
+.points li { background: var(--paper); padding: 1.25rem 1.3rem 1.35rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.points .k { font: 650 1.3rem/1.15 var(--font-ja); letter-spacing: 0; }
+.points .k .katex { font-size: 1.1em; }
+.points span.d { font-size: 0.93rem; color: var(--muted); line-height: 1.6; }
+
+/* ---------- sections ---------- */
+section { padding: 4.5rem 0 0; display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.kicker { font: 600 0.8rem/1.4 var(--font-ja); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+h2 { font-size: clamp(1.45rem, 2.8vw, 1.95rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; max-width: 24em; }
+html[data-lang="ja"] h2, html[data-lang="ja"] .lead, html[data-lang="ja"] .subtitle, html[data-lang="ja"] .points .k { word-break: auto-phrase; }
+.eq { position: relative; max-width: var(--prose); overflow-x: auto; padding: 0.4rem 0; }
+.def { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; max-width: var(--prose); }
+.def li { padding-left: 1rem; border-left: 3px solid var(--hair); }
+
+figure { margin: 0.6rem 0 0; max-width: var(--wide); }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: var(--prose); line-height: 1.6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.pair figure { margin: 0; }
+
+/* ---------- self-drawn inline SVG figures ---------- */
+svg.fig { display: block; width: 100%; max-width: 40rem; height: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; padding: 0.5rem; }
+svg.fig text { font-family: var(--font-ja); }
+
+/* ---------- result tables ---------- */
+table.tbl { border-collapse: collapse; font-size: 0.95rem; max-width: var(--prose); width: 100%; }
+table.tbl th, table.tbl td { padding: 0.4rem 0.7rem; text-align: right; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
+table.tbl.txt th, table.tbl.txt td { text-align: left; }
+table.tbl.txt th:first-child, table.tbl.txt td:first-child { white-space: nowrap; }
+table.tbl thead th { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+table.tbl th.A, table.tbl td.A { color: var(--a); } table.tbl th.B, table.tbl td.B { color: var(--b); }
+.tblwrap { position: relative; max-width: var(--prose); overflow-x: auto; }
+
+/* ---------- BibTeX & source note ---------- */
+.bibwrap { position: relative; max-width: var(--wide); }
+pre.bib { margin: 0; background: var(--panel); border-radius: 12px; padding: 1.1rem 1.2rem; font: 0.85rem/1.55 var(--font-mono); overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 0.6rem; right: 0.6rem; font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+p.src { font-size: 0.9rem; color: var(--muted); overflow-wrap: anywhere; }
+.lead { text-wrap: pretty; }
+p.src code { overflow-wrap: anywhere; }
+
+footer { padding-top: 4.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .points { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
+  main, header.hero, footer, .notice { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<div class="notice">
+  <p>このページは論文の著者によるものではありません。西村直樹が論文を読んでまとめた非公式の解説です。読んだのは arXiv 版（1803.01682v6、2019年2月23日）で、ICLR 2019 の掲載論文である旨が印刷されています。正確な内容は論文本文を確認してください。<a href="../../">← 不確実性のもとでの推薦リスト最適化 文献リストへ</a></p>
+</div>
+
+<header class="hero">
+  <div class="venue">ICLR 2019</div>
+  <h1>Beyond Greedy Ranking: Slate Optimization via List-CVAE</h1>
+  <p class="subtitle">貪欲なランキングを超えて：List-CVAE による推薦リストの最適化</p>
+
+  <ul class="authors">
+    <li><b>Ray Jiang, Sven Gowal</b><span>Google DeepMind</span></li>
+    <li><b>Yuqiu Qian</b><span>The University of Hong Kong</span></li>
+    <li><b>Timothy A. Mann, Danilo J. Rezende</b><span>Google DeepMind</span></li>
+  </ul>
+
+  <p class="lead">推薦では<span class="A">文書を1件ずつ採点し、点数の高い順に並べる</span>のがふつうだが、それでは表示位置や一緒に並ぶ文書の影響を捉えにくい。論文が提案した List-CVAE は、利用者の反応とリストの関係を学び、<span class="B">「すべてクリックされる」のような望ましい反応を指定してリストを丸ごと生成する</span>。反応を予測するモデルの上での評価では、比べた並べ方より多くの反応を得た。</p>
+
+  <div class="links">
+    <a class="btn primary" href="https://iclr.cc/virtual/2019/poster/827">論文（ICLR）</a>
+    <a class="btn" href="https://arxiv.org/abs/1803.01682">arXiv</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<main>
+  <figure class="teaser" id="teaser">
+    <div class="stage">
+      <p class="tcap" aria-live="polite"></p>
+      <svg viewBox="0 0 960 540" role="img" aria-label="40秒の解説アニメーション。貪欲なランキング、位置と組合せの影響、望ましい反応を条件にリストを生成する List-CVAE、良いリストを学習データから除いた実験の結果、まとめの5場面。"></svg>
+    </div>
+    <figcaption class="tctl">
+      <button type="button" class="tb" data-act="toggle">再生</button>
+      <span class="tdots"></span>
+      <span>論文を40秒で（解説者による模式図を含む）。音声なし。</span>
+    </figcaption>
+  </figure>
+
+  <ul class="points">
+    <li><span class="k">反応からリストを作る</span><span class="d">リストから反応を予測するのとは逆に、反応を条件にしてリストに載る文書の同時分布を学ぶ。</span></li>
+    <li><span class="k">200万件の候補で試した</span><span class="d">事前学習した埋め込みと、負例を間引いた学習で大きな文書集合に対応し、候補を絞り込む前段がなくても使える。</span></li>
+    <li><span class="k">良い見本がなくても作れる</span><span class="d">5件中4件以上が買われたリストを学習データから除いても、最適に近いリストを生成できた（論文の4.2節）。</span></li>
+  </ul>
+
+  <section id="background">
+    <div class="kicker">背景</div>
+    <h2>点数の高い順に並べる方法は、位置や組合せの影響を取りこぼす</h2>
+    <p>大規模な推薦ではまず候補を数百件以下に絞り、次に各文書への反応の確率を予測して、<span class="A">点数の高い順に貪欲に並べる</span>ことが多い。論文はこの方法の問題を2つ挙げる。</p>
+    <ul class="def">
+      <li><strong>候補の絞り込みと並べ替えを別々に学習する</strong>：並べ替えのモデルなら最も高い点数をつける文書が、候補に残らないことがある。</li>
+      <li><strong>見せ方の影響を扱いにくい</strong>：目立つ位置ほど注目されやすく、同じリストの文書どうしは競い合ったり補い合ったりする。論文はこちらをより重要な問題とする。</li>
+    </ul>
+    <p>リスト全体で損失を計算する学習法もあるが、最後には文書ごとの点数で貪欲に並べる。</p>
+  </section>
+
+  <section id="problem">
+    <div class="kicker">問題設定</div>
+    <h2>反応の合計を最大にするリストを、反応を指定した生成の問題に置き換える</h2>
+    <p>文書の集合を \(\mathcal D\)、リストの長さを \(k\) とする。論文の用語ではリストをスレートと呼ぶ。\(r_i\) は \(i\) 番目の文書への反応で、クリックなら 0 か 1 をとる。クリック数を増やしたいなら、次の期待値を最大にするリストを求めることになる。</p>
+    <div class="eq">\[ \max_{s=(d_1,\dots,d_k)}\ \mathbb E\Bigl[\sum_{i=1}^{k} r_i\Bigr] \]</div>
+    <p>論文はこの最大化を直接は解かない。<span class="B">反応 \(r\) を条件としたリストの分布 \(P(d_1,\dots,d_k\mid r)\) を学び</span>、理想の反応 \(r^\star\) を入れて良いリストを生成する。何を良い反応とみなすかは、反応を条件に直す関数 \(\Phi\) で決める。クリック数を増やす場合は \(\Phi(r)=\sum_i r_i\) とし、生成のときは全件がクリックされたことを表す \(c^\star=k\) を入れる。</p>
+  </section>
+
+  <section id="method">
+    <div class="kicker">手法</div>
+    <h2>反応つきの過去のリストで CVAE を学習し、理想の反応を入れて復号する</h2>
+    <p>モデルは条件つき変分オートエンコーダ（CVAE）である。符号化器はリスト \(s\) と条件 \(c\) を潜在変数 \(z\) に写し、復号器は \(z\) と \(c\) から位置ごとの文書の確率を出す。</p>
+    <figure>
+      <svg class="fig" viewBox="0 0 640 330" role="img" aria-label="模式図。上段は学習で、リストと反応から潜在変数を経てリストを再構成する。下段は生成で、理想の反応と事前分布から引いた潜在変数を復号器に入れてリストを作る。">
+        <text x="16" y="28" font-size="15" font-weight="650" fill="#16202E">学習</text>
+        <g font-size="14" text-anchor="middle">
+          <rect x="16" y="44" width="124" height="60" rx="8" fill="#F2F4F7" stroke="#CBD2DC"/><text x="78" y="70" fill="#16202E">リスト s と</text><text x="78" y="90" fill="#16202E">反応の合計 c</text>
+          <rect x="180" y="44" width="96" height="60" rx="8" fill="#fff" stroke="#1D4ED8" stroke-width="1.5"/><text x="228" y="79" fill="#1D4ED8" font-weight="650">符号化器</text>
+          <circle cx="334" cy="74" r="22" fill="#1D4ED8"/><text x="334" y="79" fill="#fff" font-weight="650">z</text>
+          <rect x="392" y="44" width="96" height="60" rx="8" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.5"/><text x="440" y="79" fill="#1D4ED8" font-weight="650">復号器</text>
+          <rect x="528" y="44" width="100" height="60" rx="8" fill="#F2F4F7" stroke="#CBD2DC"/><text x="578" y="70" fill="#16202E">リストを</text><text x="578" y="90" fill="#16202E">再構成</text>
+        </g>
+        <g stroke="#5B6676" stroke-width="1.8" fill="none"><path d="M144 74H174M167 68L175 74L167 80"/><path d="M280 74H306M299 68L307 74L299 80"/><path d="M360 74H386M379 68L387 74L379 80"/><path d="M492 74H522M515 68L523 74L515 80"/><path d="M78 108V132H440V110M434 117L440 109L446 117"/><path d="M440 150V214" stroke-dasharray="5 4"/><path d="M434 208L440 216L446 208"/></g>
+        <text x="258" y="150" font-size="14" fill="#5B6676" text-anchor="middle">c は復号器にも入る</text>
+        <text x="450" y="184" font-size="14" fill="#5B6676">学習した復号器を使う</text>
+        <text x="16" y="200" font-size="15" font-weight="650" fill="#16202E">生成</text>
+        <g font-size="14" text-anchor="middle">
+          <rect x="16" y="220" width="124" height="60" rx="8" fill="#1D4ED8"/><text x="78" y="246" fill="#fff" font-weight="650">理想の反応</text><text x="78" y="266" fill="#fff" font-weight="650">c* = k</text>
+          <rect x="180" y="220" width="96" height="60" rx="8" fill="#fff" stroke="#1D4ED8" stroke-width="1.5"/><text x="228" y="255" fill="#1D4ED8" font-weight="650">事前分布</text>
+          <circle cx="334" cy="250" r="22" fill="#1D4ED8"/><text x="334" y="255" fill="#fff" font-weight="650">z</text>
+          <rect x="392" y="220" width="96" height="60" rx="8" fill="#E7EEFC" stroke="#1D4ED8" stroke-width="1.5"/><text x="440" y="255" fill="#1D4ED8" font-weight="650">復号器</text>
+          <rect x="528" y="220" width="100" height="60" rx="8" fill="#F2F4F7" stroke="#CBD2DC"/><text x="578" y="246" fill="#16202E">新しい</text><text x="578" y="266" fill="#16202E">リスト</text>
+        </g>
+        <g stroke="#5B6676" stroke-width="1.8" fill="none"><path d="M144 250H174M167 244L175 250L167 256"/><path d="M280 250H306M299 244L307 250L299 256"/><path d="M360 250H386M379 244L387 250L379 256"/><path d="M492 250H522M515 244L523 250L515 256"/><path d="M78 284V308H440V286M434 293L440 285L446 293"/></g>
+      </svg>
+      <figcaption>図1　List-CVAE の学習と生成（解説者による模式図）。生成のときは符号化器を使わず、事前分布から引いた \(z\) と理想の反応から始める。</figcaption>
+    </figure>
+    <p>学習では次の損失を最小にする。\(Q_\phi\) が符号化器、\(P_\theta(s\mid z,c)\) が復号器、\(P_\theta(z\mid c)\) が条件ごとの事前分布で、\(\beta\) は学習の段階に応じて変える係数である。</p>
+    <div class="eq">\[ \begin{aligned} \mathcal L={}&\beta\,\mathrm{KL}\bigl(Q_\phi(z\mid s,c)\,\|\,P_\theta(z\mid c)\bigr)\\ &-\mathbb E_{Q_\phi(z\mid s,c)}\bigl[\log P_\theta(s\mid z,c)\bigr] \end{aligned} \]</div>
+    <ul class="def">
+      <li><strong>位置と組合せの影響の取り込み方</strong>：\(z\) を1つ決めれば各位置の文書は独立に選ばれるが、\(z\) について平均した \(P_\theta(s\mid c)\) は、複雑な依存関係を表せる。リストを決まった順番で丸ごと入れるので、位置の影響も \(z\) に写される。</li>
+      <li><strong>文書の選び方</strong>：復号器は位置ごとにベクトルを1つ出し、文書の埋め込みとの内積が最大の文書をその位置に入れる。同じ文書が2回選ばれることもある。広告を時間順に出す場合のように、重複が望ましいこともあるので、論文は重複を禁じていない。</li>
+      <li><strong>大きな文書集合への対応</strong>：埋め込みは事前に学習しておく。学習では正解でない文書を無作為に間引き、計算する内積を減らす。生成のときは間引かずに全文書から選ぶ。</li>
+    </ul>
+  </section>
+
+  <section id="experiments">
+    <div class="kicker">実験</div>
+    <h2>反応を予測するモデルで評価すると、比べたすべての並べ方を上回った</h2>
+    <p>NDCG などの指標は、文書ごとの点数を必要としたり、関連度の高い文書ほど上に並ぶことを前提にしたりするので、論文では使わない。代わりに、リストから反応を予測するモデルを先に学習し、予測した反応の数で評価した。実データの実験も<strong>この予測モデルを利用者の代わりに使う半人工の環境</strong>で行っている。</p>
+    <figure>
+      <div class="tblwrap">
+        <table class="tbl txt" style="min-width: 38rem">
+          <thead><tr><th>実験</th><th>文書の数</th><th style="white-space: nowrap">長さ</th><th>環境の作り方</th></tr></thead>
+          <tbody>
+            <tr><td>人工データ</td><td style="white-space: nowrap">100、1,000</td><td>10</td><td>文書ごとの魅力と、位置と文書の組ごとの影響を乱数で決める</td></tr>
+            <tr><td>中規模</td><td>1万</td><td>5</td><td>RecSys 2015 の購買データで予測モデルを学習する。反応は購入の有無</td></tr>
+            <tr><td>大規模</td><td style="white-space: nowrap">100万、200万</td><td>5</td><td>中規模の1万件に、雑音を加えて作った文書を足す</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <figcaption>表1　主な実験の設定（論文の4節から作成）。</figcaption>
+    </figure>
+    <p>比べたのは、<span class="A">1件ずつの点数で貪欲に並べる方法</span>4つ、前に置いた文書や位置を見ながら順に選ぶ自己回帰の方法2つ、学習データから無作為に選ぶ方法である。</p>
+    <ul class="def">
+      <li><strong>人工データ</strong>：List-CVAE は少ない学習段階で、ほかのすべての方法を上回った。上限の10クリックには届かないが、最適なリストでも10には届かないだろうと著者らは述べる。</li>
+      <li><strong>中規模</strong>：500 段階以内にすべての方法を上回った。それまでに見たリストはありうるリスト全体の \(10^{-11}\)% に満たない。</li>
+      <li><strong>大規模</strong>：ここでもすべての方法を上回り、平均の購入数は上限の5に近かった。著者らは、予測モデルの複雑さが限られているためだと説明する。200万件での学習と生成は、予測モデルの学習も含めて GPU 1枚で4分だった。</li>
+      <li><strong>個人化</strong>：人工データに50人の利用者を加えた付録の試験でも、平均のクリック数は貪欲に並べる方法より多かった。ただし、学習が落ち着くまでの段階は増えた。</li>
+    </ul>
+    <p>成績の数値は論文ではグラフだけで示されているので、このページでは大小の関係だけを書いた。</p>
+  </section>
+
+  <section id="generalization">
+    <div class="kicker">汎化の実験</div>
+    <h2>良いリストを学習データから除いても、最適に近いリストを生成できた</h2>
+    <p>現実の記録には、最適に近いリストが含まれないかもしれない。そこで中規模の実験で、購入数の多いリストを学習データから除き、それでも良いリストを作れるかを調べた。</p>
+    <figure>
+      <div class="tblwrap">
+        <table class="tbl txt">
+          <thead><tr><th>残したリスト</th><th>List-CVAE の結果</th></tr></thead>
+          <tbody>
+            <tr><td>購入が4件以下</td><td class="B">最適に近いリストを生成した</td></tr>
+            <tr><td>購入が3件以下</td><td class="B">最適に近いリストを生成した</td></tr>
+            <tr><td>購入が2件以下</td><td class="B">1,000 段階以内に、貪欲に並べる方法をすべて上回った</td></tr>
+            <tr><td>購入が1件以下</td><td>文書どうしの影響をあまり学べなかった</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <figcaption>表2　5件のリストのうち購入数の多いものを除いたときの結果（論文の4.2節の文章から作成）。</figcaption>
+    </figure>
+    <p>著者らは、文書どうしの影響の仕組みは良いリストでもそうでないリストでも似ているので、良くないリストからも学べると説明する。理想の条件 \(c^\star\) は学習データにある条件の範囲の端かその近くになるが、実際に使うときは \(c^\star\) を加減して、汎化と性能の兼ね合いを調整できるという。</p>
+  </section>
+
+  <section id="position">
+    <div class="kicker">不確実性のもとでの推薦リスト最適化の研究の中での位置づけ</div>
+    <h2>目的関数を最大にするリストを探す代わりに、良い反応を得たリストの分布をまねる</h2>
+    <p>初めの3つは論文にはない見方である。</p>
+    <ul class="def">
+      <li><strong>何を目指すか</strong>：論文の実験は、全件に反応があることを条件にする。少なくとも1件が反応することを目指すなら、\(\Phi(r)\) を「1件以上反応があれば 1、なければ 0」と決めて 1 を入れる形が考えられる。その場合に得られるのは、1件以上の反応があったリストの分布に似せたリストで、確率 \(1-\prod_i(1-p_i)\) を最大にするリストが得られるとは限らない。</li>
+      <li><strong>記号 \(z\) の違い</strong>：この文献リストでは利用者の意図を \(z\) と書くことが多いが、List-CVAE の \(z\) はリストと反応を縮めた潜在変数で、意図という意味は与えられていない。意図の確率を使ってリストを選ぶ <a href="../agrawal-2009/">Agrawal ら（2009）</a>のような方法とは役割が違う。</li>
+      <li><strong>不確実性の扱い</strong>：反応が確率的に決まることは、反応つきのリストの分布として学ぶ。学んだ分布の誤差に備える仕組みや、生成したリストの良さの保証はない。</li>
+      <li><strong>多様性</strong>：著者らは、多様性の高いリストのほうが反応の合計が多いとは限らないとして、多様性の指標では評価していない。</li>
+      <li><strong>関連する論文</strong>：記録からリストの方策の良さを推定する問題は <a href="../swaminathan-2017/">Swaminathan ら（2017）</a>が扱い、この論文はスレートという呼び方をそこから引いている。<a href="../deffayet-2023/">Deffayet ら（2023）</a>も VAE でリストを低次元の空間に写すが、強化学習がその空間の点を選び、やりとり全体のクリック数を増やす。<a href="../bello-2018/">Bello ら（2018）</a>は置いたアイテムを踏まえて次の1件を順に選ぶ。</li>
+    </ul>
+  </section>
+
+  <section id="bibtex">
+    <div class="kicker">BibTeX</div>
+    <div class="bibwrap">
+      <button type="button" class="btn copy" id="copy">コピー</button>
+<pre class="bib" id="bib">@inproceedings{jiang2019beyond,
+  title     = {Beyond Greedy Ranking: Slate Optimization via List-{CVAE}},
+  author    = {Jiang, Ray and Gowal, Sven and Qian, Yuqiu and Mann, Timothy A. and Rezende, Danilo J.},
+  booktitle = {International Conference on Learning Representations},
+  year      = {2019},
+  url       = {https://arxiv.org/abs/1803.01682}
+}</pre>
+    </div>
+    <p class="src">ページの記述は arXiv 版（<a href="https://arxiv.org/abs/1803.01682">1803.01682v6</a>、付録を含めて 12 ページ）の本文による。クリック数と購入数の実験結果は論文の Figure 4〜7 のグラフだけで示されているので、数値は載せず、本文に書かれた関係だけを載せた。論文の図は使っていない。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このページは論文の著者によるものではなく、西村直樹が論文を読んでまとめた非公式の解説です。誤りがあれば解説者の責任です。正確な記述は論文本文を参照してください。</p>
+</footer>
+
+<script src="../../../assets/teaser-engine.js"></script>
+<script src="assets/teaser-scenes.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+// ---------- maths ----------
+renderMathInElement(document.body, {
+  delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+  ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg']
+});
+
+// ---------- copy citation ----------
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('bib').textContent;
+  var done = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'コピー'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(function () { done('コピーしました'); }, function () { done('選択してコピーしてください'); });
+  else done('選択してコピーしてください');
+});
+</script>
+</body>
+</html>
