@@ -2790,7 +2790,7 @@ var x=S.cx,y=S.cy,g=s(t,21.8,22.6);S.ar.forEach(function(e,i){var b=(t<29?S.h[i]
 e.set(x0,y0,x0+l*Math.sin(b),y0-l*Math.cos(b));op(e.g,(g>0?1:0)*(1-s(t,28.9,29.3)));x+=S.R/6*Math.sin(b);y-=S.R/6*Math.cos(b)});
 var G=s(t,26.6,27.4);S.big.set(S.cx,S.cy,S.cx+S.R*Rb*Math.sin(mu)*G,S.cy-S.R*Rb*Math.cos(mu)*G);op(S.big.g,G>0?1:0);
 S.v.textContent=t<29.2||t>32.8?'向き '+fmt(mu*12/P)+'　長さ '+Rb.toFixed(2):'長さ '+Rb.toFixed(2);op(S.v,s(t,27.2,27.7))}});
-/* aria: 約34秒のアニメーション。48か月の記録に直線を当てるとt値は14.7。だが傾向ゼロで増減が積み重なるだけの系列を100本作ると、82本が有意な傾向になる。前月との差に直して計算すると、毎月の傾きの95%信頼区間は−0.09〜1.05で、0を含む。 */
+/* aria: 約34秒のアニメーション。48か月の記録に直線を当てるとt値は14.7。だが傾向ゼロで増減が積み重なるだけの系列を100本作ると、82本が有意な傾向になる。前月との差に直して計算すると、毎月の傾きの95%信頼区間は−0.08〜1.05で、0を含む。 */
 Teaser.start({day:280,bounds:[0,5,14,22,29.5,34],gate:4.6,
 captions:[
 'ある指標の<span class="A">48か月の記録</span>に<span class="D">直線</span>を当てると、t値は14.7。「上昇傾向は確実」と報告してよい？',
@@ -2815,7 +2815,7 @@ S.rec=ln(g,'la',3);S.recd=S.path(Y,V,48);S.rec.setAttribute('d',S.recd);var F=S.
 S.reg=el('line',{'class':'ld','stroke-width':3.5,'stroke-linecap':'round',x1:30,y1:V(F.m-24*F.b)},g);S.F=F;
 S.a=el('g',{},svg);tx(S.a,40,40,'毎月 +0.65','D b','start');tx(S.a,40,66,'t = '+F.t.toFixed(1),'D h','start');
 S.a2=tx(S.a,180,264,'上昇は確実？　まだ言えない？','h');
-S.e=el('g',{},svg);tx(S.e,40,36,'直線の t = 14.7','D b','start');tx(S.e,40,60,'傾きの95%区間 −0.09〜1.05','B b','start');
+S.e=el('g',{},svg);tx(S.e,40,36,'直線の t = 14.7','D b','start');tx(S.e,40,60,'傾きの95%区間 −0.08〜1.05','B b','start');
 tx(S.e,180,252,'傾向があるとは、まだ言えない','h');tx(S.e,180,280,'月どうしのつながりを忘れると、ない傾向まで見える','s');
 // 場面2：傾向ゼロのランダムウォーク100本
 var b=S.b=el('g',{},svg),W=S.W=function(v){return 138-4.8*v},r=gauss(2623);S.w=[];

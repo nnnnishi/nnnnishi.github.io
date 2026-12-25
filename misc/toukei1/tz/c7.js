@@ -1526,13 +1526,13 @@ if(t>21&&t<29.6){[[S.fa,function(){return 1.96}],[S.fd,S.C]].forEach(function(o)
 var T=S.tb,j=0;while(j<T.length-2&&T[j+1][0]<Q)j++;var w=Math.log(Q/T[j][0])/Math.log(T[j+1][0]/T[j][0]);S.na.textContent=Math.round(T[j][1]+(T[j+1][1]-T[j][1])*w)+'%';S.dn.textContent=Math.round(Q)+'日目';S.hd.textContent='広げた区間（'+S.C(Q).toFixed(2)+'倍）'}
 // まとめ：止める日を動かす
 op(S.cr,s(t,30,30.4));S.cr.setAttribute('transform','translate('+f(S.X(6+6*s(t,30.4,31.4)-4*s(t,31.6,32.4)+2*s(t,32.5,33)))+',0)');op(S.e,s(t,29.6,30.2))}});
-/* aria: 約33秒のアニメーション。推定値が+100円のとき、人数を増やすと95%信頼区間が縮む。1群25,117人で0円から離れて有意になるが、区間はまだ30円から170円まである。±30円まで縮めるには粒が1行から5行半まで増え、136,586人、5.4倍が要る。 */
+/* aria: 約33秒のアニメーション。推定値が+100円のとき、人数を増やすと95%信頼区間が縮む。1群25,117人で0円から離れて有意になるが、区間はまだ30円から170円まである。±30円まで縮めるには粒が1行から5行半まで増え、136,591人、5.4倍が要る。 */
 Teaser.start({day:170,bounds:[0,5.4,13.8,21.3,29,33.4],gate:5,
 captions:[
 '<span class="A">1群25,117人</span>のテストで、差の推定値は<span class="D">＋100円</span>。有意だった。「効果は100円前後」と報告していい？',
 '<span class="D">推定値が同じ＋100円</span>なら、人数が多いほど区間は短い。<span class="A">25,117人</span>で有意でも、まだ<b>30〜170円</b>。',
 '検出力80%の設計は、見込んだ差が標準誤差2.80個ぶん。区間の片側は1.96個ぶんで、いつも差の<b>7割</b>。',
-'「±30円なら投資額を決められる」。そう決めて、<span class="B">幅から人数を逆算</span>すると1群136,586人。<b>5.4倍</b>。',
+'「±30円なら投資額を決められる」。そう決めて、<span class="B">幅から人数を逆算</span>すると1群136,591人。<b>5.4倍</b>。',
 '<span class="A">「0ではない」</span>と言う人数と、<span class="B">「いくらか」</span>を言う人数は別。<b>先に、必要な幅を決める。</b>'],
 build:function(svg,H){
 var S={},el=H.el,tx=H.tx,i;S.X=function(v){return 180+.95*(v-100)};S.hw=function(n){return 1.959964*4000*Math.sqrt(2/n)};
@@ -1546,7 +1546,7 @@ el('line',{x1:20,x2:340,y1:136,y2:136,'class':'li','stroke-width':1.5},g);
 [0,100,200].forEach(function(v){el('line',{x1:S.X(v),x2:S.X(v),y1:132,y2:140,'class':'li','stroke-width':1.5},g);tx(g,S.X(v),155,(v?'＋':'')+v+'円','s')});
 S.z=el('line',{x1:S.X(0),x2:S.X(0),y1:52,y2:132,'class':'li','stroke-width':1.8,'stroke-dasharray':'4 4'},g);
 S.A=iv(g,'a','A');S.B=iv(g,'b','B');S.pt=el('circle',{cx:180,r:7.5,'class':'fd'},g);S.pb=el('circle',{cx:180,r:6.5,'class':'fd'},g);S.pl=tx(g,180,40,'推定値 ＋100円','D h');
-S.s5=[tx(g,180,44,'「0ではない」 25,117人','A b'),tx(g,180,102,'「いくらか」 136,586人','B b')];
+S.s5=[tx(g,180,44,'「0ではない」 25,117人','A b'),tx(g,180,102,'「いくらか」 136,591人','B b')];
 S.cl=tx(g,24,190,'1群の人数','b','start');S.cn=[tx(g,336,191,'','A h','end'),tx(g,336,191,'','B h','end')];
 S.dt=[];for(i=0;i<6;i++)S.dt.push(el('line',{x1:30,y1:206+13.2*i,y2:206+13.2*i,'class':i?'lb':'la','stroke-width':8.8,'stroke-linecap':'round','stroke-dasharray':'0 12.5'},g));
 S.k=tx(g,336,293,'1粒＝1,000人。売上の標準偏差は4,000円','s','end');
@@ -1565,7 +1565,7 @@ S.iv=el('path',{d:'M'+(x1-1.96*u)+',208h'+(3.92*u)+'m0,-9v18M'+(x1-1.96*u)+',199
 S.il=[tx(c,x1-1.96*u,240,'','A b'),tx(c,x1+1.96*u,240,'','A b')];S.r=tx(c,180,276,'','b');
 return S},
 render:function(S,t,H){var s=H.seg,op=H.op,f=function(n){return String(Math.round(n)).replace(/(\d)(?=(\d{3})+$)/g,'$1,')};
-var N1=25117,N2=136586,on3=t>=13.8&&t<21.3,s5=s(t,29,29.6),s4=t>=21.3?1:0;
+var N1=25117,N2=136591,on3=t>=13.8&&t<21.3,s5=s(t,29,29.6),s4=t>=21.3?1:0;
 op(S.g,s(t,.1,.6)*(1-s(t,13.4,13.8)+s(t,21.3,21.8)));op(S.c,H.io(t,13.8,14.3,20.9,21.3));
 // 人数
 var n=t<5.4?N1:t<21.3?N1+(8000-N1)*s(t,5.4,6)+(12000-8000)*s(t,6.4,8.3)+(N1-12000)*s(t,9.2,11):N1+(N2-N1)*s(t,23.4,26.6);

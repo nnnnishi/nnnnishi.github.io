@@ -1535,11 +1535,11 @@ for(i=0;i<30;i++)cnt.push(0);var M=o3>0?(t<18.6?j+(v>=1?1:0):j+1):0;for(i=0;i<M;
 S.bar.forEach(function(r,i){var h=cnt[i]/Math.max(M,40)/2*2932.75;r.setAttribute('height',h);r.setAttribute('y',B-h)});
 S.bar.forEach(function(r){op(r,o3)});op(S.c,o3);S.n.textContent=M+'回';S.fr.textContent=(M?100*hi/M:0).toFixed(1)+'%';op(S.w3,s(t,20.8,21.4));
 op(S.g,1);op(S.e,o5*s(t,31.5,32.1))}});
-/* aria: 約33秒のアニメーション。注文番号5つのすき間を平均にならすと237、最大の1190番の先に同じすき間を1つ足すと1427件と推定できる。平均の2倍から作る1025件は、すでに見た1190番より小さく、くり返しても散らばりが大きい。 */
+/* aria: 約33秒のアニメーション。注文番号5つのすき間を平均にならすと237、最大の1190番の先に同じすき間を1つ足すと1427件と推定できる。平均の2倍から作る1026件は、すでに見た1190番より小さく、くり返しても散らばりが大きい。 */
 Teaser.start({day:81,bounds:[0,5.4,14.5,22.5,29.5,34],gate:5,
 captions:[
 '競合の注文番号は1番からの連番。偶然<b>5件</b>の番号が手に入った。今月の受注は<b>全部で何件</b>？',
-'<span class="A">1025件</span>はありえない。<b>1190番</b>がもうある。<span class="D">すき間を平均にならし、最大値の先に1つ足す</span>。',
+'<span class="A">1026件</span>はありえない。<b>1190番</b>がもうある。<span class="D">すき間を平均にならし、最大値の先に1つ足す</span>。',
 '5件の引き直しをくり返す。<span class="D">最大値</span>を使うほうが真の件数の近くに集まり、<span class="A">平均</span>を使うと散る。',
 'ただし、番号が<b>無作為に手に入る</b>ことが前提。最近の注文ばかりだと、<span class="D">推定</span>は大きすぎる。',
 '端を知っているのは<b>端の番号</b>だけ。だから <span class="D">最大値＋平均のすき間1つ</span>。'],
@@ -1558,12 +1558,12 @@ S.new=el('rect',{y:Y-9,height:18,rx:3,'class':'fd ld','fill-opacity':.6,'stroke-
 S.gt=V.concat([0]).map(function(){return tx(g,0,Y+27,'','D b')});
 S.tg=V.map(function(v){var e=S.tag(g,'b');S.lastT=tx(e,0,-19,''+v,'');return e});
 S.mean=el('g',{},g);S.am=H.arrow(S.mean,'a');S.am.set(X(513),Y+48,X(513),Y+5);tx(S.mean,X(513),Y+66,'平均 513','A b');
-S.dbl=el('g',{},g);S.ad=H.arrow(S.dbl,'a');tx(S.dbl,X(1025),Y+66,'2倍で 1025？','A b');
-S.x=el('path',{d:'M'+(X(1025)-9)+','+(Y+17)+'l18,18m0,-18l-18,18','class':'li','stroke-width':4,'stroke-linecap':'round'},g);
+S.dbl=el('g',{},g);S.ad=H.arrow(S.dbl,'a');tx(S.dbl,X(1026),Y+66,'2倍で 1026？','A b');
+S.x=el('path',{d:'M'+(X(1026)-9)+','+(Y+17)+'l18,18m0,-18l-18,18','class':'li','stroke-width':4,'stroke-linecap':'round'},g);
 S.q=tx(g,332,Y-14,'？','D h');
 S.ht=[tx(g,16,40,'手に入った5件','B b','start'),tx(g,16,40,'間にある、まだ見ていない番号','D b','start'),tx(g,16,40,'平均のすき間 ＝（1190−5）÷5 ＝ 237','D b','start')];
 S.fin=el('g',{},g);S.af=H.arrow(S.fin,'d');S.af.set(X(1427),Y-44,X(1427),Y-12);S.ans=tx(S.fin,350,Y-52,'1427件','D h','end');
-S.z=el('g',{},g);S.az=H.arrow(S.z,'a');S.az.set(X(0),Y+46,X(1025),Y+46);tx(S.z,X(1025),Y+70,'平均の2倍では 1025件','A b','end');
+S.z=el('g',{},g);S.az=H.arrow(S.z,'a');S.az.set(X(0),Y+46,X(1026),Y+46);tx(S.z,X(1026),Y+70,'平均の2倍では 1026件','A b','end');
 S.eq=tx(g,180,258,'1190 ＋ 237 ＝ 1427','D h');S.e2=tx(g,180,284,'（最大値×6/5−1 と同じ）','s');
 // 場面3：1400件から5件を引く、を800回
 var c=S.c=el('g',{},svg),r=H.rng(1816),K=S.K=function(v){return 14+.142*v};
@@ -1589,7 +1589,7 @@ var o5=s(t,29.7,30.2);op(S.g,Math.max(1-s(t,14.4,14.8),o5));
 S.ln.setAttribute('x2',X(1190));
 // 札が降りる
 S.tg.forEach(function(g,i){var u=s(t,.2+i*.35,.8+i*.35);g._u=u});
-var e1=1-s(t,7,7.4);op(S.mean,io(t,2.5,3,5.4,5.8));S.ad.set(X(513),Y+36,X(513)+(X(1025)-X(513))*s(t,3.3,4),Y+36);op(S.dbl,s(t,3.2,3.5)*e1);op(S.x,s(t,5.7,6.1)*e1);
+var e1=1-s(t,7,7.4);op(S.mean,io(t,2.5,3,5.4,5.8));S.ad.set(X(513),Y+36,X(513)+(X(1026)-X(513))*s(t,3.3,4),Y+36);op(S.dbl,s(t,3.2,3.5)*e1);op(S.x,s(t,5.7,6.1)*e1);
 op(S.one,1-s(t,6.8,7.2));op(S.q,s(t,4,4.5)*(1-s(t,5.4,5.8)));op(S.dash,1-s(t,11.5,12));
 // すき間をならす：未観測 87,151,150,263,534 → どれも237
 var L=[0].concat(S.v),k=s(t,9,11),pos=0,on=s(t,7.4,7.9);
